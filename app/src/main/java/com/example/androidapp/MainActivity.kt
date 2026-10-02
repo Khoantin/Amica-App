@@ -22,7 +22,7 @@ import com.example.androidapp.pages.AccountSettingsPage
 import com.example.androidapp.ui.theme.AndroidAppTheme
 
 // Import for pages here
-import com.example.androidapp.pages.MainBackground
+import com.example.androidapp.pages.AccountSettingsPage
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
