@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 
 @Preview(showBackground = true)
 @Composable
-fun MainBackground() {
+fun AccountSettingsPage() {
     Column(
-        modifier = Modifier.fillMaxSize()
+        // This centers all elements
+        horizontalAlignment = Alignment.CenterHorizontally,
+        // Makes the column fill the whole screen
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Text("Account Settings")
+        Text("Account Settings", textAlign = TextAlign.Center)
 
         Button(
             modifier = Modifier.fillMaxWidth(),

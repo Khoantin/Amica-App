@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.rememberNavController
+import com.example.androidapp.pages.AccountSettingsPage
 import com.example.androidapp.ui.theme.AndroidAppTheme
 
 // Import for pages here
@@ -28,12 +30,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AndroidAppTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    MainBackground()
-                }
+                val navController = rememberNavController()
+                AccountSettingsPage()
+
             }
         }
     }
