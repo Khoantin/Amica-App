@@ -1,4 +1,4 @@
-package com.example.androidapp.pages
+package com.example.androidapp.pages.accountsettings
 
 // Account settings viewmodel
 // will have to communicate with
