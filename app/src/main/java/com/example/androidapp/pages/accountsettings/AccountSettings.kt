@@ -36,12 +36,8 @@ fun AccountSettingsPage(
     modifier: Modifier = Modifier,
     onChangePasscodeClick: () -> Unit,
     onAccountInfoClick: () -> Unit,
-    onLocationSharingToggleClick: () -> Unit,
-    onDisguisedAppToggle: (Boolean) -> Unit,
-    onEmailNotificationsClick: () -> Unit,
     onUploadedDocumentsClick: () -> Unit,
-    onBackButtonClick: () -> Unit,
-    navController: NavHostController = rememberNavController()
+    onBackButtonClick: () -> Unit
     ) {
 
     var isLocationSharingEnabled by remember { mutableStateOf(false) }
@@ -66,7 +62,9 @@ fun AccountSettingsPage(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BackButton {  }
+                BackButton{
+                    onBackButtonClick()
+                }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = "Settings",
@@ -124,11 +122,8 @@ fun AccountSettingsPagePreview() {
     AndroidAppTheme {
         AccountSettingsPage(
             onUploadedDocumentsClick = {},
-            onDisguisedAppToggle = {},
-            onLocationSharingToggleClick = {},
             onChangePasscodeClick = {},
             onAccountInfoClick = {},
-            onEmailNotificationsClick = {},
             onBackButtonClick = {}
         )
     }
