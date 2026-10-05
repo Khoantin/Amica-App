@@ -19,9 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
 
 val WeatherBlue = Color(0xFF4A90E2)
-
+@Preview
 @Composable
 fun WeatherScreen() {
 

@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AndroidAppTheme {
                 val navController = rememberNavController()
-                AccountSettingsPage()
+                //AccountSettingsPage()
 
             }
         }
