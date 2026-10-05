@@ -4,9 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.example.androidapp.pages.accountsettings.AccountSettingsPage
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.example.androidapp.navigation.AppNavigation
+
 
 // Import for pages here
 
@@ -16,9 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AndroidAppTheme {
-                val navController = rememberNavController()
-                //AccountSettingsPage()
-
+                AppNavigation()
             }
         }
     }

@@ -28,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
 
 @Composable
 fun AccountSettingsPage(
@@ -38,7 +40,8 @@ fun AccountSettingsPage(
     onDisguisedAppToggle: (Boolean) -> Unit,
     onEmailNotificationsClick: () -> Unit,
     onUploadedDocumentsClick: () -> Unit,
-
+    onBackButtonClick: () -> Unit,
+    navController: NavHostController = rememberNavController()
     ) {
 
     var isLocationSharingEnabled by remember { mutableStateOf(false) }
@@ -63,18 +66,13 @@ fun AccountSettingsPage(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "<",
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black
-                )
+                BackButton {  }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = "Settings",
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black
+                    color = MaterialTheme.colorScheme.primary
                 )
 
             }
@@ -130,9 +128,21 @@ fun AccountSettingsPagePreview() {
             onLocationSharingToggleClick = {},
             onChangePasscodeClick = {},
             onAccountInfoClick = {},
-            onEmailNotificationsClick = {}
+            onEmailNotificationsClick = {},
+            onBackButtonClick = {}
         )
     }
+}
+
+@Composable
+fun BackButton(onClick: () -> Unit) {
+    Text(
+        text = "<",
+        fontSize = 32.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable { onClick() }
+    )
 }
 
 
