@@ -1,4 +1,7 @@
 package com.example.androidapp.pages.accountsettings
+import androidx.compose.runtime.LaunchedEffect
+import com.example.androidapp.pages.quickexit.ExitButtonViewModel
+import com.example.androidapp.pages.quickexit.QuickExitButton
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,15 +37,25 @@ import androidx.navigation.compose.rememberNavController
 @Composable
 fun AccountSettingsPage(
     modifier: Modifier = Modifier,
+    viewModel: AccountSettingsViewModel,
+    exitButtonViewModel: ExitButtonViewModel,
     onChangePasscodeClick: () -> Unit,
     onAccountInfoClick: () -> Unit,
     onUploadedDocumentsClick: () -> Unit,
-    onBackButtonClick: () -> Unit
-    ) {
+    onBackButtonClick: () -> Unit,
+    onQuickExit: () -> Unit
+) {
 
-    var isLocationSharingEnabled by remember { mutableStateOf(false) }
-    var isDisguisedAppEnabled by remember { mutableStateOf(false) }
-    var isEmailNotificationsEnabled by remember { mutableStateOf(false) }
+    val settings = viewModel.settings
+    LaunchedEffect(exitButtonViewModel.quickExitRequested) {
+
+        if (exitButtonViewModel.quickExitRequested) {
+
+            onQuickExit()
+
+            exitButtonViewModel.clearQuickExitRequest()
+        }
+    }
 
     Column(
         modifier = modifier
@@ -90,28 +103,41 @@ fun AccountSettingsPage(
             Spacer(modifier = Modifier.height(12.dp))
             SettingToggleRowItem(
                 title = "Location Sharing Enabled",
-                isToggled = isLocationSharingEnabled,
-                switched = {newValue -> isLocationSharingEnabled = newValue})
+                isToggled = settings.locationSharingEnabled,
+                switched = { newValue ->
+                    viewModel.updateLocationSharing(newValue)
+                }
+            )
             Spacer(modifier = Modifier.height(12.dp))
             SettingToggleRowItem(
                 title = "Disguised App Toggle",
-                isToggled = isDisguisedAppEnabled,
-                switched = {newValue -> isDisguisedAppEnabled = newValue})
+                isToggled = settings.disguiseEnabled,
+                switched = { newValue ->
+                    viewModel.updateDisguiseMode(newValue)
+                }
+            )
             Spacer(modifier = Modifier.height(48.dp))
 
             SettingSectionHeader(title = "Notifications")
             Spacer(modifier = Modifier.height(12.dp))
             SettingToggleRowItem(
                 title = "Email Notifications",
-                isToggled = isEmailNotificationsEnabled,
-                switched = {newValue -> isEmailNotificationsEnabled = newValue})
+                isToggled = settings.emailNotificationsEnabled,
+                switched = { newValue ->
+                    viewModel.updateEmailNotifications(newValue)
+                }
+            )
 
 
             Spacer(modifier = Modifier.height(32.dp))
             
         }
 
-        EmergencyExitContainer()
+        QuickExitButton(
+            onClick = {
+                exitButtonViewModel.onExitClicked()
+            }
+        )
     }
 }
 
@@ -119,12 +145,17 @@ fun AccountSettingsPage(
 @Preview(showBackground = true, widthDp = 412, heightDp = 892)
 @Composable
 fun AccountSettingsPagePreview() {
+
     AndroidAppTheme {
+
         AccountSettingsPage(
+            viewModel = AccountSettingsViewModel(),
+            exitButtonViewModel = ExitButtonViewModel(),
             onUploadedDocumentsClick = {},
             onChangePasscodeClick = {},
             onAccountInfoClick = {},
-            onBackButtonClick = {}
+            onBackButtonClick = {},
+            onQuickExit = {}
         )
     }
 }
