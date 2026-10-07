@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+const val PASSCODE_LENGTH = 4
+
 class WeatherAppViewModel(
     private val passwordRepository: PasswordRepository
 ) : ViewModel() {
@@ -21,13 +23,24 @@ class WeatherAppViewModel(
     private val _passcodeError = MutableStateFlow(false)
     val passcodeError: StateFlow<Boolean> = _passcodeError.asStateFlow()
 
-    fun updatePasscode(newPasscode: String) {
-        _passcode.value = newPasscode
+    fun addPasscodeDigit(digit: String) {
+        if (_passcode.value.length < PASSCODE_LENGTH) {
+            _passcode.value += digit
+            _passcodeError.value = false
+        }
+    }
+
+    fun removePasscodeDigit() {
+        if (_passcode.value.isNotEmpty()) {
+            _passcode.value = _passcode.value.dropLast(1)
+            _passcodeError.value = false
+        }
     }
 
     fun checkPasscode() {
         viewModelScope.launch {
-            val isCorrect = passwordRepository.verifyPassword(_passcode.value)
+            val isCorrect =
+                passwordRepository.verifyPassword(_passcode.value)
 
             _isUnlocked.value = isCorrect
             _passcodeError.value = !isCorrect
