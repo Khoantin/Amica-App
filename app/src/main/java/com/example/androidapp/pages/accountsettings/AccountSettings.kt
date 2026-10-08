@@ -149,8 +149,8 @@ fun AccountSettingsPagePreview() {
     AndroidAppTheme {
 
         AccountSettingsPage(
-            viewModel = AccountSettingsViewModel(),
-            exitButtonViewModel = ExitButtonViewModel(),
+            viewModel = remember { AccountSettingsViewModel() },
+            exitButtonViewModel = remember { ExitButtonViewModel() },
             onUploadedDocumentsClick = {},
             onChangePasscodeClick = {},
             onAccountInfoClick = {},
