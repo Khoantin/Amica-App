@@ -22,7 +22,29 @@ fun AppNavigation() {
     ) {
 
         composable("dashboard") {
-            DashboardPage()
+            val exitButtonViewModel: ExitButtonViewModel = viewModel()
+
+            DashboardPage(
+                exitButtonViewModel = exitButtonViewModel,
+                onSettingsClick = {
+                    mainNavController.navigate("accountSettings")
+                },
+                onNotesClick = {},
+                onMessagesClick = {},
+                onContactsClick = {},
+                onResourcesClick = {},
+                onDocumentsClick = {},
+                onLocationSharingClick = {},
+                onEmergencyClick = {},
+                onQuickExit = {
+                    mainNavController.navigate("weather") {
+                        popUpTo(mainNavController.graph.startDestinationId) {
+                            inclusive = true
+                        }
+                        launchSingleTop = true
+                    }
+                }
+            )
         }
 
         composable("weather") {
