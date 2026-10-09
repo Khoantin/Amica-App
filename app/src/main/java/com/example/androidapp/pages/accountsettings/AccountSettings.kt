@@ -1,6 +1,10 @@
 package com.example.androidapp.pages.accountsettings
+
+import android.net.Uri
 import android.util.Patterns
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -31,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
@@ -41,6 +47,8 @@ import com.example.androidapp.pages.quickexit.QuickExitButton
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.example.androidapp.utils.getFileNameFromUri
+import java.util.UUID
 
 
 // ---------------------------------------------------------
@@ -410,6 +418,10 @@ fun AccountSettingsPage(
 
             documents =
                 settings.uploadedDocuments,
+
+            onAddDocument = { doc ->
+                viewModel.addUploadedDocument(doc)
+            },
 
             onDismiss = {
 
@@ -858,8 +870,28 @@ fun ChangePasscodeDialog(
 @Composable
 fun UploadedDocumentsDialog(
     documents: List<UserDocument>,
+    onAddDocument: (UserDocument) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = getFileNameFromUri(context, uri) ?: "Uploaded Document"
+            val extension = fileName.substringAfterLast('.', "").uppercase()
+            val typeLabel = if (extension.isNotBlank() && extension != fileName) "$extension File" else "Personal Document"
+            onAddDocument(
+                UserDocument(
+                    id = UUID.randomUUID().toString(),
+                    name = fileName,
+                    type = typeLabel,
+                    storagePath = uri.toString()
+                )
+            )
+        }
+    }
 
     AlertDialog(
 
@@ -881,11 +913,25 @@ fun UploadedDocumentsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 350.dp)
+                    .heightIn(max = 400.dp)
                     .verticalScroll(
                         rememberScrollState()
                     )
             ) {
+
+                Button(
+                    onClick = {
+                        filePickerLauncher.launch("*/*")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                ) {
+                    Text(
+                        text = "+ Upload New Document",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
                 if (documents.isEmpty()) {
 

@@ -1,6 +1,6 @@
 package com.example.androidapp.navigation
 
-import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -43,7 +43,9 @@ fun AppNavigation() {
                 onMessagesClick = {},
                 onContactsClick = {},
                 onResourcesClick = {},
-                onDocumentsClick = {},
+                onDocumentsClick = {
+                    mainNavController.navigate("accountSettings")
+                },
                 onLocationSharingClick = {},
                 onEmergencyClick = {},
                 onQuickExit = {

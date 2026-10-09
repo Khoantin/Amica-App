@@ -34,10 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.example.androidapp.utils.getFileNameFromUri
 
 
 // ---------------------------------------------------------
@@ -541,8 +546,25 @@ fun DocumentsStep(
     onNextClick: () -> Unit = {}
 ) {
 
+    val context = LocalContext.current
+
     var selectedDocumentType by remember {
         mutableStateOf<String?>(null)
+    }
+
+    var pendingDocumentType by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = getFileNameFromUri(context, uri) ?: "Selected File"
+            val type = pendingDocumentType ?: "Document"
+            onAddDocument("$type: $fileName")
+        }
+        pendingDocumentType = null
     }
 
     Column(
@@ -686,12 +708,9 @@ fun DocumentsStep(
             },
 
             onAddFile = {
-
-                onAddDocument(
-                    selectedDocumentType!!
-                )
-
+                pendingDocumentType = selectedDocumentType
                 selectedDocumentType = null
+                filePickerLauncher.launch("*/*")
             }
         )
     }
