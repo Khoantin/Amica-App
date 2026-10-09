@@ -11,7 +11,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.navigation.AppNavigation
-
+//testing grounds
 
 // Import for pages here
 
@@ -26,4 +26,5 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
 
