@@ -186,6 +186,10 @@ fun AccountTypeStep(
     onContinueClick: () -> Unit = {}
 ) {
 
+    var showError by remember {
+        mutableStateOf(false)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -224,6 +228,7 @@ fun AccountTypeStep(
             selected = selectedAccountType == "Normal User",
             onClick = {
                 onAccountTypeSelected("Normal User")
+                showError = false
             }
         )
 
@@ -232,6 +237,7 @@ fun AccountTypeStep(
             selected = selectedAccountType == "Support User",
             onClick = {
                 onAccountTypeSelected("Support User")
+                showError = false
             }
         )
 
@@ -240,14 +246,29 @@ fun AccountTypeStep(
             selected = selectedAccountType == "Administrator",
             onClick = {
                 onAccountTypeSelected("Administrator")
+                showError = false
             }
         )
+
+        if (showError && selectedAccountType == null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Please select an account type",
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 14.sp
+            )
+        }
 
         Spacer(modifier = Modifier.weight(1f))
 
         Button(
-            onClick = onContinueClick,
-            enabled = selectedAccountType != null,
+            onClick = {
+                if (selectedAccountType == null) {
+                    showError = true
+                } else {
+                    onContinueClick()
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
@@ -338,6 +359,18 @@ fun PersonalInformationStep(
     onNextClick: () -> Unit = {}
 ) {
 
+    var showErrors by remember {
+        mutableStateOf(false)
+    }
+
+    val isFirstNameError = showErrors && firstName.isBlank()
+    val isLastNameError = showErrors && lastName.isBlank()
+    val isPhoneError = showErrors && phoneNumber.isBlank()
+    val isAddressError = showErrors && address.isBlank()
+    val isUsernameError = showErrors && username.isBlank()
+    val isPasswordError = showErrors && password.isBlank()
+    val isConfirmPasswordError = showErrors && (confirmPassword.isBlank() || confirmPassword != password)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -388,7 +421,9 @@ fun PersonalInformationStep(
         AccountSetupTextField(
             value = firstName,
             onValueChange = onFirstNameChange,
-            label = "First Name *"
+            label = "First Name *",
+            isError = isFirstNameError,
+            errorMessage = if (isFirstNameError) "First name cannot be empty" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -396,7 +431,9 @@ fun PersonalInformationStep(
         AccountSetupTextField(
             value = lastName,
             onValueChange = onLastNameChange,
-            label = "Last Name *"
+            label = "Last Name *",
+            isError = isLastNameError,
+            errorMessage = if (isLastNameError) "Last name cannot be empty" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -412,7 +449,9 @@ fun PersonalInformationStep(
         AccountSetupTextField(
             value = phoneNumber,
             onValueChange = onPhoneNumberChange,
-            label = "Phone Number *"
+            label = "Phone Number *",
+            isError = isPhoneError,
+            errorMessage = if (isPhoneError) "Phone number cannot be empty" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -420,7 +459,9 @@ fun PersonalInformationStep(
         AccountSetupTextField(
             value = address,
             onValueChange = onAddressChange,
-            label = "Address *"
+            label = "Address *",
+            isError = isAddressError,
+            errorMessage = if (isAddressError) "Address cannot be empty" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -428,7 +469,9 @@ fun PersonalInformationStep(
         AccountSetupTextField(
             value = username,
             onValueChange = onUsernameChange,
-            label = "Username *"
+            label = "Username *",
+            isError = isUsernameError,
+            errorMessage = if (isUsernameError) "Username cannot be empty" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -437,7 +480,9 @@ fun PersonalInformationStep(
             value = password,
             onValueChange = onPasswordChange,
             label = "Password *",
-            isPassword = true
+            isPassword = true,
+            isError = isPasswordError,
+            errorMessage = if (isPasswordError) "Password cannot be empty" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -446,13 +491,23 @@ fun PersonalInformationStep(
             value = confirmPassword,
             onValueChange = onConfirmPasswordChange,
             label = "Confirm Password *",
-            isPassword = true
+            isPassword = true,
+            isError = isConfirmPasswordError,
+            errorMessage = if (isConfirmPasswordError) {
+                if (confirmPassword.isBlank()) "Confirm password cannot be empty" else "Passwords do not match"
+            } else null
         )
 
         Spacer(modifier = Modifier.height(32.dp))
 
         Button(
-            onClick = onNextClick,
+            onClick = {
+                if (firstName.isBlank() || lastName.isBlank() || phoneNumber.isBlank() || address.isBlank() || username.isBlank() || password.isBlank() || confirmPassword.isBlank() || password != confirmPassword) {
+                    showErrors = true
+                } else {
+                    onNextClick()
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
@@ -1098,7 +1153,9 @@ fun AccountSetupTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
-    isPassword: Boolean = false
+    isPassword: Boolean = false,
+    isError: Boolean = false,
+    errorMessage: String? = null
 ) {
 
     OutlinedTextField(
@@ -1109,9 +1166,20 @@ fun AccountSetupTextField(
 
             Text(
                 text = label,
-                color = MaterialTheme.colorScheme.tertiary
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
             )
         },
+
+        isError = isError,
+
+        supportingText = if (isError && errorMessage != null) {
+            {
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        } else null,
 
         modifier = Modifier.fillMaxWidth(),
 
@@ -1192,240 +1260,7 @@ fun AccountCreatedStep(
 }
 
 
-// ---------------------------------------------------------
-// ACCOUNT SETUP FLOW
-// ---------------------------------------------------------
 
-@Composable
-fun AccountSetupFlow() {
-
-    var currentStep by remember {
-        mutableStateOf(-1)
-    }
-
-    // All setup information is stored here.
-    // This keeps the information when moving backward and forward.
-    var setupState by remember {
-        mutableStateOf(AccountSetupState())
-    }
-
-
-    when (currentStep) {
-
-        // -------------------------------------------------
-        // LANDING
-        // -------------------------------------------------
-
-        -1 -> {
-
-            AccountLandingStep(
-                onLoginClick = {
-                    // Login page can be connected later.
-                },
-
-                onCreateAccountClick = {
-                    currentStep = 0
-                }
-            )
-        }
-
-
-        // -------------------------------------------------
-        // ACCOUNT TYPE
-        // -------------------------------------------------
-
-        0 -> {
-
-            AccountTypeStep(
-                selectedAccountType = setupState.accountType,
-
-                onAccountTypeSelected = { accountType ->
-
-                    setupState =
-                        setupState.copy(
-                            accountType = accountType
-                        )
-                },
-
-                onBackClick = {
-                    currentStep = -1
-                },
-
-                onContinueClick = {
-                    currentStep = 1
-                }
-            )
-        }
-
-
-        // -------------------------------------------------
-        // PERSONAL INFORMATION
-        // -------------------------------------------------
-
-        1 -> {
-
-            PersonalInformationStep(
-                firstName = setupState.firstName,
-
-                onFirstNameChange = {
-                    setupState =
-                        setupState.copy(
-                            firstName = it
-                        )
-                },
-
-                lastName = setupState.lastName,
-
-                onLastNameChange = {
-                    setupState =
-                        setupState.copy(
-                            lastName = it
-                        )
-                },
-
-                email = setupState.email,
-
-                onEmailChange = {
-                    setupState =
-                        setupState.copy(
-                            email = it
-                        )
-                },
-
-                phoneNumber = setupState.phoneNumber,
-
-                onPhoneNumberChange = {
-                    setupState =
-                        setupState.copy(
-                            phoneNumber = it
-                        )
-                },
-
-                address = setupState.address,
-
-                onAddressChange = {
-                    setupState =
-                        setupState.copy(
-                            address = it
-                        )
-                },
-
-                username = setupState.username,
-
-                onUsernameChange = {
-                    setupState =
-                        setupState.copy(
-                            username = it
-                        )
-                },
-
-                password = setupState.password,
-
-                onPasswordChange = {
-                    setupState =
-                        setupState.copy(
-                            password = it
-                        )
-                },
-
-                confirmPassword = setupState.confirmPassword,
-
-                onConfirmPasswordChange = {
-                    setupState =
-                        setupState.copy(
-                            confirmPassword = it
-                        )
-                },
-
-                onBackClick = {
-                    currentStep = 0
-                },
-
-                onNextClick = {
-                    currentStep = 2
-                }
-            )
-        }
-
-
-        // -------------------------------------------------
-        // DOCUMENTS
-        // -------------------------------------------------
-
-        2 -> {
-
-            DocumentsStep(
-                uploadedDocuments =
-                    setupState.uploadedDocuments,
-
-                onAddDocument = { document ->
-
-                    setupState =
-                        setupState.copy(
-                            uploadedDocuments =
-                                setupState.uploadedDocuments + document
-                        )
-                },
-
-                onBackClick = {
-                    currentStep = 1
-                },
-
-                onNextClick = {
-                    currentStep = 3
-                }
-            )
-        }
-
-
-        // -------------------------------------------------
-        // TRUSTED CONTACTS
-        // -------------------------------------------------
-
-        3 -> {
-
-            TrustedContactsStep(
-                trustedContacts =
-                    setupState.trustedContacts,
-
-                onAddContact = { contact ->
-
-                    setupState =
-                        setupState.copy(
-                            trustedContacts =
-                                setupState.trustedContacts + contact
-                        )
-                },
-
-                onBackClick = {
-                    currentStep = 2
-                },
-
-                onFinishClick = {
-                    currentStep = 4
-                }
-            )
-        }
-
-
-        // -------------------------------------------------
-        // ACCOUNT CREATED
-        // -------------------------------------------------
-
-        4 -> {
-
-            AccountCreatedStep(
-                onGoToLoginClick = {
-
-                    // Reset finished account setup
-                    setupState = AccountSetupState()
-
-                    currentStep = -1
-                }
-            )
-        }
-    }
-}
 
 
 // ---------------------------------------------------------
@@ -1516,15 +1351,3 @@ fun AccountCreatedStepPreview() {
 }
 
 
-@Preview(
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-fun AccountSetupFlowPreview() {
-
-    AndroidAppTheme {
-        AccountSetupFlow()
-    }
-}
