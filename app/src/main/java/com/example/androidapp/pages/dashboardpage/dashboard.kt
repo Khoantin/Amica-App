@@ -1,5 +1,6 @@
 package com.example.androidapp.pages.dashboardpage
 
+import android.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.androidapp.pages.quickexit.*
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.example.androidapp.ui.theme.EmergencyRed
 
 @Composable
 fun DashboardPage(
@@ -53,49 +55,48 @@ fun DashboardPage(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
         ) {
-            Spacer(Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "Welcome, $userName",
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    Text(
-                        text = "Everything you need, in one place.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                FilledTonalIconButton(
-                    onClick = onSettingsClick
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Settings"
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(96.dp))
 
             Text(
-                text = "Your dashboard",
+                text = "Kade's dashboard",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
+
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onEmergencyClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmergencyRed,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                contentPadding = PaddingValues(
+                    horizontal = 24.dp,
+                    vertical = 16.dp
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp)
+                )
+
+                Spacer(Modifier.width(12.dp))
+
+                Text(
+                    text = "Emergency",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+
+            }
 
             Spacer(Modifier.height(16.dp))
 
@@ -158,54 +159,26 @@ fun DashboardPage(
                 )
 
                 DashboardTile(
-                    title = "Location Sharing",
-                    subtitle = "Manage access",
-                    icon = Icons.Outlined.LocationOn,
+                    title = "Settings",
+                    subtitle = "Manage settings",
+                    icon = Icons.Outlined.Settings,
                     modifier = Modifier.weight(1f),
-                    onClick = onLocationSharingClick
+                    onClick = onSettingsClick
                 )
             }
 
             Spacer(Modifier.height(24.dp))
 
-            Button(
-                onClick = onEmergencyClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                ),
-                contentPadding = PaddingValues(
-                    horizontal = 24.dp,
-                    vertical = 16.dp
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.WarningAmber,
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp)
-                )
 
-                Spacer(Modifier.width(12.dp))
+            QuickExitButton(
+                onClick = {
+                    exitButtonViewModel.onExitClicked()
+                }
+            )
 
-                Text(
-                    text = "Emergency",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(Modifier.height(32.dp))
         }
 
-        QuickExitButton(
-            onClick = {
-                exitButtonViewModel.onExitClicked()
-            }
-        )
+
     }
 }
 

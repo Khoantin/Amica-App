@@ -2,6 +2,7 @@ package com.example.androidapp.pages.accountsettings
 
 import android.net.Uri
 import android.util.Patterns
+import android.widget.Space
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -107,6 +109,8 @@ fun AccountSettingsPage(
     // MAIN SETTINGS PAGE
     // ---------------------------------------------------------
 
+
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -114,6 +118,8 @@ fun AccountSettingsPage(
                 MaterialTheme.colorScheme.background
             )
     ) {
+
+        Spacer(Modifier.height(48.dp))
 
         Column(
             modifier = Modifier
@@ -332,19 +338,16 @@ fun AccountSettingsPage(
             Spacer(
                 modifier = Modifier.height(32.dp)
             )
+
+            QuickExitButton(
+                onClick = {
+
+                    exitButtonViewModel.onExitClicked()
+                }
+            )
         }
 
 
-        // -----------------------------------------------------
-        // QUICK EXIT
-        // -----------------------------------------------------
-
-        QuickExitButton(
-            onClick = {
-
-                exitButtonViewModel.onExitClicked()
-            }
-        )
     }
 
 
@@ -1099,18 +1102,24 @@ fun AccountSettingsPagePreview() {
 fun BackButton(
     onClick: () -> Unit
 ) {
-
-    Text(
-        text = "<",
-        fontSize = 32.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-
-        modifier = Modifier
-            .clickable {
-                onClick()
-            }
+    Box(Modifier
+        .width(32.dp)
+        .clickable {
+            onClick()
+        }
     )
+    {
+        Text(
+            text = "<",
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+
+            modifier = Modifier
+                .align(Alignment.Center)
+        )
+    }
+
 }
 
 
