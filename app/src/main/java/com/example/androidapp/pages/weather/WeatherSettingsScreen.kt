@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.sp
 
 
 @Composable
-fun WeatherSettingsScreen() {
+fun WeatherSettingsScreen(
+    onContactUsClick: () -> Unit = {}
+) {
 
     var temperatureUnit by remember {
         mutableStateOf("°C")
@@ -122,7 +124,11 @@ fun WeatherSettingsScreen() {
             title = "Weather information",
             value = "›"
         )
-
+        SettingsRow(
+            title = "Contact us",
+            value = "›",
+            onClick = onContactUsClick
+        )
         SettingsRow(
             title = "App version",
             value = "1.0.0"
