@@ -64,7 +64,8 @@ fun AccountSettingsPage(
     onAccountInfoClick: () -> Unit,
     onUploadedDocumentsClick: () -> Unit,
     onBackButtonClick: () -> Unit,
-    onQuickExit: () -> Unit
+    onQuickExit: () -> Unit,
+    onLogoutClick: () -> Unit = {}
 ) {
 
     val settings = viewModel.settings
@@ -118,6 +119,7 @@ fun AccountSettingsPage(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
         ) {
 
@@ -319,7 +321,13 @@ fun AccountSettingsPage(
                     )
                 }
             )
+            SettingRowItem(
+                title = "Log Out",
+                trailing = ">",
+                onClick = onLogoutClick
+            )
 
+            Spacer(modifier = Modifier.height(32.dp))
 
             Spacer(
                 modifier = Modifier.height(32.dp)

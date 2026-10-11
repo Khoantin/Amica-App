@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.getFileNameFromUri
-
+import android.util.Patterns
 
 // ---------------------------------------------------------
 // DATA CLASSES
@@ -373,7 +373,8 @@ fun PersonalInformationStep(
     val isPhoneError = showErrors && phoneNumber.isBlank()
     val isAddressError = showErrors && address.isBlank()
     val isUsernameError = showErrors && username.isBlank()
-    val isPasswordError = showErrors && password.isBlank()
+    val isEmailError = showErrors && !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+    val isPasswordError = showErrors && password.length < 8
     val isConfirmPasswordError = showErrors && (confirmPassword.isBlank() || confirmPassword != password)
 
     Column(
@@ -446,7 +447,9 @@ fun PersonalInformationStep(
         AccountSetupTextField(
             value = email,
             onValueChange = onEmailChange,
-            label = "Email"
+            label = "Email *",
+            isError = isEmailError,
+            errorMessage = if (isEmailError) "Enter a valid email address" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -487,7 +490,7 @@ fun PersonalInformationStep(
             label = "Password *",
             isPassword = true,
             isError = isPasswordError,
-            errorMessage = if (isPasswordError) "Password cannot be empty" else null
+            errorMessage = if (isPasswordError) "Password must be at least 8 characters" else null
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -507,7 +510,11 @@ fun PersonalInformationStep(
 
         Button(
             onClick = {
-                if (firstName.isBlank() || lastName.isBlank() || phoneNumber.isBlank() || address.isBlank() || username.isBlank() || password.isBlank() || confirmPassword.isBlank() || password != confirmPassword) {
+                if (firstName.isBlank() || lastName.isBlank() ||
+                    !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() ||
+                    phoneNumber.isBlank() || address.isBlank() || username.isBlank() ||
+                    password.length < 8 || confirmPassword != password
+                ) {
                     showErrors = true
                 } else {
                     onNextClick()
@@ -813,6 +820,8 @@ fun DocumentUploadDialog(
 @Composable
 fun TrustedContactsStep(
     trustedContacts: List<TrustedContact> = emptyList(),
+    isSubmitting: Boolean = false,
+    errorMessage: String? = null,
     onAddContact: (TrustedContact) -> Unit = {},
     onBackClick: () -> Unit = {},
     onFinishClick: () -> Unit = {}
@@ -914,8 +923,18 @@ fun TrustedContactsStep(
 
         Spacer(modifier = Modifier.height(32.dp))
 
+        if (errorMessage != null) {
+            Text(
+                text = errorMessage,
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         Button(
             onClick = onFinishClick,
+            enabled = !isSubmitting,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
@@ -924,9 +943,8 @@ fun TrustedContactsStep(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
-
             Text(
-                text = "Finish",
+                text = if (isSubmitting) "Creating account..." else "Finish",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )

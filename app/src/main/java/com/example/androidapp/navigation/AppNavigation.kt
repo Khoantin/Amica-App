@@ -1,12 +1,13 @@
 package com.example.androidapp.navigation
 
- import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.pages.accountsettings.AccountSettingsPage
 import com.example.androidapp.pages.accountsettings.AccountSettingsViewModel
 import com.example.androidapp.pages.accountsetup.AccountCreatedStep
@@ -17,6 +18,8 @@ import com.example.androidapp.pages.accountsetup.DocumentsStep
 import com.example.androidapp.pages.accountsetup.PersonalInformationStep
 import com.example.androidapp.pages.accountsetup.TrustedContactsStep
 import com.example.androidapp.pages.dashboardpage.DashboardPage
+import com.example.androidapp.pages.login.LoginScreen
+import com.example.androidapp.pages.login.LoginViewModel
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
 import com.example.androidapp.weather.WeatherScreen
 
@@ -25,10 +28,14 @@ fun AppNavigation() {
 
     val mainNavController = rememberNavController()
 
+    // If Firebase still has a saved session, skip the sign-in screens.
+    val startDestination = remember {
+        if (AuthRepository().currentUser != null) "dashboard" else "accountSetup"
+    }
+
     NavHost(
         navController = mainNavController,
-        // Add a boolean to check if the user is logged in or not
-        startDestination = "accountSetup"
+        startDestination = startDestination
     ) {
 
         composable("dashboard") {
@@ -63,6 +70,20 @@ fun AppNavigation() {
             WeatherScreen()
         }
 
+        composable("login") {
+            val loginViewModel: LoginViewModel = viewModel()
+
+            LoginScreen(
+                viewModel = loginViewModel,
+                onBackClick = { mainNavController.popBackStack() },
+                onLoginSuccess = {
+                    mainNavController.navigate("dashboard") {
+                        popUpTo("accountSetup") { inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable("accountSettings") {
 
             val accountSettingsViewModel: AccountSettingsViewModel = viewModel()
@@ -82,6 +103,13 @@ fun AppNavigation() {
 
                 onAccountInfoClick = {},
 
+                onLogoutClick = {
+                    AuthRepository().logout()
+                    mainNavController.navigate("accountSetup") {
+                        popUpTo(mainNavController.graph.id) { inclusive = true }
+                    }
+                },
+
                 onQuickExit = {
 
                     mainNavController.navigate("weather") {
@@ -100,9 +128,7 @@ fun AppNavigation() {
             composable("accountSetup/landing") {
                 AccountLandingStep(
                     onLoginClick = {
-                        mainNavController.navigate("dashboard") {
-                            popUpTo("accountSetup") { inclusive = true }
-                        }
+                        mainNavController.navigate("login")
                     },
                     onCreateAccountClick = {
                         mainNavController.navigate("accountSetup/type")
@@ -262,9 +288,15 @@ fun AppNavigation() {
 
                 TrustedContactsStep(
                     trustedContacts = setupViewModel.state.trustedContacts,
+                    isSubmitting = setupViewModel.isSubmitting,
+                    errorMessage = setupViewModel.errorMessage,
                     onAddContact = { setupViewModel.addTrustedContact(it) },
                     onBackClick = { mainNavController.popBackStack() },
-                    onFinishClick = { mainNavController.navigate("accountSetup/created") }
+                    onFinishClick = {
+                        setupViewModel.submitAccount {
+                            mainNavController.navigate("accountSetup/created")
+                        }
+                    }
                 )
             }
 
