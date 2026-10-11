@@ -24,7 +24,9 @@ import androidx.compose.ui.tooling.preview.Preview
 val WeatherBlue = Color(0xFF4A90E2)
 @Preview
 @Composable
-fun WeatherScreen() {
+fun WeatherScreen(
+    onContactUsClick: () -> Unit = {}
+) {
 
     var selectedTab by remember {
         mutableIntStateOf(0)
@@ -48,7 +50,7 @@ fun WeatherScreen() {
 
             when (selectedTab) {
                 0 -> WeatherHomeScreen()
-                1 -> WeatherSettingsScreen()
+                1 -> WeatherSettingsScreen(onContactUsClick = onContactUsClick)
             }
         }
     }
