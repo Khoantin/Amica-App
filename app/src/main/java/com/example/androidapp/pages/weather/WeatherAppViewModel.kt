@@ -23,6 +23,17 @@ class WeatherAppViewModel(
     private val _passcodeError = MutableStateFlow(false)
     val passcodeError: StateFlow<Boolean> = _passcodeError.asStateFlow()
 
+    // null while we check, true if a passcode has been set on this device,
+    // false if none has been set yet.
+    private val _needsPasscode = MutableStateFlow<Boolean?>(null)
+    val needsPasscode: StateFlow<Boolean?> = _needsPasscode.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _needsPasscode.value = passwordRepository.hasPassword()
+        }
+    }
+
     fun addPasscodeDigit(digit: String) {
         if (_passcode.value.length < PASSCODE_LENGTH) {
             _passcode.value += digit
@@ -44,6 +55,11 @@ class WeatherAppViewModel(
 
             _isUnlocked.value = isCorrect
             _passcodeError.value = !isCorrect
+
+            // Clear the dots after a wrong attempt so the user can retype.
+            if (!isCorrect) {
+                _passcode.value = ""
+            }
         }
     }
 }

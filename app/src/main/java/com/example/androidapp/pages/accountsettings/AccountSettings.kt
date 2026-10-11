@@ -49,7 +49,7 @@ import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.getFileNameFromUri
 import java.util.UUID
-
+import com.example.androidapp.pages.weather.PASSCODE_LENGTH
 
 // ---------------------------------------------------------
 // ACCOUNT SETTINGS PAGE
@@ -823,10 +823,8 @@ fun ChangePasscodeDialog(
                         }
 
 
-                        newPasscode.length < 4 -> {
-
-                            errorMessage =
-                                "Passcode must be at least 4 characters."
+                        newPasscode.length != PASSCODE_LENGTH || !newPasscode.all { it.isDigit() } -> {
+                            errorMessage = "Passcode must be exactly $PASSCODE_LENGTH digits."
                         }
 
 

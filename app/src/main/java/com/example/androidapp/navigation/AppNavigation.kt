@@ -1,8 +1,14 @@
 package com.example.androidapp.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
@@ -21,6 +27,11 @@ import com.example.androidapp.pages.dashboardpage.DashboardPage
 import com.example.androidapp.pages.login.LoginScreen
 import com.example.androidapp.pages.login.LoginViewModel
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
+import com.example.androidapp.pages.weather.PasscodeScreenWithViewModel
+import com.example.androidapp.pages.weather.PasscodeSetupScreen
+import com.example.androidapp.pages.weather.PasscodeSetupViewModel
+import com.example.androidapp.pages.weather.WeatherAppViewModel
+import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.weather.WeatherScreen
 
 @Composable
@@ -28,15 +39,97 @@ fun AppNavigation() {
 
     val mainNavController = rememberNavController()
 
-    // If Firebase still has a saved session, skip the sign-in screens.
-    val startDestination = remember {
-        if (AuthRepository().currentUser != null) "dashboard" else "accountSetup"
-    }
-
+    // The app ALWAYS opens as the weather app. The real app is only reachable
+    // through Contact us -> passcode.
     NavHost(
         navController = mainNavController,
-        startDestination = startDestination
+        startDestination = "weather"
     ) {
+
+        composable("weather") {
+            WeatherScreen(
+                onContactUsClick = {
+                    mainNavController.navigate("passcode")
+                }
+            )
+        }
+
+        composable("passcode") {
+            val appContext = LocalContext.current.applicationContext
+            val passcodeViewModel: WeatherAppViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        WeatherAppViewModel(LocalPasswordRepository(appContext))
+                    }
+                }
+            )
+
+            val isUnlocked by passcodeViewModel.isUnlocked.collectAsState()
+            val needsPasscode by passcodeViewModel.needsPasscode.collectAsState()
+
+            LaunchedEffect(isUnlocked, needsPasscode) {
+                val signedIn = AuthRepository().currentUser != null
+
+                val destination = when {
+                    // Correct passcode: signed in -> dashboard, otherwise log in / sign up.
+                    isUnlocked -> if (signedIn) "dashboard" else "accountSetup"
+
+                    // No passcode on this device yet. A signed-in user MUST create one
+                    // before reaching the real app; a signed-out user starts at sign-in.
+                    needsPasscode == false -> if (signedIn) "createPasscode" else "accountSetup"
+
+                    // Still checking, or waiting for the user to type the passcode.
+                    else -> null
+                }
+
+                if (destination != null) {
+                    mainNavController.navigate(destination) {
+                        popUpTo("passcode") { inclusive = true }
+                    }
+                }
+            }
+
+            if (needsPasscode == true) {
+                PasscodeScreenWithViewModel(viewModel = passcodeViewModel)
+            }
+        }
+
+        composable("createPasscode") {
+            val appContext = LocalContext.current.applicationContext
+            val setupViewModel: PasscodeSetupViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        PasscodeSetupViewModel(LocalPasswordRepository(appContext))
+                    }
+                }
+            )
+
+            val isDone by setupViewModel.isDone.collectAsState()
+
+            LaunchedEffect(isDone) {
+                if (isDone) {
+                    mainNavController.navigate("dashboard") {
+                        popUpTo("createPasscode") { inclusive = true }
+                    }
+                }
+            }
+
+            PasscodeSetupScreen(viewModel = setupViewModel)
+        }
+
+        // Invisible gate used after logging in: if this device has no passcode yet,
+        // the user must create one before the dashboard.
+        composable("postAuth") {
+            val appContext = LocalContext.current.applicationContext
+
+            LaunchedEffect(Unit) {
+                val hasPasscode = LocalPasswordRepository(appContext).hasPassword()
+                val destination = if (hasPasscode) "dashboard" else "createPasscode"
+                mainNavController.navigate(destination) {
+                    popUpTo("postAuth") { inclusive = true }
+                }
+            }
+        }
 
         composable("dashboard") {
             val exitButtonViewModel: ExitButtonViewModel = viewModel()
@@ -56,18 +149,15 @@ fun AppNavigation() {
                 onLocationSharingClick = {},
                 onEmergencyClick = {},
                 onQuickExit = {
+                    // Clear the whole back stack so Back can never reveal the real app.
                     mainNavController.navigate("weather") {
-                        popUpTo(mainNavController.graph.startDestinationId) {
+                        popUpTo(mainNavController.graph.id) {
                             inclusive = true
                         }
                         launchSingleTop = true
                     }
                 }
             )
-        }
-
-        composable("weather") {
-            WeatherScreen()
         }
 
         composable("login") {
@@ -77,7 +167,7 @@ fun AppNavigation() {
                 viewModel = loginViewModel,
                 onBackClick = { mainNavController.popBackStack() },
                 onLoginSuccess = {
-                    mainNavController.navigate("dashboard") {
+                    mainNavController.navigate("postAuth") {
                         popUpTo("accountSetup") { inclusive = true }
                     }
                 }
@@ -86,7 +176,16 @@ fun AppNavigation() {
 
         composable("accountSettings") {
 
-            val accountSettingsViewModel: AccountSettingsViewModel = viewModel()
+            val appContext = LocalContext.current.applicationContext
+            val accountSettingsViewModel: AccountSettingsViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        AccountSettingsViewModel(
+                            passwordRepository = LocalPasswordRepository(appContext)
+                        )
+                    }
+                }
+            )
             val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
             AccountSettingsPage(
@@ -105,19 +204,18 @@ fun AppNavigation() {
 
                 onLogoutClick = {
                     AuthRepository().logout()
-                    mainNavController.navigate("accountSetup") {
+                    // After logging out, go back to the weather app.
+                    mainNavController.navigate("weather") {
                         popUpTo(mainNavController.graph.id) { inclusive = true }
+                        launchSingleTop = true
                     }
                 },
 
                 onQuickExit = {
-
                     mainNavController.navigate("weather") {
-
-                        popUpTo(mainNavController.graph.startDestinationId) {
+                        popUpTo(mainNavController.graph.id) {
                             inclusive = true
                         }
-
                         launchSingleTop = true
                     }
                 }
@@ -309,7 +407,7 @@ fun AppNavigation() {
                 AccountCreatedStep(
                     onGoToLoginClick = {
                         setupViewModel.resetState()
-                        mainNavController.navigate("dashboard") {
+                        mainNavController.navigate("createPasscode") {
                             popUpTo("accountSetup") { inclusive = true }
                         }
                     }

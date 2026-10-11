@@ -7,7 +7,9 @@ import androidx.lifecycle.ViewModel
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
-
+import androidx.lifecycle.viewModelScope
+import com.example.androidapp.repository.PasswordRepository
+import kotlinx.coroutines.launch
 
 data class AccountSettingsState(
 
@@ -24,7 +26,8 @@ data class AccountSettingsState(
 
 
 class AccountSettingsViewModel(
-    private val settingsRepository: SettingsRepository = SettingsRepository()
+    private val settingsRepository: SettingsRepository = SettingsRepository(),
+    private val passwordRepository: PasswordRepository? = null
 ) : ViewModel() {
 
 
@@ -159,13 +162,11 @@ class AccountSettingsViewModel(
 // CHANGE DISGUISE PASSCODE
 // ---------------------------------------------------------
 
-    fun changeDisguisePasscode(
-        newPasscode: String
-    ) {
-
-        settingsRepository.updateDisguisePasscode(
-            newPasscode
-        )
+    fun changeDisguisePasscode(newPasscode: String) {
+        settingsRepository.updateDisguisePasscode(newPasscode)
+        viewModelScope.launch {
+            passwordRepository?.savePassword(newPasscode)
+        }
     }
 
 
