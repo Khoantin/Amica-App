@@ -21,7 +21,9 @@ data class AccountSettingsState(
 
     val emailNotificationsEnabled: Boolean = true,
 
-    val uploadedDocuments: List<UserDocument> = emptyList()
+    val uploadedDocuments: List<UserDocument> = emptyList(),
+
+    val failedPasscodeAttempts: List<String> = emptyList()
 )
 
 
@@ -181,6 +183,13 @@ class AccountSettingsViewModel(
                 uploadedDocuments =
                     settingsRepository.getUploadedDocuments()
             )
+    }
+
+    fun refreshFailedAttempts() {
+        viewModelScope.launch {
+            val attempts = passwordRepository?.getFailedAttempts() ?: emptyList()
+            settings = settings.copy(failedPasscodeAttempts = attempts)
+        }
     }
 
 

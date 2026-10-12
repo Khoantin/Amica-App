@@ -88,6 +88,11 @@ fun AccountSettingsPage(
     }
 
 
+    var showFailedAttemptsDialog by remember {
+        mutableStateOf(false)
+    }
+
+
     // ---------------------------------------------------------
     // QUICK EXIT
     // ---------------------------------------------------------
@@ -237,6 +242,22 @@ fun AccountSettingsPage(
                     showUploadedDocumentsDialog = true
 
                     onUploadedDocumentsClick()
+                }
+            )
+
+
+            Spacer(
+                modifier = Modifier.height(12.dp)
+            )
+
+
+            SettingRowItem(
+                title = "Failed Passcode Attempts",
+                trailing = ">",
+
+                onClick = {
+                    viewModel.refreshFailedAttempts()
+                    showFailedAttemptsDialog = true
                 }
             )
 
@@ -437,6 +458,20 @@ fun AccountSettingsPage(
             onDismiss = {
 
                 showUploadedDocumentsDialog = false
+            }
+        )
+    }
+
+
+    // ---------------------------------------------------------
+    // FAILED PASSCODE ATTEMPTS POPUP
+    // ---------------------------------------------------------
+
+    if (showFailedAttemptsDialog) {
+        FailedPasscodeAttemptsDialog(
+            attempts = settings.failedPasscodeAttempts,
+            onDismiss = {
+                showFailedAttemptsDialog = false
             }
         )
     }
@@ -1050,6 +1085,90 @@ fun UploadedDocumentItem(
 
                 color =
                     MaterialTheme.colorScheme.tertiary
+            )
+        }
+    }
+}
+
+
+// ---------------------------------------------------------
+// FAILED PASSCODE ATTEMPTS DIALOG
+// ---------------------------------------------------------
+
+@Composable
+fun FailedPasscodeAttemptsDialog(
+    attempts: List<String>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Failed Passcode Attempts",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (attempts.isEmpty()) {
+                    Text(
+                        text = "No failed passcode attempts recorded.",
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                } else {
+                    attempts.forEach { timestamp ->
+                        FailedPasscodeAttemptItem(timestamp = timestamp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Close",
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    )
+}
+
+
+// ---------------------------------------------------------
+// FAILED PASSCODE ATTEMPT ITEM
+// ---------------------------------------------------------
+
+@Composable
+fun FailedPasscodeAttemptItem(
+    timestamp: String
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = "Failed Attempt",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Time: $timestamp",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.tertiary
             )
         }
     }

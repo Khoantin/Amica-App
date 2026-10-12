@@ -32,6 +32,8 @@ import com.example.androidapp.pages.weather.PasscodeSetupScreen
 import com.example.androidapp.pages.weather.PasscodeSetupViewModel
 import com.example.androidapp.pages.weather.WeatherAppViewModel
 import com.example.androidapp.repository.LocalPasswordRepository
+import com.example.androidapp.repository.AccountInformation
+import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.weather.WeatherScreen
 
 @Composable
@@ -47,11 +49,28 @@ fun AppNavigation() {
     ) {
 
         composable("weather") {
-            WeatherScreen(
-                onContactUsClick = {
-                    mainNavController.navigate("passcode")
+            val appContext = LocalContext.current.applicationContext
+            val settingsRepo = remember { SettingsRepository(appContext) }
+            val disguiseEnabled = settingsRepo.getSettings().disguiseEnabled
+
+            LaunchedEffect(disguiseEnabled) {
+                if (!disguiseEnabled) {
+                    val hasPasscode = LocalPasswordRepository(appContext).hasPassword()
+                    val signedIn = AuthRepository().currentUser != null
+                    val destination = if (hasPasscode && signedIn) "dashboard" else if (signedIn) "createPasscode" else "accountSetup"
+                    mainNavController.navigate(destination) {
+                        popUpTo("weather") { inclusive = true }
+                    }
                 }
-            )
+            }
+
+            if (disguiseEnabled) {
+                WeatherScreen(
+                    onContactUsClick = {
+                        mainNavController.navigate("passcode")
+                    }
+                )
+            }
         }
 
         composable("passcode") {
@@ -132,9 +151,16 @@ fun AppNavigation() {
         }
 
         composable("dashboard") {
+            val appContext = LocalContext.current.applicationContext
+            val settingsRepo = remember { SettingsRepository(appContext) }
+            val accountInfo = settingsRepo.getSettings().accountInformation
+            val userName = accountInfo.firstName.ifBlank {
+                accountInfo.email.ifBlank { "User" }
+            }
             val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
             DashboardPage(
+                userName = userName,
                 exitButtonViewModel = exitButtonViewModel,
                 onSettingsClick = {
                     mainNavController.navigate("accountSettings")
@@ -181,6 +207,7 @@ fun AppNavigation() {
                 factory = viewModelFactory {
                     initializer {
                         AccountSettingsViewModel(
+                            settingsRepository = SettingsRepository(appContext),
                             passwordRepository = LocalPasswordRepository(appContext)
                         )
                     }
