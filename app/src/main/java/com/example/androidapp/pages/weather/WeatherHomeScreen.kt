@@ -16,145 +16,500 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
-@Preview
+
 @Composable
-fun WeatherHomeScreen() {
+fun WeatherHomeScreen(
+    viewModel: WeatherDataViewModel =
+        viewModel()
+) {
+
+    val uiState by
+    viewModel.uiState.collectAsState()
+
+    var edmontonTime by remember {
+        mutableStateOf(
+            getEdmontonTime()
+        )
+    }
+
+
+    // Keep the displayed Edmonton clock live,
+    // even without internet.
+    LaunchedEffect(Unit) {
+
+        while (true) {
+
+            edmontonTime =
+                getEdmontonTime()
+
+            delay(1000)
+        }
+    }
+
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .verticalScroll(
+                rememberScrollState()
+            )
+            .padding(
+                horizontal = 20.dp
+            )
     ) {
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(
+            modifier =
+                Modifier.height(30.dp)
+        )
 
-        // LOCATION AND REFRESH BUTTON
+
+        // LOCATION + CLOCK + REFRESH
         Box(
-            modifier = Modifier.fillMaxWidth()
+            modifier =
+                Modifier.fillMaxWidth()
         ) {
 
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier =
+                    Modifier.align(
+                        Alignment.Center
+                    ),
+
+                horizontalAlignment =
+                    Alignment.CenterHorizontally
             ) {
 
-                Icon(
-                    imageVector = Icons.Default.LocationOn,
-                    contentDescription = "Location",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                Row(
+                    verticalAlignment =
+                        Alignment.CenterVertically
+                ) {
+
+                    Icon(
+                        imageVector =
+                            Icons.Default.LocationOn,
+
+                        contentDescription =
+                            "Location",
+
+                        tint =
+                            Color.White,
+
+                        modifier =
+                            Modifier.size(22.dp)
+                    )
+
+
+                    Spacer(
+                        modifier =
+                            Modifier.width(5.dp)
+                    )
+
+
+                    Text(
+                        text = "Edmonton",
+
+                        color =
+                            Color.White,
+
+                        fontSize =
+                            22.sp,
+
+                        fontWeight =
+                            FontWeight.Medium
+                    )
+                }
+
+
+                Spacer(
+                    modifier =
+                        Modifier.height(3.dp)
                 )
 
-                Spacer(modifier = Modifier.width(5.dp))
 
                 Text(
-                    text = "Edmonton",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium
+                    text =
+                        edmontonTime,
+
+                    color =
+                        Color.White.copy(
+                            alpha = 0.85f
+                        ),
+
+                    fontSize =
+                        14.sp
                 )
             }
+
 
             IconButton(
                 onClick = {
-                    // Weather refresh functionality will be added later
+                    viewModel.refreshWeather()
                 },
-                modifier = Modifier.align(Alignment.CenterEnd)
+
+                modifier =
+                    Modifier.align(
+                        Alignment.CenterEnd
+                    )
             ) {
 
                 Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh weather",
-                    tint = Color.White
+                    imageVector =
+                        Icons.Default.Refresh,
+
+                    contentDescription =
+                        "Refresh weather",
+
+                    tint =
+                        Color.White
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(25.dp))
 
-        // CURRENT WEATHER
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Spacer(
+            modifier =
+                Modifier.height(12.dp)
+        )
+
+
+        // OFFLINE NOTICE
+        val currentState = uiState
+
+        if (
+            currentState
+                    is WeatherUiState.Success &&
+            currentState.result.isOffline
         ) {
 
             Text(
-                text = "☁️",
-                fontSize = 58.sp
-            )
+                text =
+                    "⚠ Offline • Showing weather from ${
+                        formatLastUpdated(
+                            currentState
+                                .result
+                                .lastUpdatedMillis
+                        )
+                    }",
 
-            Text(
-                text = "7°",
-                color = Color.White,
-                fontSize = 72.sp,
-                fontWeight = FontWeight.Light
-            )
+                color =
+                    Color.White.copy(
+                        alpha = 0.9f
+                    ),
 
-            Text(
-                text = "Cloudy",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Medium
-            )
+                fontSize =
+                    13.sp,
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // HIGH AND LOW
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(35.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                Text(
-                    text = "↑ 10°",
-                    color = Color.White,
-                    fontSize = 18.sp
-                )
-
-                Text(
-                    text = "↓ 3°",
-                    color = Color.White,
-                    fontSize = 18.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Feels like 5°",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 15.sp
+                modifier =
+                    Modifier.align(
+                        Alignment.CenterHorizontally
+                    )
             )
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
 
-        // HOURLY WEATHER CARD
-        HourlyForecastCard()
+        Spacer(
+            modifier =
+                Modifier.height(15.dp)
+        )
 
-        Spacer(modifier = Modifier.height(20.dp))
 
-        // SUNRISE / SUNSET CARD
-        SunCard()
+        when (
+            val state = uiState
+        ) {
 
-        Spacer(modifier = Modifier.height(20.dp))
+            WeatherUiState.Loading -> {
 
-        // WEEKLY FORECAST
-        WeeklyForecastCard()
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(80.dp),
 
-        Spacer(modifier = Modifier.height(30.dp))
+                    contentAlignment =
+                        Alignment.Center
+                ) {
+
+                    CircularProgressIndicator(
+                        color =
+                            Color.White
+                    )
+                }
+            }
+
+
+            is WeatherUiState.Error -> {
+
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(40.dp),
+
+                    horizontalAlignment =
+                        Alignment.CenterHorizontally
+                ) {
+
+                    Text(
+                        text =
+                            "Weather unavailable",
+
+                        color =
+                            Color.White,
+
+                        fontSize =
+                            20.sp,
+
+                        fontWeight =
+                            FontWeight.SemiBold
+                    )
+
+
+                    Spacer(
+                        modifier =
+                            Modifier.height(8.dp)
+                    )
+
+
+                    Text(
+                        text =
+                            state.message,
+
+                        color =
+                            Color.White.copy(
+                                alpha = 0.8f
+                            )
+                    )
+                }
+            }
+
+
+            is WeatherUiState.Success -> {
+
+                val weather =
+                    state.result.weather
+
+
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth(),
+
+                    horizontalAlignment =
+                        Alignment.CenterHorizontally
+                ) {
+
+                    Text(
+                        text =
+                            weatherEmoji(
+                                weather
+                                    .currentWeatherCode
+                            ),
+
+                        fontSize =
+                            58.sp
+                    )
+
+
+                    Text(
+                        text =
+                            "${weather.currentTemperature}°",
+
+                        color =
+                            Color.White,
+
+                        fontSize =
+                            72.sp,
+
+                        fontWeight =
+                            FontWeight.Light
+                    )
+
+
+                    Text(
+                        text =
+                            weatherDescription(
+                                weather
+                                    .currentWeatherCode
+                            ),
+
+                        color =
+                            Color.White,
+
+                        fontSize =
+                            22.sp,
+
+                        fontWeight =
+                            FontWeight.Medium
+                    )
+
+
+                    Spacer(
+                        modifier =
+                            Modifier.height(14.dp)
+                    )
+
+
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(
+                                35.dp
+                            )
+                    ) {
+
+                        Text(
+                            text =
+                                "↑ ${weather.todayHigh}°",
+
+                            color =
+                                Color.White,
+
+                            fontSize =
+                                18.sp
+                        )
+
+
+                        Text(
+                            text =
+                                "↓ ${weather.todayLow}°",
+
+                            color =
+                                Color.White,
+
+                            fontSize =
+                                18.sp
+                        )
+                    }
+
+
+                    Spacer(
+                        modifier =
+                            Modifier.height(8.dp)
+                    )
+
+
+                    Text(
+                        text =
+                            "Feels like ${weather.feelsLike}°",
+
+                        color =
+                            Color.White.copy(
+                                alpha = 0.85f
+                            ),
+
+                        fontSize =
+                            15.sp
+                    )
+                }
+
+
+                Spacer(
+                    modifier =
+                        Modifier.height(32.dp)
+                )
+
+
+                HourlyForecastCard(
+                    hourlyForecast =
+                        weather.hourlyForecast
+                )
+
+
+                Spacer(
+                    modifier =
+                        Modifier.height(20.dp)
+                )
+
+
+                SunCard(
+                    sunrise =
+                        weather.sunrise,
+
+                    sunset =
+                        weather.sunset
+                )
+
+
+                Spacer(
+                    modifier =
+                        Modifier.height(20.dp)
+                )
+
+
+                WeeklyForecastCard(
+                    forecast =
+                        weather.dailyForecast
+                )
+
+
+                Spacer(
+                    modifier =
+                        Modifier.height(30.dp)
+                )
+            }
+        }
     }
+}
+
+
+private fun getEdmontonTime(): String {
+
+    return ZonedDateTime
+        .now(
+            ZoneId.of(
+                "America/Edmonton"
+            )
+        )
+        .format(
+            DateTimeFormatter.ofPattern(
+                "EEE, MMM d • h:mm:ss a"
+            )
+        )
+}
+
+
+private fun formatLastUpdated(
+    millis: Long
+): String {
+
+    if (millis == 0L) {
+        return "earlier"
+    }
+
+    return Instant
+        .ofEpochMilli(millis)
+        .atZone(
+            ZoneId.of(
+                "America/Edmonton"
+            )
+        )
+        .format(
+            DateTimeFormatter
+                .ofPattern(
+                    "h:mm a"
+                )
+        )
 }
