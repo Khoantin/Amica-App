@@ -72,7 +72,8 @@ class AccountSetupViewModel(
             displayName = s.username.trim(),
             legalName = "${s.firstName.trim()} ${s.lastName.trim()}",
             email = s.email.trim(),
-            phoneNumber = s.phoneNumber.trim()
+            phoneNumber = s.phoneNumber.trim(),
+            address = s.address.trim()
         )
 
         val existingUid = registeredUid

@@ -1,5 +1,6 @@
 package com.example.androidapp.repository
 
+import android.content.Context
 
 // ---------------------------------------------------------
 // ACCOUNT INFORMATION
@@ -42,16 +43,6 @@ data class UserSettings(
 
     val emailNotificationsEnabled: Boolean = true,
 
-    /*
-     * We do NOT store the actual disguise passcode
-     * in this temporary local model.
-     *
-     * This tells the UI/data layer whether a disguise
-     * passcode has been configured.
-     *
-     * The real secure passcode implementation can later
-     * be connected through Firebase/backend.
-     */
     val disguisePasscodeConfigured: Boolean = false,
 
     val uploadedDocuments: List<UserDocument> =
@@ -63,25 +54,51 @@ data class UserSettings(
 // SETTINGS REPOSITORY
 // ---------------------------------------------------------
 
-class SettingsRepository {
+class SettingsRepository(context: Context? = null) {
 
-    /*
-     * Temporary in-memory storage.
-     *
-     * Khoan can replace these implementations with
-     * Firebase/Firestore calls without requiring changes
-     * to the Compose UI.
-     */
-    private var userSettings =
-        UserSettings()
+    private val prefs = context?.applicationContext?.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
 
+    private var userSettings = loadSettingsFromPrefs()
+
+    private fun loadSettingsFromPrefs(): UserSettings {
+        if (prefs == null) return UserSettings()
+        return UserSettings(
+            accountInformation = AccountInformation(
+                firstName = prefs.getString("first_name", "") ?: "",
+                lastName = prefs.getString("last_name", "") ?: "",
+                email = prefs.getString("email", "") ?: "",
+                phoneNumber = prefs.getString("phone_number", "") ?: "",
+                address = prefs.getString("address", "") ?: "",
+                accountType = prefs.getString("account_type", "Normal User") ?: "Normal User"
+            ),
+            locationSharingEnabled = prefs.getBoolean("location_sharing", false),
+            disguiseEnabled = prefs.getBoolean("disguise_enabled", true),
+            emailNotificationsEnabled = prefs.getBoolean("email_notifications", true),
+            disguisePasscodeConfigured = prefs.getBoolean("disguise_passcode_configured", false)
+        )
+    }
+
+    private fun saveSettingsToPrefs(settings: UserSettings) {
+        prefs?.edit()?.apply {
+            putString("first_name", settings.accountInformation.firstName)
+            putString("last_name", settings.accountInformation.lastName)
+            putString("email", settings.accountInformation.email)
+            putString("phone_number", settings.accountInformation.phoneNumber)
+            putString("address", settings.accountInformation.address)
+            putString("account_type", settings.accountInformation.accountType)
+            putBoolean("location_sharing", settings.locationSharingEnabled)
+            putBoolean("disguise_enabled", settings.disguiseEnabled)
+            putBoolean("email_notifications", settings.emailNotificationsEnabled)
+            putBoolean("disguise_passcode_configured", settings.disguisePasscodeConfigured)
+            apply()
+        }
+    }
 
     // -----------------------------------------------------
     // GET SETTINGS
     // -----------------------------------------------------
 
     fun getSettings(): UserSettings {
-
         return userSettings
     }
 
@@ -93,12 +110,12 @@ class SettingsRepository {
     fun updateAccountInformation(
         accountInformation: AccountInformation
     ) {
-
         userSettings =
             userSettings.copy(
                 accountInformation =
                     accountInformation
             )
+        saveSettingsToPrefs(userSettings)
     }
 
 
@@ -109,12 +126,12 @@ class SettingsRepository {
     fun updateLocationSharing(
         enabled: Boolean
     ) {
-
         userSettings =
             userSettings.copy(
                 locationSharingEnabled =
                     enabled
             )
+        saveSettingsToPrefs(userSettings)
     }
 
 
@@ -125,12 +142,12 @@ class SettingsRepository {
     fun updateDisguiseMode(
         enabled: Boolean
     ) {
-
         userSettings =
             userSettings.copy(
                 disguiseEnabled =
                     enabled
             )
+        saveSettingsToPrefs(userSettings)
     }
 
 
@@ -141,12 +158,12 @@ class SettingsRepository {
     fun updateEmailNotifications(
         enabled: Boolean
     ) {
-
         userSettings =
             userSettings.copy(
                 emailNotificationsEnabled =
                     enabled
             )
+        saveSettingsToPrefs(userSettings)
     }
 
 
@@ -157,35 +174,16 @@ class SettingsRepository {
     fun updateDisguisePasscode(
         newPasscode: String
     ) {
-
-        /*
-         * IMPORTANT:
-         *
-         * Do NOT persist newPasscode directly.
-         *
-         * This method is intentionally the handoff point
-         * for the future secure Firebase/backend
-         * implementation.
-         *
-         * The real implementation should securely create
-         * and store the appropriate passcode verifier.
-         */
-
         if (newPasscode.isBlank()) {
             return
         }
-
-
-        /*
-         * For now we only record that a passcode
-         * has been configured.
-         */
 
         userSettings =
             userSettings.copy(
                 disguisePasscodeConfigured =
                     true
             )
+        saveSettingsToPrefs(userSettings)
     }
 
 
@@ -195,7 +193,6 @@ class SettingsRepository {
 
     fun getUploadedDocuments():
             List<UserDocument> {
-
         return userSettings.uploadedDocuments
     }
 
@@ -203,7 +200,6 @@ class SettingsRepository {
     fun setUploadedDocuments(
         documents: List<UserDocument>
     ) {
-
         userSettings =
             userSettings.copy(
                 uploadedDocuments =
@@ -215,10 +211,8 @@ class SettingsRepository {
     fun addUploadedDocument(
         document: UserDocument
     ) {
-
         userSettings =
             userSettings.copy(
-
                 uploadedDocuments =
                     userSettings
                         .uploadedDocuments +
