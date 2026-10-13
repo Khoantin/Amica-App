@@ -11,7 +11,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.navigation.AppNavigation
-
+//testing grounds
 
 // Import for pages here
 
@@ -21,18 +21,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AndroidAppTheme {
-                val crashButton = android.widget.Button(this)
-                crashButton.text = "Test Crash"
-                crashButton.setOnClickListener {
-                    throw RuntimeException("Test Crash") // Force a crash
-                }
-
-                addContentView(crashButton, ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT))
                 AppNavigation()
             }
         }
     }
 }
+
 

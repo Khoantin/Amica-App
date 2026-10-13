@@ -59,7 +59,10 @@ fun PasscodeScreen(
     passcodeError: Boolean,
     onNumberClick: (String) -> Unit,
     onBackspaceClick: () -> Unit,
-    onConfirmClick: () -> Unit
+    onConfirmClick: () -> Unit,
+    title: String = "Enter your passcode",
+    subtitle: String = "Enter your passcode to continue",
+    errorText: String = "Incorrect passcode"
 ) {
     Column(
         modifier = Modifier
@@ -72,13 +75,13 @@ fun PasscodeScreen(
     ) {
 
         Text(
-            text = "Enter your passcode",
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground
         )
 
         Text(
-            text = "Enter your passcode to continue",
+            text = subtitle,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp)
@@ -91,7 +94,7 @@ fun PasscodeScreen(
 
         if (passcodeError) {
             Text(
-                text = "Incorrect passcode",
+                text = errorText,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 16.dp)

@@ -1,6 +1,11 @@
 package com.example.androidapp.pages.accountsettings
-import android.util.Patterns
 
+import android.net.Uri
+import android.util.Patterns
+import android.widget.Space
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,9 +18,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -31,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
@@ -41,7 +49,9 @@ import com.example.androidapp.pages.quickexit.QuickExitButton
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.ui.theme.AndroidAppTheme
-
+import com.example.androidapp.utils.getFileNameFromUri
+import java.util.UUID
+import com.example.androidapp.pages.weather.PASSCODE_LENGTH
 
 // ---------------------------------------------------------
 // ACCOUNT SETTINGS PAGE
@@ -56,7 +66,8 @@ fun AccountSettingsPage(
     onAccountInfoClick: () -> Unit,
     onUploadedDocumentsClick: () -> Unit,
     onBackButtonClick: () -> Unit,
-    onQuickExit: () -> Unit
+    onQuickExit: () -> Unit,
+    onLogoutClick: () -> Unit = {}
 ) {
 
     val settings = viewModel.settings
@@ -77,6 +88,13 @@ fun AccountSettingsPage(
     }
 
 
+    var showFailedAttemptsDialog by remember {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadProfile()
+    }
     // ---------------------------------------------------------
     // QUICK EXIT
     // ---------------------------------------------------------
@@ -98,6 +116,8 @@ fun AccountSettingsPage(
     // MAIN SETTINGS PAGE
     // ---------------------------------------------------------
 
+
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -106,10 +126,13 @@ fun AccountSettingsPage(
             )
     ) {
 
+        Spacer(Modifier.height(48.dp))
+
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
         ) {
 
@@ -226,6 +249,22 @@ fun AccountSettingsPage(
 
 
             Spacer(
+                modifier = Modifier.height(12.dp)
+            )
+
+
+            SettingRowItem(
+                title = "Failed Passcode Attempts",
+                trailing = ">",
+
+                onClick = {
+                    viewModel.refreshFailedAttempts()
+                    showFailedAttemptsDialog = true
+                }
+            )
+
+
+            Spacer(
                 modifier = Modifier.height(48.dp)
             )
 
@@ -311,24 +350,27 @@ fun AccountSettingsPage(
                     )
                 }
             )
+            SettingRowItem(
+                title = "Log Out",
+                trailing = ">",
+                onClick = onLogoutClick
+            )
 
+            Spacer(modifier = Modifier.height(32.dp))
 
             Spacer(
                 modifier = Modifier.height(32.dp)
             )
+
+            QuickExitButton(
+                onClick = {
+
+                    exitButtonViewModel.onExitClicked()
+                }
+            )
         }
 
 
-        // -----------------------------------------------------
-        // QUICK EXIT
-        // -----------------------------------------------------
-
-        QuickExitButton(
-            onClick = {
-
-                exitButtonViewModel.onExitClicked()
-            }
-        )
     }
 
 
@@ -411,9 +453,27 @@ fun AccountSettingsPage(
             documents =
                 settings.uploadedDocuments,
 
+            onAddDocument = { doc ->
+                viewModel.addUploadedDocument(doc)
+            },
+
             onDismiss = {
 
                 showUploadedDocumentsDialog = false
+            }
+        )
+    }
+
+
+    // ---------------------------------------------------------
+    // FAILED PASSCODE ATTEMPTS POPUP
+    // ---------------------------------------------------------
+
+    if (showFailedAttemptsDialog) {
+        FailedPasscodeAttemptsDialog(
+            attempts = settings.failedPasscodeAttempts,
+            onDismiss = {
+                showFailedAttemptsDialog = false
             }
         )
     }
@@ -517,13 +577,9 @@ fun AccountInformationDialog(
 
                 OutlinedTextField(
                     value = email,
-                    onValueChange = {
-                        email = it
-                        errorMessage = ""
-                    },
-                    label = {
-                        Text("Email")
-                    },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Email") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -803,10 +859,8 @@ fun ChangePasscodeDialog(
                         }
 
 
-                        newPasscode.length < 4 -> {
-
-                            errorMessage =
-                                "Passcode must be at least 4 characters."
+                        newPasscode.length != PASSCODE_LENGTH || !newPasscode.all { it.isDigit() } -> {
+                            errorMessage = "Passcode must be exactly $PASSCODE_LENGTH digits."
                         }
 
 
@@ -858,8 +912,28 @@ fun ChangePasscodeDialog(
 @Composable
 fun UploadedDocumentsDialog(
     documents: List<UserDocument>,
+    onAddDocument: (UserDocument) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = getFileNameFromUri(context, uri) ?: "Uploaded Document"
+            val extension = fileName.substringAfterLast('.', "").uppercase()
+            val typeLabel = if (extension.isNotBlank() && extension != fileName) "$extension File" else "Personal Document"
+            onAddDocument(
+                UserDocument(
+                    id = UUID.randomUUID().toString(),
+                    name = fileName,
+                    type = typeLabel,
+                    storagePath = uri.toString()
+                )
+            )
+        }
+    }
 
     AlertDialog(
 
@@ -881,11 +955,25 @@ fun UploadedDocumentsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 350.dp)
+                    .heightIn(max = 400.dp)
                     .verticalScroll(
                         rememberScrollState()
                     )
             ) {
+
+                Button(
+                    onClick = {
+                        filePickerLauncher.launch("*/*")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                ) {
+                    Text(
+                        text = "+ Upload New Document",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
                 if (documents.isEmpty()) {
 
@@ -1002,6 +1090,90 @@ fun UploadedDocumentItem(
 
 
 // ---------------------------------------------------------
+// FAILED PASSCODE ATTEMPTS DIALOG
+// ---------------------------------------------------------
+
+@Composable
+fun FailedPasscodeAttemptsDialog(
+    attempts: List<String>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Failed Passcode Attempts",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (attempts.isEmpty()) {
+                    Text(
+                        text = "No failed passcode attempts recorded.",
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                } else {
+                    attempts.forEach { timestamp ->
+                        FailedPasscodeAttemptItem(timestamp = timestamp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Close",
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    )
+}
+
+
+// ---------------------------------------------------------
+// FAILED PASSCODE ATTEMPT ITEM
+// ---------------------------------------------------------
+
+@Composable
+fun FailedPasscodeAttemptItem(
+    timestamp: String
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = "Failed Attempt",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Time: $timestamp",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+        }
+    }
+}
+
+
+// ---------------------------------------------------------
 // PREVIEW
 // ---------------------------------------------------------
 
@@ -1047,18 +1219,24 @@ fun AccountSettingsPagePreview() {
 fun BackButton(
     onClick: () -> Unit
 ) {
-
-    Text(
-        text = "<",
-        fontSize = 32.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-
-        modifier = Modifier
-            .clickable {
-                onClick()
-            }
+    Box(Modifier
+        .width(32.dp)
+        .clickable {
+            onClick()
+        }
     )
+    {
+        Text(
+            text = "<",
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+
+            modifier = Modifier
+                .align(Alignment.Center)
+        )
+    }
+
 }
 
 

@@ -7,7 +7,12 @@ import androidx.lifecycle.ViewModel
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
-
+import androidx.lifecycle.viewModelScope
+import com.example.androidapp.repository.PasswordRepository
+import kotlinx.coroutines.launch
+import com.example.androidapp.data.AuthRepository
+import com.example.androidapp.data.UserRepository
+import com.example.androidapp.data.toFriendlyFirestoreMessage
 
 data class AccountSettingsState(
 
@@ -19,23 +24,63 @@ data class AccountSettingsState(
 
     val emailNotificationsEnabled: Boolean = true,
 
-    val uploadedDocuments: List<UserDocument> = emptyList()
+    val uploadedDocuments: List<UserDocument> = emptyList(),
+
+    val failedPasscodeAttempts: List<String> = emptyList()
 )
 
 
 class AccountSettingsViewModel(
-    private val settingsRepository: SettingsRepository = SettingsRepository()
+    private val settingsRepository: SettingsRepository = SettingsRepository(),
+    private val passwordRepository: PasswordRepository? = null,
+    private val authRepository: AuthRepository? = null,
+    private val userRepository: UserRepository? = null
 ) : ViewModel() {
 
-
     var settings by mutableStateOf(AccountSettingsState())
+        private set
+
+    var isProfileLoading by mutableStateOf(false)
+        private set
+
+    var profileError by mutableStateOf<String?>(null)
         private set
 
 
     init {
         loadSettings()
     }
+    // Pulls the signed-in user's profile from Firestore into the settings state.
+    fun loadProfile() {
+        val auth = authRepository ?: return
+        val users = userRepository ?: return
+        val user = auth.currentUser ?: return
 
+        isProfileLoading = true
+        profileError = null
+
+        users.getProfile(user.uid) { result ->
+            isProfileLoading = false
+            result
+                .onSuccess { profile ->
+                    if (profile != null) {
+                        // legalName is stored as "First Last"; split on the first space.
+                        val nameParts = profile.legalName.trim().split(" ", limit = 2)
+                        val info = settings.accountInformation.copy(
+                            firstName = nameParts.getOrElse(0) { "" },
+                            lastName = nameParts.getOrElse(1) { "" },
+                            email = profile.email.ifBlank { user.email ?: "" },
+                            phoneNumber = profile.phoneNumber,
+                            address = profile.address
+                        )
+                        // Cache locally so the dashboard etc. see the same data.
+                        settingsRepository.updateAccountInformation(info)
+                        settings = settings.copy(accountInformation = info)
+                    }
+                }
+                .onFailure { profileError = it.toFriendlyFirestoreMessage() }
+        }
+    }
 
     // ---------------------------------------------------------
     // LOAD SETTINGS
@@ -73,28 +118,33 @@ class AccountSettingsViewModel(
     fun updateAccountInformation(
         firstName: String,
         lastName: String,
-        email: String,
+        email: String,       // ignored: email is read-only here
         phoneNumber: String,
         address: String
     ) {
-
-        val updatedAccountInformation =
-            settings.accountInformation.copy(
-                firstName = firstName,
-                lastName = lastName,
-                email = email,
-                phoneNumber = phoneNumber,
-                address = address
-            )
-
-        settingsRepository.updateAccountInformation(
-            updatedAccountInformation
+        val updated = settings.accountInformation.copy(
+            firstName = firstName,
+            lastName = lastName,
+            phoneNumber = phoneNumber,
+            address = address
         )
 
-        settings =
-            settings.copy(
-                accountInformation = updatedAccountInformation
-            )
+        settingsRepository.updateAccountInformation(updated)
+        settings = settings.copy(accountInformation = updated)
+
+        val uid = authRepository?.currentUser?.uid
+        if (uid != null && userRepository != null) {
+            userRepository.updateFields(
+                uid,
+                mapOf(
+                    "legalName" to "$firstName $lastName".trim(),
+                    "phoneNumber" to phoneNumber,
+                    "address" to address
+                )
+            ) { result ->
+                result.onFailure { profileError = it.toFriendlyFirestoreMessage() }
+            }
+        }
     }
 
 
@@ -159,13 +209,11 @@ class AccountSettingsViewModel(
 // CHANGE DISGUISE PASSCODE
 // ---------------------------------------------------------
 
-    fun changeDisguisePasscode(
-        newPasscode: String
-    ) {
-
-        settingsRepository.updateDisguisePasscode(
-            newPasscode
-        )
+    fun changeDisguisePasscode(newPasscode: String) {
+        settingsRepository.updateDisguisePasscode(newPasscode)
+        viewModelScope.launch {
+            passwordRepository?.savePassword(newPasscode)
+        }
     }
 
 
@@ -180,6 +228,13 @@ class AccountSettingsViewModel(
                 uploadedDocuments =
                     settingsRepository.getUploadedDocuments()
             )
+    }
+
+    fun refreshFailedAttempts() {
+        viewModelScope.launch {
+            val attempts = passwordRepository?.getFailedAttempts() ?: emptyList()
+            settings = settings.copy(failedPasscodeAttempts = attempts)
+        }
     }
 
 
