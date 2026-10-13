@@ -34,7 +34,7 @@ fun DashboardPage(
     onLocationSharingClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
     onQuickExit: () -> Unit = {},
-    userName: String = "User"
+    userName: String = ""
 ) {
     LaunchedEffect(exitButtonViewModel.quickExitRequested) {
         if (exitButtonViewModel.quickExitRequested) {
@@ -59,7 +59,7 @@ fun DashboardPage(
             Spacer(Modifier.height(96.dp))
 
             Text(
-                text = "Kade's dashboard",
+                text = if (userName.isBlank()) "Your dashboard" else "$userName's dashboard",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary

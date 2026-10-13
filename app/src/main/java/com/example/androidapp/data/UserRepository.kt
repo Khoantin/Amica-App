@@ -22,6 +22,7 @@ class UserRepository(
             "legalName" to profile.legalName,
             "email" to profile.email,
             "phoneNumber" to profile.phoneNumber,
+            "address" to profile.address,
             "regionId" to profile.regionId,
             "role" to "user",
             "accountStatus" to "active",

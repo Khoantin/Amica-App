@@ -35,6 +35,12 @@ import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.weather.WeatherScreen
+import com.example.androidapp.data.UserRepository
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import android.content.Context
 
 @Composable
 fun AppNavigation() {
@@ -151,12 +157,20 @@ fun AppNavigation() {
         }
 
         composable("dashboard") {
-            val appContext = LocalContext.current.applicationContext
-            val settingsRepo = remember { SettingsRepository(appContext) }
-            val accountInfo = settingsRepo.getSettings().accountInformation
-            val userName = accountInfo.firstName.ifBlank {
-                accountInfo.email.ifBlank { "User" }
+            var userName by remember { mutableStateOf("") }
+
+            // Fetch the signed-in user's displayName (the username from sign-up).
+            LaunchedEffect(Unit) {
+                val uid = AuthRepository().currentUser?.uid ?: return@LaunchedEffect
+                UserRepository().getProfile(uid) { result ->
+                    result.onSuccess { profile ->
+                        if (profile != null && profile.displayName.isNotBlank()) {
+                            userName = profile.displayName
+                        }
+                    }
+                }
             }
+
             val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
             DashboardPage(
@@ -201,14 +215,16 @@ fun AppNavigation() {
         }
 
         composable("accountSettings") {
-
+            val scope = rememberCoroutineScope()
             val appContext = LocalContext.current.applicationContext
             val accountSettingsViewModel: AccountSettingsViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
                         AccountSettingsViewModel(
                             settingsRepository = SettingsRepository(appContext),
-                            passwordRepository = LocalPasswordRepository(appContext)
+                            passwordRepository = LocalPasswordRepository(appContext),
+                            authRepository = AuthRepository(),      // NEW
+                            userRepository = UserRepository()
                         )
                     }
                 }
@@ -230,11 +246,21 @@ fun AppNavigation() {
                 onAccountInfoClick = {},
 
                 onLogoutClick = {
-                    AuthRepository().logout()
-                    // After logging out, go back to the weather app.
-                    mainNavController.navigate("weather") {
-                        popUpTo(mainNavController.graph.id) { inclusive = true }
-                        launchSingleTop = true
+                    scope.launch {
+                        // Clear the saved passcode (salt, hash, failed attempts).
+                        LocalPasswordRepository(appContext).clearPassword()
+
+                        // Clear the cached settings (account info, toggles, passcode flag).
+                        appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                            .edit().clear().commit()
+
+                        AuthRepository().logout()
+
+                        // After logging out, go back to the weather app.
+                        mainNavController.navigate("weather") {
+                            popUpTo(mainNavController.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
                     }
                 },
 

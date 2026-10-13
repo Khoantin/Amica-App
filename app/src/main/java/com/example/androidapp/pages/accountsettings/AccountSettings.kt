@@ -92,7 +92,9 @@ fun AccountSettingsPage(
         mutableStateOf(false)
     }
 
-
+    LaunchedEffect(Unit) {
+        viewModel.loadProfile()
+    }
     // ---------------------------------------------------------
     // QUICK EXIT
     // ---------------------------------------------------------
@@ -575,13 +577,9 @@ fun AccountInformationDialog(
 
                 OutlinedTextField(
                     value = email,
-                    onValueChange = {
-                        email = it
-                        errorMessage = ""
-                    },
-                    label = {
-                        Text("Email")
-                    },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Email") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )

@@ -44,7 +44,12 @@ class LocalPasswordRepository(context: Context) : PasswordRepository {
         }
 
     override suspend fun hasPassword(): Boolean = prefs.contains(KEY_HASH)
-
+    override suspend fun clearPassword() {
+        withContext(Dispatchers.IO) {
+            // Removes the salt, the hash, and the failed-attempt log.
+            prefs.edit().clear().commit()
+        }
+    }
     override suspend fun logFailedAttempt() {
         withContext(Dispatchers.IO) {
             val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
