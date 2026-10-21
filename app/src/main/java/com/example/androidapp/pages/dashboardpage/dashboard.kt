@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
@@ -59,15 +60,20 @@ fun DashboardPage(
     onResourcesClick: () -> Unit = {},
     onDocumentsClick: () -> Unit = {},
     onLocationSharingClick: () -> Unit = {},
+    onIncomingLocationSharingClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
     onQuickExit: () -> Unit = {},
     userName: String = ""
 ) {
 
     LaunchedEffect(exitButtonViewModel.quickExitRequested) {
+
         if (exitButtonViewModel.quickExitRequested) {
+
             onQuickExit()
-            exitButtonViewModel.clearQuickExitRequest()
+
+            exitButtonViewModel
+                .clearQuickExitRequest()
         }
     }
 
@@ -93,26 +99,37 @@ fun DashboardPage(
         ) {
 
             Spacer(
-                modifier = Modifier.height(96.dp)
+                modifier =
+                    Modifier.height(96.dp)
             )
 
 
             Text(
                 text =
                     if (userName.isBlank()) {
+
                         "Your dashboard"
+
                     } else {
+
                         "$userName's dashboard"
                     },
 
                 fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+
+                fontWeight =
+                    FontWeight.Bold,
+
+                color =
+                    MaterialTheme
+                        .colorScheme
+                        .primary
             )
 
 
             Spacer(
-                modifier = Modifier.height(16.dp)
+                modifier =
+                    Modifier.height(16.dp)
             )
 
 
@@ -121,7 +138,8 @@ fun DashboardPage(
             // -------------------------------------------------
 
             Button(
-                onClick = onEmergencyClick,
+                onClick =
+                    onEmergencyClick,
 
                 modifier = Modifier
                     .fillMaxWidth()
@@ -130,19 +148,30 @@ fun DashboardPage(
                     ),
 
                 shape =
-                    RoundedCornerShape(20.dp),
+                    RoundedCornerShape(
+                        20.dp
+                    ),
 
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = EmergencyRed,
+
+                        containerColor =
+                            EmergencyRed,
+
                         contentColor =
-                            MaterialTheme.colorScheme.onError
+                            MaterialTheme
+                                .colorScheme
+                                .onError
                     ),
 
                 contentPadding =
                     PaddingValues(
-                        horizontal = 24.dp,
-                        vertical = 16.dp
+
+                        horizontal =
+                            24.dp,
+
+                        vertical =
+                            16.dp
                     )
             ) {
 
@@ -150,22 +179,31 @@ fun DashboardPage(
                     imageVector =
                         Icons.Outlined.WarningAmber,
 
-                    contentDescription = null,
+                    contentDescription =
+                        null,
 
                     modifier =
-                        Modifier.size(28.dp)
+                        Modifier.size(
+                            28.dp
+                        )
                 )
 
 
                 Spacer(
                     modifier =
-                        Modifier.width(12.dp)
+                        Modifier.width(
+                            12.dp
+                        )
                 )
 
 
                 Text(
-                    text = "Emergency",
-                    fontSize = 20.sp,
+                    text =
+                        "Emergency",
+
+                    fontSize =
+                        20.sp,
+
                     fontWeight =
                         FontWeight.Bold
                 )
@@ -174,7 +212,9 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(16.dp)
+                    Modifier.height(
+                        16.dp
+                    )
             )
 
 
@@ -187,30 +227,46 @@ fun DashboardPage(
                     Modifier.fillMaxWidth(),
 
                 horizontalArrangement =
-                    Arrangement.spacedBy(16.dp)
+                    Arrangement.spacedBy(
+                        16.dp
+                    )
             ) {
 
                 DashboardTile(
-                    title = "Notes",
+                    title =
+                        "Notes",
+
                     subtitle =
                         "Notes and incidents",
+
                     icon =
                         Icons.Outlined.EditNote,
+
                     modifier =
-                        Modifier.weight(1f),
+                        Modifier.weight(
+                            1f
+                        ),
+
                     onClick =
                         onNotesClick
                 )
 
 
                 DashboardTile(
-                    title = "Messages",
+                    title =
+                        "Messages",
+
                     subtitle =
                         "Stay connected",
+
                     icon =
                         Icons.Outlined.ChatBubbleOutline,
+
                     modifier =
-                        Modifier.weight(1f),
+                        Modifier.weight(
+                            1f
+                        ),
+
                     onClick =
                         onMessagesClick
                 )
@@ -219,7 +275,9 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(16.dp)
+                    Modifier.height(
+                        16.dp
+                    )
             )
 
 
@@ -232,30 +290,46 @@ fun DashboardPage(
                     Modifier.fillMaxWidth(),
 
                 horizontalArrangement =
-                    Arrangement.spacedBy(16.dp)
+                    Arrangement.spacedBy(
+                        16.dp
+                    )
             ) {
 
                 DashboardTile(
-                    title = "Contacts",
+                    title =
+                        "Contacts",
+
                     subtitle =
                         "Your trusted people",
+
                     icon =
                         Icons.Outlined.PeopleOutline,
+
                     modifier =
-                        Modifier.weight(1f),
+                        Modifier.weight(
+                            1f
+                        ),
+
                     onClick =
                         onContactsClick
                 )
 
 
                 DashboardTile(
-                    title = "Resources",
+                    title =
+                        "Resources",
+
                     subtitle =
                         "Find local support",
+
                     icon =
                         Icons.Outlined.MenuBook,
+
                     modifier =
-                        Modifier.weight(1f),
+                        Modifier.weight(
+                            1f
+                        ),
+
                     onClick =
                         onResourcesClick
                 )
@@ -264,7 +338,9 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(16.dp)
+                    Modifier.height(
+                        16.dp
+                    )
             )
 
 
@@ -277,30 +353,46 @@ fun DashboardPage(
                     Modifier.fillMaxWidth(),
 
                 horizontalArrangement =
-                    Arrangement.spacedBy(16.dp)
+                    Arrangement.spacedBy(
+                        16.dp
+                    )
             ) {
 
                 DashboardTile(
-                    title = "Documents",
+                    title =
+                        "Documents",
+
                     subtitle =
                         "Files and sharing",
+
                     icon =
                         Icons.Outlined.FolderOpen,
+
                     modifier =
-                        Modifier.weight(1f),
+                        Modifier.weight(
+                            1f
+                        ),
+
                     onClick =
                         onDocumentsClick
                 )
 
 
                 DashboardTile(
-                    title = "Settings",
+                    title =
+                        "Settings",
+
                     subtitle =
                         "Manage settings",
+
                     icon =
                         Icons.Outlined.Settings,
+
                     modifier =
-                        Modifier.weight(1f),
+                        Modifier.weight(
+                            1f
+                        ),
+
                     onClick =
                         onSettingsClick
                 )
@@ -309,7 +401,9 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(16.dp)
+                    Modifier.height(
+                        16.dp
+                    )
             )
 
 
@@ -318,13 +412,18 @@ fun DashboardPage(
             // -------------------------------------------------
 
             DashboardTile(
-                title = "Location Sharing",
+                title =
+                    "Location Sharing",
+
                 subtitle =
                     "Choose who can see your location",
+
                 icon =
                     Icons.Outlined.PeopleOutline,
+
                 modifier =
                     Modifier.fillMaxWidth(),
+
                 onClick =
                     onLocationSharingClick
             )
@@ -332,7 +431,39 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(24.dp)
+                    Modifier.height(
+                        16.dp
+                    )
+            )
+
+
+            // -------------------------------------------------
+            // INCOMING LOCATION SHARES
+            // -------------------------------------------------
+
+            DashboardTile(
+                title =
+                    "Incoming Locations",
+
+                subtitle =
+                    "View locations shared with you",
+
+                icon =
+                    Icons.Outlined.LocationOn,
+
+                modifier =
+                    Modifier.fillMaxWidth(),
+
+                onClick =
+                    onIncomingLocationSharingClick
+            )
+
+
+            Spacer(
+                modifier =
+                    Modifier.height(
+                        24.dp
+                    )
             )
 
 
@@ -342,6 +473,7 @@ fun DashboardPage(
 
             QuickExitButton(
                 onClick = {
+
                     exitButtonViewModel
                         .onExitClicked()
                 }
@@ -350,7 +482,9 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(24.dp)
+                    Modifier.height(
+                        24.dp
+                    )
             )
         }
     }
@@ -367,20 +501,31 @@ private fun DashboardTile(
 ) {
 
     Card(
-        onClick = onClick,
-        modifier = modifier,
+        onClick =
+            onClick,
+
+        modifier =
+            modifier,
 
         shape =
-            RoundedCornerShape(20.dp),
+            RoundedCornerShape(
+                20.dp
+            ),
 
         colors =
-            CardDefaults.cardColors(
-                containerColor =
-                    MaterialTheme.colorScheme.surfaceVariant,
+            CardDefaults
+                .cardColors(
 
-                contentColor =
-                    MaterialTheme.colorScheme.onSurface
-            )
+                    containerColor =
+                        MaterialTheme
+                            .colorScheme
+                            .surfaceVariant,
+
+                    contentColor =
+                        MaterialTheme
+                            .colorScheme
+                            .onSurface
+                )
     ) {
 
         Column(
@@ -389,30 +534,48 @@ private fun DashboardTile(
                 .heightIn(
                     min = 172.dp
                 )
-                .padding(16.dp),
+                .padding(
+                    16.dp
+                ),
 
             verticalArrangement =
-                Arrangement.spacedBy(12.dp)
+                Arrangement.spacedBy(
+                    12.dp
+                )
         ) {
 
             Surface(
                 shape =
-                    RoundedCornerShape(14.dp),
+                    RoundedCornerShape(
+                        14.dp
+                    ),
 
                 color =
-                    MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme
+                        .colorScheme
+                        .primaryContainer,
 
                 contentColor =
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme
+                        .colorScheme
+                        .onPrimaryContainer
             ) {
 
                 Icon(
-                    imageVector = icon,
-                    contentDescription = null,
+                    imageVector =
+                        icon,
 
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .size(26.dp)
+                    contentDescription =
+                        null,
+
+                    modifier =
+                        Modifier
+                            .padding(
+                                10.dp
+                            )
+                            .size(
+                                26.dp
+                            )
                 )
             }
 
@@ -420,8 +583,12 @@ private fun DashboardTile(
             Column {
 
                 Text(
-                    text = title,
-                    fontSize = 16.sp,
+                    text =
+                        title,
+
+                    fontSize =
+                        16.sp,
+
                     fontWeight =
                         FontWeight.SemiBold
                 )
@@ -429,18 +596,25 @@ private fun DashboardTile(
 
                 Spacer(
                     modifier =
-                        Modifier.height(4.dp)
+                        Modifier.height(
+                            4.dp
+                        )
                 )
 
 
                 Text(
-                    text = subtitle,
+                    text =
+                        subtitle,
 
                     style =
-                        MaterialTheme.typography.bodySmall,
+                        MaterialTheme
+                            .typography
+                            .bodySmall,
 
                     color =
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme
+                            .colorScheme
+                            .onSurfaceVariant
                 )
             }
         }
@@ -459,23 +633,30 @@ fun DashboardPagePreview() {
     AndroidAppTheme {
 
         DashboardPage(
+
             exitButtonViewModel =
                 remember {
                     ExitButtonViewModel()
                 },
 
             onSettingsClick = {},
+
             onNotesClick = {},
+
             onMessagesClick = {},
+
             onContactsClick = {},
+
             onResourcesClick = {},
+
             onDocumentsClick = {},
 
-            // Preview cannot use mainNavController.
-            // Real navigation is connected in AppNavigation.kt.
             onLocationSharingClick = {},
 
+            onIncomingLocationSharingClick = {},
+
             onEmergencyClick = {},
+
             onQuickExit = {}
         )
     }

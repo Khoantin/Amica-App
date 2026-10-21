@@ -29,6 +29,7 @@ import com.example.androidapp.pages.accountsetup.DocumentsStep
 import com.example.androidapp.pages.accountsetup.PersonalInformationStep
 import com.example.androidapp.pages.accountsetup.TrustedContactsStep
 import com.example.androidapp.pages.dashboardpage.DashboardPage
+import com.example.androidapp.pages.incominglocationsharing.IncomingLocationSharingScreen
 import com.example.androidapp.pages.locationsharing.LocationSharingScreen
 import com.example.androidapp.pages.login.LoginScreen
 import com.example.androidapp.pages.login.LoginViewModel
@@ -46,18 +47,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppNavigation() {
 
-    val mainNavController =
-        rememberNavController()
-
+    val mainNavController = rememberNavController()
 
     NavHost(
-        navController =
-            mainNavController,
-
-        startDestination =
-            "weather"
+        navController = mainNavController,
+        startDestination = "weather"
     ) {
-
 
         // ---------------------------------------------------------
         // WEATHER DISGUISE
@@ -65,78 +60,49 @@ fun AppNavigation() {
 
         composable("weather") {
 
-            val appContext =
-                LocalContext.current.applicationContext
+            val appContext = LocalContext.current.applicationContext
 
-            val settingsRepo =
-                remember {
-                    SettingsRepository(
-                        appContext
-                    )
-                }
+            val settingsRepo = remember {
+                SettingsRepository(appContext)
+            }
 
             val disguiseEnabled =
-                settingsRepo
-                    .getSettings()
-                    .disguiseEnabled
+                settingsRepo.getSettings().disguiseEnabled
 
-
-            LaunchedEffect(
-                disguiseEnabled
-            ) {
+            LaunchedEffect(disguiseEnabled) {
 
                 if (!disguiseEnabled) {
 
                     val hasPasscode =
-                        LocalPasswordRepository(
-                            appContext
-                        )
+                        LocalPasswordRepository(appContext)
                             .hasPassword()
 
                     val signedIn =
-                        AuthRepository()
-                            .currentUser != null
-
+                        AuthRepository().currentUser != null
 
                     val destination =
-                        if (
-                            hasPasscode &&
-                            signedIn
-                        ) {
+                        if (hasPasscode && signedIn) {
                             "dashboard"
-                        } else if (
-                            signedIn
-                        ) {
+                        } else if (signedIn) {
                             "createPasscode"
                         } else {
                             "accountSetup"
                         }
 
+                    mainNavController.navigate(destination) {
 
-                    mainNavController
-                        .navigate(
-                            destination
-                        ) {
-
-                            popUpTo(
-                                "weather"
-                            ) {
-                                inclusive = true
-                            }
+                        popUpTo("weather") {
+                            inclusive = true
                         }
+                    }
                 }
             }
-
 
             if (disguiseEnabled) {
 
                 WeatherScreen(
                     onContactUsClick = {
-
-                        mainNavController
-                            .navigate(
-                                "passcode"
-                            )
+                        mainNavController.navigate("passcode")
                     }
                 )
             }
@@ -147,15 +113,25 @@ fun AppNavigation() {
         // LOCATION SHARING
         // ---------------------------------------------------------
 
-        composable(
-            "locationSharing"
-        ) {
+        composable("locationSharing") {
 
             LocationSharingScreen(
                 onBackClick = {
+                    mainNavController.popBackStack()
+                }
+            )
+        }
 
-                    mainNavController
-                        .popBackStack()
+
+        // ---------------------------------------------------------
+        // INCOMING LOCATION SHARING
+        // ---------------------------------------------------------
+
+        composable("incomingLocationSharing") {
+
+            IncomingLocationSharingScreen(
+                onBackClick = {
+                    mainNavController.popBackStack()
                 }
             )
         }
@@ -165,44 +141,33 @@ fun AppNavigation() {
         // PASSCODE
         // ---------------------------------------------------------
 
-        composable(
-            "passcode"
-        ) {
+        composable("passcode") {
 
             val appContext =
                 LocalContext.current.applicationContext
 
-
-            val passcodeViewModel:
-                    WeatherAppViewModel =
+            val passcodeViewModel: WeatherAppViewModel =
                 viewModel(
-
-                    factory =
-                        viewModelFactory {
-
-                            initializer {
-
-                                WeatherAppViewModel(
-                                    LocalPasswordRepository(
-                                        appContext
-                                    )
+                    factory = viewModelFactory {
+                        initializer {
+                            WeatherAppViewModel(
+                                LocalPasswordRepository(
+                                    appContext
                                 )
-                            }
+                            )
                         }
+                    }
                 )
-
 
             val isUnlocked by
             passcodeViewModel
                 .isUnlocked
                 .collectAsState()
 
-
             val needsPasscode by
             passcodeViewModel
                 .needsPasscode
                 .collectAsState()
-
 
             LaunchedEffect(
                 isUnlocked,
@@ -210,15 +175,12 @@ fun AppNavigation() {
             ) {
 
                 val signedIn =
-                    AuthRepository()
-                        .currentUser != null
-
+                    AuthRepository().currentUser != null
 
                 val destination =
                     when {
 
                         isUnlocked -> {
-
                             if (signedIn) {
                                 "dashboard"
                             } else {
@@ -226,9 +188,7 @@ fun AppNavigation() {
                             }
                         }
 
-
                         needsPasscode == false -> {
-
                             if (signedIn) {
                                 "createPasscode"
                             } else {
@@ -236,38 +196,24 @@ fun AppNavigation() {
                             }
                         }
 
-
-                        else ->
-                            null
+                        else -> null
                     }
 
+                if (destination != null) {
 
-                if (
-                    destination != null
-                ) {
+                    mainNavController.navigate(destination) {
 
-                    mainNavController
-                        .navigate(
-                            destination
-                        ) {
-
-                            popUpTo(
-                                "passcode"
-                            ) {
-                                inclusive = true
-                            }
+                        popUpTo("passcode") {
+                            inclusive = true
                         }
+                    }
                 }
             }
 
-
-            if (
-                needsPasscode == true
-            ) {
+            if (needsPasscode == true) {
 
                 PasscodeScreenWithViewModel(
-                    viewModel =
-                        passcodeViewModel
+                    viewModel = passcodeViewModel
                 )
             }
         }
@@ -277,63 +223,48 @@ fun AppNavigation() {
         // CREATE PASSCODE
         // ---------------------------------------------------------
 
-        composable(
-            "createPasscode"
-        ) {
+        composable("createPasscode") {
 
             val appContext =
                 LocalContext.current.applicationContext
 
-
-            val setupViewModel:
-                    PasscodeSetupViewModel =
+            val setupViewModel: PasscodeSetupViewModel =
                 viewModel(
-
-                    factory =
-                        viewModelFactory {
-
-                            initializer {
-
-                                PasscodeSetupViewModel(
-                                    LocalPasswordRepository(
-                                        appContext
-                                    )
+                    factory = viewModelFactory {
+                        initializer {
+                            PasscodeSetupViewModel(
+                                LocalPasswordRepository(
+                                    appContext
                                 )
-                            }
+                            )
                         }
+                    }
                 )
-
 
             val isDone by
             setupViewModel
                 .isDone
                 .collectAsState()
 
-
-            LaunchedEffect(
-                isDone
-            ) {
+            LaunchedEffect(isDone) {
 
                 if (isDone) {
 
-                    mainNavController
-                        .navigate(
-                            "dashboard"
-                        ) {
+                    mainNavController.navigate(
+                        "dashboard"
+                    ) {
 
-                            popUpTo(
-                                "createPasscode"
-                            ) {
-                                inclusive = true
-                            }
+                        popUpTo(
+                            "createPasscode"
+                        ) {
+                            inclusive = true
                         }
+                    }
                 }
             }
 
-
             PasscodeSetupScreen(
-                viewModel =
-                    setupViewModel
+                viewModel = setupViewModel
             )
         }
 
@@ -342,22 +273,17 @@ fun AppNavigation() {
         // POST AUTH
         // ---------------------------------------------------------
 
-        composable(
-            "postAuth"
-        ) {
+        composable("postAuth") {
 
             val appContext =
                 LocalContext.current.applicationContext
-
 
             LaunchedEffect(Unit) {
 
                 val hasPasscode =
                     LocalPasswordRepository(
                         appContext
-                    )
-                        .hasPassword()
-
+                    ).hasPassword()
 
                 val destination =
                     if (hasPasscode) {
@@ -366,18 +292,12 @@ fun AppNavigation() {
                         "createPasscode"
                     }
 
+                mainNavController.navigate(destination) {
 
-                mainNavController
-                    .navigate(
-                        destination
-                    ) {
-
-                        popUpTo(
-                            "postAuth"
-                        ) {
-                            inclusive = true
-                        }
+                    popUpTo("postAuth") {
+                        inclusive = true
                     }
+                }
             }
         }
 
@@ -386,15 +306,11 @@ fun AppNavigation() {
         // DASHBOARD
         // ---------------------------------------------------------
 
-        composable(
-            "dashboard"
-        ) {
+        composable("dashboard") {
 
-            var userName by
-            remember {
+            var userName by remember {
                 mutableStateOf("")
             }
-
 
             LaunchedEffect(Unit) {
 
@@ -404,19 +320,14 @@ fun AppNavigation() {
                         ?.uid
                         ?: return@LaunchedEffect
 
-
                 UserRepository()
-                    .getProfile(
-                        uid
-                    ) { result ->
+                    .getProfile(uid) { result ->
 
-                        result.onSuccess {
-                                profile ->
+                        result.onSuccess { profile ->
 
                             if (
                                 profile != null &&
-                                profile.displayName
-                                    .isNotBlank()
+                                profile.displayName.isNotBlank()
                             ) {
 
                                 userName =
@@ -426,84 +337,64 @@ fun AppNavigation() {
                     }
             }
 
-
             val exitButtonViewModel:
                     ExitButtonViewModel =
                 viewModel()
 
-
             DashboardPage(
-
-                userName =
-                    userName,
+                userName = userName,
 
                 exitButtonViewModel =
                     exitButtonViewModel,
 
-
                 onSettingsClick = {
-
-                    mainNavController
-                        .navigate(
-                            "accountSettings"
-                        )
+                    mainNavController.navigate(
+                        "accountSettings"
+                    )
                 },
-
 
                 onNotesClick = {},
 
-
                 onMessagesClick = {},
-
 
                 onContactsClick = {},
 
-
                 onResourcesClick = {},
 
-
                 onDocumentsClick = {
-
-                    mainNavController
-                        .navigate(
-                            "accountSettings"
-                        )
+                    mainNavController.navigate(
+                        "accountSettings"
+                    )
                 },
 
-
-                // IMPORTANT:
-                // Location Sharing navigation belongs here,
-                // not inside dashboard.kt.
                 onLocationSharingClick = {
-
-                    mainNavController
-                        .navigate(
-                            "locationSharing"
-                        )
+                    mainNavController.navigate(
+                        "locationSharing"
+                    )
                 },
 
+                onIncomingLocationSharingClick = {
+                    mainNavController.navigate(
+                        "incomingLocationSharing"
+                    )
+                },
 
                 onEmergencyClick = {},
 
-
                 onQuickExit = {
 
-                    mainNavController
-                        .navigate(
-                            "weather"
+                    mainNavController.navigate(
+                        "weather"
+                    ) {
+
+                        popUpTo(
+                            mainNavController.graph.id
                         ) {
-
-                            popUpTo(
-                                mainNavController
-                                    .graph
-                                    .id
-                            ) {
-                                inclusive = true
-                            }
-
-                            launchSingleTop =
-                                true
+                            inclusive = true
                         }
+
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -513,39 +404,31 @@ fun AppNavigation() {
         // LOGIN
         // ---------------------------------------------------------
 
-        composable(
-            "login"
-        ) {
+        composable("login") {
 
             val loginViewModel:
                     LoginViewModel =
                 viewModel()
 
-
             LoginScreen(
-
                 viewModel =
                     loginViewModel,
 
                 onBackClick = {
-
                     mainNavController
                         .popBackStack()
                 },
 
                 onLoginSuccess = {
 
-                    mainNavController
-                        .navigate(
-                            "postAuth"
-                        ) {
+                    mainNavController.navigate(
+                        "postAuth"
+                    ) {
 
-                            popUpTo(
-                                "accountSetup"
-                            ) {
-                                inclusive = true
-                            }
+                        popUpTo("accountSetup") {
+                            inclusive = true
                         }
+                    }
                 }
             )
         }
@@ -555,29 +438,23 @@ fun AppNavigation() {
         // ACCOUNT SETTINGS
         // ---------------------------------------------------------
 
-        composable(
-            "accountSettings"
-        ) {
+        composable("accountSettings") {
 
             val scope =
                 rememberCoroutineScope()
 
-
             val appContext =
                 LocalContext.current.applicationContext
-
 
             val accountSettingsViewModel:
                     AccountSettingsViewModel =
                 viewModel(
-
                     factory =
                         viewModelFactory {
 
                             initializer {
 
                                 AccountSettingsViewModel(
-
                                     settingsRepository =
                                         SettingsRepository(
                                             appContext
@@ -598,38 +475,28 @@ fun AppNavigation() {
                         }
                 )
 
-
             val exitButtonViewModel:
                     ExitButtonViewModel =
                 viewModel()
 
-
             AccountSettingsPage(
-
                 viewModel =
                     accountSettingsViewModel,
 
                 exitButtonViewModel =
                     exitButtonViewModel,
 
-
                 onBackButtonClick = {
-
-                    mainNavController
-                        .navigate(
-                            "dashboard"
-                        )
+                    mainNavController.navigate(
+                        "dashboard"
+                    )
                 },
-
 
                 onUploadedDocumentsClick = {},
 
-
                 onChangePasscodeClick = {},
 
-
                 onAccountInfoClick = {},
-
 
                 onLogoutClick = {
 
@@ -637,9 +504,7 @@ fun AppNavigation() {
 
                         LocalPasswordRepository(
                             appContext
-                        )
-                            .clearPassword()
-
+                        ).clearPassword()
 
                         appContext
                             .getSharedPreferences(
@@ -650,56 +515,45 @@ fun AppNavigation() {
                             .clear()
                             .commit()
 
-
                         AuthRepository()
                             .logout()
 
-
-                        mainNavController
-                            .navigate(
-                                "weather"
-                            ) {
-
-                                popUpTo(
-                                    mainNavController
-                                        .graph
-                                        .id
-                                ) {
-                                    inclusive = true
-                                }
-
-                                launchSingleTop =
-                                    true
-                            }
-                    }
-                },
-
-
-                onQuickExit = {
-
-                    mainNavController
-                        .navigate(
+                        mainNavController.navigate(
                             "weather"
                         ) {
 
                             popUpTo(
-                                mainNavController
-                                    .graph
-                                    .id
+                                mainNavController.graph.id
                             ) {
                                 inclusive = true
                             }
 
-                            launchSingleTop =
-                                true
+                            launchSingleTop = true
                         }
+                    }
+                },
+
+                onQuickExit = {
+
+                    mainNavController.navigate(
+                        "weather"
+                    ) {
+
+                        popUpTo(
+                            mainNavController.graph.id
+                        ) {
+                            inclusive = true
+                        }
+
+                        launchSingleTop = true
+                    }
                 }
             )
         }
 
 
         // ---------------------------------------------------------
-        // ACCOUNT SETUP FLOW
+        // ACCOUNT SETUP
         // ---------------------------------------------------------
 
         navigation(
@@ -720,21 +574,16 @@ fun AppNavigation() {
             ) {
 
                 AccountLandingStep(
-
                     onLoginClick = {
-
-                        mainNavController
-                            .navigate(
-                                "login"
-                            )
+                        mainNavController.navigate(
+                            "login"
+                        )
                     },
 
                     onCreateAccountClick = {
-
-                        mainNavController
-                            .navigate(
-                                "accountSetup/type"
-                            )
+                        mainNavController.navigate(
+                            "accountSetup/type"
+                        )
                     }
                 )
             }
@@ -749,9 +598,7 @@ fun AppNavigation() {
             ) { backStackEntry ->
 
                 val parentEntry =
-                    remember(
-                        backStackEntry
-                    ) {
+                    remember(backStackEntry) {
 
                         mainNavController
                             .getBackStackEntry(
@@ -759,41 +606,32 @@ fun AppNavigation() {
                             )
                     }
 
-
                 val setupViewModel:
                         AccountSetupViewModel =
                     viewModel(
                         parentEntry
                     )
 
-
                 AccountTypeStep(
-
                     selectedAccountType =
                         setupViewModel
                             .state
                             .accountType,
 
                     onAccountTypeSelected = {
-
                         setupViewModel
-                            .updateAccountType(
-                                it
-                            )
+                            .updateAccountType(it)
                     },
 
                     onBackClick = {
-
                         mainNavController
                             .popBackStack()
                     },
 
                     onContinueClick = {
-
-                        mainNavController
-                            .navigate(
-                                "accountSetup/personal"
-                            )
+                        mainNavController.navigate(
+                            "accountSetup/personal"
+                        )
                     }
                 )
             }
@@ -808,9 +646,7 @@ fun AppNavigation() {
             ) { backStackEntry ->
 
                 val parentEntry =
-                    remember(
-                        backStackEntry
-                    ) {
+                    remember(backStackEntry) {
 
                         mainNavController
                             .getBackStackEntry(
@@ -818,28 +654,24 @@ fun AppNavigation() {
                             )
                     }
 
-
                 val setupViewModel:
                         AccountSetupViewModel =
                     viewModel(
                         parentEntry
                     )
 
-
                 PersonalInformationStep(
-
                     firstName =
                         setupViewModel
                             .state
                             .firstName,
 
-                    onFirstNameChange = { fn ->
+                    onFirstNameChange = { firstName ->
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
-                                    fn,
+                                    firstName,
 
                                 lastName =
                                     setupViewModel
@@ -878,24 +710,22 @@ fun AppNavigation() {
                             )
                     },
 
-
                     lastName =
                         setupViewModel
                             .state
                             .lastName,
 
-                    onLastNameChange = { ln ->
+                    onLastNameChange = { lastName ->
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
                                         .firstName,
 
                                 lastName =
-                                    ln,
+                                    lastName,
 
                                 email =
                                     setupViewModel
@@ -929,7 +759,6 @@ fun AppNavigation() {
                             )
                     },
 
-
                     email =
                         setupViewModel
                             .state
@@ -939,7 +768,6 @@ fun AppNavigation() {
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
@@ -980,17 +808,15 @@ fun AppNavigation() {
                             )
                     },
 
-
                     phoneNumber =
                         setupViewModel
                             .state
                             .phoneNumber,
 
-                    onPhoneNumberChange = { phone ->
+                    onPhoneNumberChange = { phoneNumber ->
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
@@ -1007,7 +833,7 @@ fun AppNavigation() {
                                         .email,
 
                                 phoneNumber =
-                                    phone,
+                                    phoneNumber,
 
                                 address =
                                     setupViewModel
@@ -1031,7 +857,6 @@ fun AppNavigation() {
                             )
                     },
 
-
                     address =
                         setupViewModel
                             .state
@@ -1041,7 +866,6 @@ fun AppNavigation() {
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
@@ -1082,7 +906,6 @@ fun AppNavigation() {
                             )
                     },
 
-
                     username =
                         setupViewModel
                             .state
@@ -1092,7 +915,6 @@ fun AppNavigation() {
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
@@ -1133,7 +955,6 @@ fun AppNavigation() {
                             )
                     },
 
-
                     password =
                         setupViewModel
                             .state
@@ -1143,7 +964,6 @@ fun AppNavigation() {
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
@@ -1184,7 +1004,6 @@ fun AppNavigation() {
                             )
                     },
 
-
                     confirmPassword =
                         setupViewModel
                             .state
@@ -1195,7 +1014,6 @@ fun AppNavigation() {
 
                         setupViewModel
                             .updatePersonalInformation(
-
                                 firstName =
                                     setupViewModel
                                         .state
@@ -1236,20 +1054,15 @@ fun AppNavigation() {
                             )
                     },
 
-
                     onBackClick = {
-
                         mainNavController
                             .popBackStack()
                     },
 
-
                     onNextClick = {
-
-                        mainNavController
-                            .navigate(
-                                "accountSetup/documents"
-                            )
+                        mainNavController.navigate(
+                            "accountSetup/documents"
+                        )
                     }
                 )
             }
@@ -1264,9 +1077,7 @@ fun AppNavigation() {
             ) { backStackEntry ->
 
                 val parentEntry =
-                    remember(
-                        backStackEntry
-                    ) {
+                    remember(backStackEntry) {
 
                         mainNavController
                             .getBackStackEntry(
@@ -1274,41 +1085,32 @@ fun AppNavigation() {
                             )
                     }
 
-
                 val setupViewModel:
                         AccountSetupViewModel =
                     viewModel(
                         parentEntry
                     )
 
-
                 DocumentsStep(
-
                     uploadedDocuments =
                         setupViewModel
                             .state
                             .uploadedDocuments,
 
                     onAddDocument = {
-
                         setupViewModel
-                            .addDocument(
-                                it
-                            )
+                            .addDocument(it)
                     },
 
                     onBackClick = {
-
                         mainNavController
                             .popBackStack()
                     },
 
                     onNextClick = {
-
-                        mainNavController
-                            .navigate(
-                                "accountSetup/contacts"
-                            )
+                        mainNavController.navigate(
+                            "accountSetup/contacts"
+                        )
                     }
                 )
             }
@@ -1323,9 +1125,7 @@ fun AppNavigation() {
             ) { backStackEntry ->
 
                 val parentEntry =
-                    remember(
-                        backStackEntry
-                    ) {
+                    remember(backStackEntry) {
 
                         mainNavController
                             .getBackStackEntry(
@@ -1333,16 +1133,13 @@ fun AppNavigation() {
                             )
                     }
 
-
                 val setupViewModel:
                         AccountSetupViewModel =
                     viewModel(
                         parentEntry
                     )
 
-
                 TrustedContactsStep(
-
                     trustedContacts =
                         setupViewModel
                             .state
@@ -1357,15 +1154,11 @@ fun AppNavigation() {
                             .errorMessage,
 
                     onAddContact = {
-
                         setupViewModel
-                            .addTrustedContact(
-                                it
-                            )
+                            .addTrustedContact(it)
                     },
 
                     onBackClick = {
-
                         mainNavController
                             .popBackStack()
                     },
@@ -1375,10 +1168,9 @@ fun AppNavigation() {
                         setupViewModel
                             .submitAccount {
 
-                                mainNavController
-                                    .navigate(
-                                        "accountSetup/created"
-                                    )
+                                mainNavController.navigate(
+                                    "accountSetup/created"
+                                )
                             }
                     }
                 )
@@ -1394,9 +1186,7 @@ fun AppNavigation() {
             ) { backStackEntry ->
 
                 val parentEntry =
-                    remember(
-                        backStackEntry
-                    ) {
+                    remember(backStackEntry) {
 
                         mainNavController
                             .getBackStackEntry(
@@ -1404,33 +1194,28 @@ fun AppNavigation() {
                             )
                     }
 
-
                 val setupViewModel:
                         AccountSetupViewModel =
                     viewModel(
                         parentEntry
                     )
 
-
                 AccountCreatedStep(
-
                     onGoToLoginClick = {
 
                         setupViewModel
                             .resetState()
 
+                        mainNavController.navigate(
+                            "createPasscode"
+                        ) {
 
-                        mainNavController
-                            .navigate(
-                                "createPasscode"
+                            popUpTo(
+                                "accountSetup"
                             ) {
-
-                                popUpTo(
-                                    "accountSetup"
-                                ) {
-                                    inclusive = true
-                                }
+                                inclusive = true
                             }
+                        }
                     }
                 )
             }
