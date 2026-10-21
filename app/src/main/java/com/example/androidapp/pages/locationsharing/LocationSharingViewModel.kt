@@ -10,6 +10,7 @@ import com.example.androidapp.data.DeviceLocationRepository
 import com.example.androidapp.data.LocationSharingRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.toFriendlyFirestoreMessage
 
 
@@ -63,6 +64,10 @@ class LocationSharingViewModel(
 
     private val authRepository =
         AuthRepository()
+
+
+    private val userRepository =
+        UserRepository()
 
 
     private val trustedContactRepository =
@@ -236,9 +241,7 @@ class LocationSharingViewModel(
         contactId: String
     ) {
 
-        if (
-            uiState.sharingActive
-        ) {
+        if (uiState.sharingActive) {
             return
         }
 
@@ -572,45 +575,81 @@ class LocationSharingViewModel(
             )
 
 
-        locationSharingRepository
-            .startLocationShare(
-                uid =
-                    uid,
+        // -----------------------------------------------------
+        // GET SENDER NAME FIRST
+        // -----------------------------------------------------
 
-                selectedContactIds =
-                    uiState
-                        .selectedContactIds
-                        .toList(),
+        userRepository
+            .getProfile(uid) { profileResult ->
 
-                recipientIds =
-                    recipientIds,
+                profileResult
+                    .onSuccess { profile ->
 
-                latitude =
-                    latitude,
-
-                longitude =
-                    longitude
-            ) { result ->
-
-                result
-                    .onSuccess {
-
-                        uiState =
-                            uiState.copy(
-                                isStartingShare =
-                                    false,
-
-                                sharingActive =
-                                    true,
-
-                                message =
-                                    "Live location sharing started."
-                            )
+                        val senderName =
+                            profile
+                                ?.displayName
+                                ?.takeIf {
+                                    it.isNotBlank()
+                                }
+                                ?: "User"
 
 
-                        startLiveLocationUpdates(
-                            uid
-                        )
+                        locationSharingRepository
+                            .startLocationShare(
+                                uid =
+                                    uid,
+
+                                ownerDisplayName =
+                                    senderName,
+
+                                selectedContactIds =
+                                    uiState
+                                        .selectedContactIds
+                                        .toList(),
+
+                                recipientIds =
+                                    recipientIds,
+
+                                latitude =
+                                    latitude,
+
+                                longitude =
+                                    longitude
+                            ) { result ->
+
+                                result
+                                    .onSuccess {
+
+                                        uiState =
+                                            uiState.copy(
+                                                isStartingShare =
+                                                    false,
+
+                                                sharingActive =
+                                                    true,
+
+                                                message =
+                                                    "Live location sharing started."
+                                            )
+
+
+                                        startLiveLocationUpdates(
+                                            uid
+                                        )
+                                    }
+                                    .onFailure { exception ->
+
+                                        uiState =
+                                            uiState.copy(
+                                                isStartingShare =
+                                                    false,
+
+                                                errorMessage =
+                                                    exception
+                                                        .toFriendlyFirestoreMessage()
+                                            )
+                                    }
+                            }
                     }
                     .onFailure { exception ->
 

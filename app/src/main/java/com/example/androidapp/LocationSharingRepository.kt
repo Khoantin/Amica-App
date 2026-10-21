@@ -104,6 +104,7 @@ class LocationSharingRepository(
 
     fun startLocationShare(
         uid: String,
+        ownerDisplayName: String,
         selectedContactIds: List<String>,
         recipientIds: List<String>,
         latitude: Double,
@@ -114,6 +115,7 @@ class LocationSharingRepository(
         val data =
             hashMapOf<String, Any>(
                 "ownerId" to uid,
+                "ownerDisplayName" to ownerDisplayName,
                 "selectedContactIds" to selectedContactIds,
                 "recipientIds" to recipientIds,
                 "latitude" to latitude,

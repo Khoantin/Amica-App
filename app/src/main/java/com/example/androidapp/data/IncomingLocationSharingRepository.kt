@@ -39,10 +39,16 @@ class IncomingLocationSharingRepository(
                             try {
 
                                 IncomingLocationShare(
+
                                     ownerId =
                                         document.getString(
                                             "ownerId"
                                         ) ?: "",
+
+                                    ownerDisplayName =
+                                        document.getString(
+                                            "ownerDisplayName"
+                                        ) ?: "User",
 
                                     latitude =
                                         document.getDouble(
