@@ -1,5 +1,9 @@
 package com.example.androidapp.pages.locationsharing
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,15 +17,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 
@@ -34,6 +42,79 @@ fun LocationSharingScreen(
 
     val state =
         viewModel.uiState
+
+    val context =
+        LocalContext.current
+
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            contract =
+                ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+
+            val fineGranted =
+                permissions[
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ] == true
+
+
+            val coarseGranted =
+                permissions[
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ] == true
+
+
+            if (
+                fineGranted ||
+                coarseGranted
+            ) {
+
+                viewModel
+                    .getCurrentLocation()
+
+            } else {
+
+                viewModel
+                    .locationPermissionDenied()
+            }
+        }
+
+
+    fun requestOrGetLocation() {
+
+        val fineGranted =
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+
+        val coarseGranted =
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+
+        if (
+            fineGranted ||
+            coarseGranted
+        ) {
+
+            viewModel
+                .getCurrentLocation()
+
+        } else {
+
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
 
     Column(
@@ -245,7 +326,7 @@ fun LocationSharingScreen(
 
         Spacer(
             modifier =
-                Modifier.height(24.dp)
+                Modifier.height(20.dp)
         )
 
 
@@ -291,7 +372,8 @@ fun LocationSharingScreen(
 
         Button(
             onClick = {
-                viewModel.saveSelection()
+                viewModel
+                    .saveSelection()
             },
 
             enabled =
@@ -315,6 +397,147 @@ fun LocationSharingScreen(
                     }
             )
         }
+
+
+        Spacer(
+            modifier =
+                Modifier.height(28.dp)
+        )
+
+
+        HorizontalDivider()
+
+
+        Spacer(
+            modifier =
+                Modifier.height(24.dp)
+        )
+
+
+        Text(
+            text =
+                "Your Location",
+
+            fontSize =
+                20.sp,
+
+            fontWeight =
+                FontWeight.Bold
+        )
+
+
+        Spacer(
+            modifier =
+                Modifier.height(8.dp)
+        )
+
+
+        Text(
+            text =
+                "Get your current location before sharing it with selected contacts.",
+
+            color =
+                MaterialTheme
+                    .colorScheme
+                    .onSurfaceVariant
+        )
+
+
+        Spacer(
+            modifier =
+                Modifier.height(16.dp)
+        )
+
+
+        OutlinedButton(
+            onClick = {
+                requestOrGetLocation()
+            },
+
+            enabled =
+                !state.isGettingLocation,
+
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+        ) {
+
+            Text(
+                text =
+                    if (
+                        state.isGettingLocation
+                    ) {
+                        "Getting Location..."
+                    } else {
+                        "Get Current Location"
+                    }
+            )
+        }
+
+
+        if (
+            state.latitude != null &&
+            state.longitude != null
+        ) {
+
+            Spacer(
+                modifier =
+                    Modifier.height(16.dp)
+            )
+
+
+            Text(
+                text =
+                    "Location found",
+
+                fontWeight =
+                    FontWeight.Bold,
+
+                color =
+                    MaterialTheme
+                        .colorScheme
+                        .primary
+            )
+
+
+            Spacer(
+                modifier =
+                    Modifier.height(6.dp)
+            )
+
+
+            Text(
+                text =
+                    "Latitude: ${state.latitude}"
+            )
+
+
+            Text(
+                text =
+                    "Longitude: ${state.longitude}"
+            )
+        }
+
+
+        state.locationError
+            ?.let { error ->
+
+                Spacer(
+                    modifier =
+                        Modifier.height(16.dp)
+                )
+
+
+                Text(
+                    text = error,
+
+                    color =
+                        MaterialTheme
+                            .colorScheme
+                            .error
+                )
+            }
 
 
         Spacer(

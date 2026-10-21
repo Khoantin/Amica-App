@@ -1,10 +1,12 @@
 package com.example.androidapp.pages.locationsharing
 
+import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import com.example.androidapp.data.AuthRepository
+import com.example.androidapp.data.DeviceLocationRepository
 import com.example.androidapp.data.LocationSharingRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
@@ -12,28 +14,60 @@ import com.example.androidapp.data.toFriendlyFirestoreMessage
 
 
 data class LocationSharingUiState(
-    val contacts: List<TrustedContact> = emptyList(),
-    val selectedContactIds: Set<String> = emptySet(),
-    val isLoading: Boolean = true,
-    val isSaving: Boolean = false,
-    val message: String? = null,
-    val errorMessage: String? = null
+
+    val contacts: List<TrustedContact> =
+        emptyList(),
+
+    val selectedContactIds: Set<String> =
+        emptySet(),
+
+    val isLoading: Boolean =
+        true,
+
+    val isSaving: Boolean =
+        false,
+
+    val message: String? =
+        null,
+
+    val errorMessage: String? =
+        null,
+
+    val isGettingLocation: Boolean =
+        false,
+
+    val latitude: Double? =
+        null,
+
+    val longitude: Double? =
+        null,
+
+    val locationError: String? =
+        null
 )
 
 
 class LocationSharingViewModel(
-    private val authRepository: AuthRepository =
-        AuthRepository(),
+    application: Application
+) : AndroidViewModel(application) {
 
-    private val trustedContactRepository:
-    TrustedContactRepository =
-        TrustedContactRepository(),
 
-    private val locationSharingRepository:
-    LocationSharingRepository =
+    private val authRepository =
+        AuthRepository()
+
+
+    private val trustedContactRepository =
+        TrustedContactRepository()
+
+
+    private val locationSharingRepository =
         LocationSharingRepository()
 
-) : ViewModel() {
+
+    private val deviceLocationRepository =
+        DeviceLocationRepository(
+            application.applicationContext
+        )
 
 
     var uiState by mutableStateOf(
@@ -50,7 +84,10 @@ class LocationSharingViewModel(
     private fun loadContacts() {
 
         val uid =
-            authRepository.currentUser?.uid
+            authRepository
+                .currentUser
+                ?.uid
+
 
         if (uid == null) {
 
@@ -65,67 +102,68 @@ class LocationSharingViewModel(
         }
 
 
-        trustedContactRepository.getContacts(uid) {
-                contactsResult ->
+        trustedContactRepository
+            .getContacts(uid) {
+                    contactsResult ->
 
-            contactsResult
-                .onSuccess { contacts ->
+                contactsResult
+                    .onSuccess { contacts ->
 
-                    // Only contacts where the user granted access
-                    // are eligible for location sharing.
-                    val eligibleContacts =
-                        contacts.filter {
-                            it.accessGiven
-                        }
+                        val eligibleContacts =
+                            contacts.filter {
+                                it.accessGiven
+                            }
 
-                    locationSharingRepository
-                        .getSelectedContacts(uid) {
-                                selectionResult ->
 
-                            selectionResult
-                                .onSuccess { selected ->
+                        locationSharingRepository
+                            .getSelectedContacts(uid) {
+                                    selectionResult ->
 
-                                    uiState =
-                                        uiState.copy(
-                                            contacts =
-                                                eligibleContacts,
+                                selectionResult
+                                    .onSuccess { selected ->
 
-                                            selectedContactIds =
-                                                selected.toSet(),
+                                        uiState =
+                                            uiState.copy(
+                                                contacts =
+                                                    eligibleContacts,
 
-                                            isLoading = false,
+                                                selectedContactIds =
+                                                    selected.toSet(),
 
-                                            errorMessage = null
-                                        )
-                                }
+                                                isLoading =
+                                                    false,
 
-                                .onFailure {
+                                                errorMessage =
+                                                    null
+                                            )
+                                    }
+                                    .onFailure {
 
-                                    uiState =
-                                        uiState.copy(
-                                            contacts =
-                                                eligibleContacts,
+                                        uiState =
+                                            uiState.copy(
+                                                contacts =
+                                                    eligibleContacts,
 
-                                            isLoading = false,
+                                                isLoading =
+                                                    false,
 
-                                            errorMessage =
-                                                it.toFriendlyFirestoreMessage()
-                                        )
-                                }
-                        }
-                }
+                                                errorMessage =
+                                                    it.toFriendlyFirestoreMessage()
+                                            )
+                                    }
+                            }
+                    }
+                    .onFailure {
 
-                .onFailure {
+                        uiState =
+                            uiState.copy(
+                                isLoading = false,
 
-                    uiState =
-                        uiState.copy(
-                            isLoading = false,
-
-                            errorMessage =
-                                it.toFriendlyFirestoreMessage()
-                        )
-                }
-        }
+                                errorMessage =
+                                    it.toFriendlyFirestoreMessage()
+                            )
+                    }
+            }
     }
 
 
@@ -134,15 +172,26 @@ class LocationSharingViewModel(
     ) {
 
         val selected =
-            uiState.selectedContactIds
+            uiState
+                .selectedContactIds
                 .toMutableSet()
 
+
         if (
-            selected.contains(contactId)
+            selected.contains(
+                contactId
+            )
         ) {
-            selected.remove(contactId)
+
+            selected.remove(
+                contactId
+            )
+
         } else {
-            selected.add(contactId)
+
+            selected.add(
+                contactId
+            )
         }
 
 
@@ -151,8 +200,11 @@ class LocationSharingViewModel(
                 selectedContactIds =
                     selected,
 
-                message = null,
-                errorMessage = null
+                message =
+                    null,
+
+                errorMessage =
+                    null
             )
     }
 
@@ -160,20 +212,30 @@ class LocationSharingViewModel(
     fun saveSelection() {
 
         val uid =
-            authRepository.currentUser?.uid
+            authRepository
+                .currentUser
+                ?.uid
                 ?: return
+
 
         uiState =
             uiState.copy(
-                isSaving = true,
-                message = null,
-                errorMessage = null
+                isSaving =
+                    true,
+
+                message =
+                    null,
+
+                errorMessage =
+                    null
             )
 
 
         locationSharingRepository
             .saveSelectedContacts(
-                uid = uid,
+
+                uid =
+                    uid,
 
                 contactIds =
                     uiState
@@ -188,7 +250,8 @@ class LocationSharingViewModel(
                         onSuccess = {
 
                             uiState.copy(
-                                isSaving = false,
+                                isSaving =
+                                    false,
 
                                 message =
                                     "Location sharing contacts saved."
@@ -198,7 +261,8 @@ class LocationSharingViewModel(
                         onFailure = {
 
                             uiState.copy(
-                                isSaving = false,
+                                isSaving =
+                                    false,
 
                                 errorMessage =
                                     it.toFriendlyFirestoreMessage()
@@ -206,5 +270,67 @@ class LocationSharingViewModel(
                         }
                     )
             }
+    }
+
+
+    fun getCurrentLocation() {
+
+        uiState =
+            uiState.copy(
+                isGettingLocation =
+                    true,
+
+                locationError =
+                    null
+            )
+
+
+        deviceLocationRepository
+            .getCurrentLocation { result ->
+
+                result
+                    .onSuccess { location ->
+
+                        uiState =
+                            uiState.copy(
+                                isGettingLocation =
+                                    false,
+
+                                latitude =
+                                    location.latitude,
+
+                                longitude =
+                                    location.longitude,
+
+                                locationError =
+                                    null
+                            )
+                    }
+                    .onFailure { exception ->
+
+                        uiState =
+                            uiState.copy(
+                                isGettingLocation =
+                                    false,
+
+                                locationError =
+                                    exception.message
+                                        ?: "Unable to get current location."
+                            )
+                    }
+            }
+    }
+
+
+    fun locationPermissionDenied() {
+
+        uiState =
+            uiState.copy(
+                isGettingLocation =
+                    false,
+
+                locationError =
+                    "Location permission is required to share your location."
+            )
     }
 }

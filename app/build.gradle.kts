@@ -44,6 +44,8 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
 
+    implementation("com.google.android.gms:play-services-location:21.4.0")
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -54,22 +56,30 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+
     testImplementation(libs.junit)
+
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
     // Jetpack Compose integration
     implementation(libs.androidx.navigation.compose)
+
     // Views/Fragments integration
     implementation(libs.androidx.navigation.fragment)
     implementation(libs.androidx.navigation.ui)
+
     // Feature module support for Fragments
     implementation(libs.androidx.navigation.dynamic.features.fragment)
+
     // Testing Navigation
     androidTestImplementation(libs.androidx.navigation.testing)
-    // JSON serialization library, works with the Kotlin serialization plugin
+
+    // JSON serialization library
     implementation(libs.kotlinx.serialization.json)
 }
