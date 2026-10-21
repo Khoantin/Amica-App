@@ -43,6 +43,7 @@ fun LocationSharingScreen(
     val state =
         viewModel.uiState
 
+
     val context =
         LocalContext.current
 
@@ -50,18 +51,22 @@ fun LocationSharingScreen(
     val permissionLauncher =
         rememberLauncherForActivityResult(
             contract =
-                ActivityResultContracts.RequestMultiplePermissions()
+                ActivityResultContracts
+                    .RequestMultiplePermissions()
         ) { permissions ->
+
 
             val fineGranted =
                 permissions[
-                    Manifest.permission.ACCESS_FINE_LOCATION
+                    Manifest.permission
+                        .ACCESS_FINE_LOCATION
                 ] == true
 
 
             val coarseGranted =
                 permissions[
-                    Manifest.permission.ACCESS_COARSE_LOCATION
+                    Manifest.permission
+                        .ACCESS_COARSE_LOCATION
                 ] == true
 
 
@@ -84,17 +89,25 @@ fun LocationSharingScreen(
     fun requestOrGetLocation() {
 
         val fineGranted =
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
+            ContextCompat
+                .checkSelfPermission(
+                    context,
+                    Manifest.permission
+                        .ACCESS_FINE_LOCATION
+                ) ==
+                    PackageManager
+                        .PERMISSION_GRANTED
 
 
         val coarseGranted =
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
+            ContextCompat
+                .checkSelfPermission(
+                    context,
+                    Manifest.permission
+                        .ACCESS_COARSE_LOCATION
+                ) ==
+                    PackageManager
+                        .PERMISSION_GRANTED
 
 
         if (
@@ -107,12 +120,16 @@ fun LocationSharingScreen(
 
         } else {
 
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
+            permissionLauncher
+                .launch(
+                    arrayOf(
+                        Manifest.permission
+                            .ACCESS_FINE_LOCATION,
+
+                        Manifest.permission
+                            .ACCESS_COARSE_LOCATION
+                    )
                 )
-            )
         }
     }
 
@@ -207,26 +224,6 @@ fun LocationSharingScreen(
                             .colorScheme
                             .onSurfaceVariant
                 )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(8.dp)
-                )
-
-
-                Text(
-                    text =
-                        "Add a trusted contact and enable access before sharing your location.",
-
-                    fontSize =
-                        14.sp,
-
-                    color =
-                        MaterialTheme
-                            .colorScheme
-                            .onSurfaceVariant
-                )
             }
 
 
@@ -235,10 +232,15 @@ fun LocationSharingScreen(
                 state.contacts
                     .forEach { contact ->
 
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .clickable(
+                                    enabled =
+                                        !state
+                                            .sharingActive
+                                ) {
 
                                     viewModel
                                         .toggleContact(
@@ -246,12 +248,15 @@ fun LocationSharingScreen(
                                         )
                                 }
                                 .padding(
-                                    vertical = 12.dp
+                                    vertical =
+                                        12.dp
                                 ),
 
                             verticalAlignment =
-                                Alignment.CenterVertically
+                                Alignment
+                                    .CenterVertically
                         ) {
+
 
                             Checkbox(
                                 checked =
@@ -260,6 +265,10 @@ fun LocationSharingScreen(
                                         .contains(
                                             contact.id
                                         ),
+
+                                enabled =
+                                    !state
+                                        .sharingActive,
 
                                 onCheckedChange = {
 
@@ -275,16 +284,19 @@ fun LocationSharingScreen(
                                 modifier =
                                     Modifier
                                         .padding(
-                                            start = 12.dp
+                                            start =
+                                                12.dp
                                         )
                             ) {
+
 
                                 Text(
                                     text =
                                         contact.name,
 
                                     fontWeight =
-                                        FontWeight.SemiBold,
+                                        FontWeight
+                                            .SemiBold,
 
                                     fontSize =
                                         17.sp
@@ -330,55 +342,18 @@ fun LocationSharingScreen(
         )
 
 
-        state.errorMessage
-            ?.let {
-
-                Text(
-                    text = it,
-
-                    color =
-                        MaterialTheme
-                            .colorScheme
-                            .error
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(12.dp)
-                )
-            }
-
-
-        state.message
-            ?.let {
-
-                Text(
-                    text = it,
-
-                    color =
-                        MaterialTheme
-                            .colorScheme
-                            .primary
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(12.dp)
-                )
-            }
-
-
         Button(
             onClick = {
+
                 viewModel
                     .saveSelection()
             },
 
             enabled =
                 !state.isSaving &&
-                        state.contacts.isNotEmpty(),
+                        !state.sharingActive &&
+                        state.contacts
+                            .isNotEmpty(),
 
             modifier =
                 Modifier
@@ -386,13 +361,17 @@ fun LocationSharingScreen(
                     .height(56.dp)
         ) {
 
+
             Text(
                 text =
                     if (
                         state.isSaving
                     ) {
+
                         "Saving..."
+
                     } else {
+
                         "Save Selection"
                     }
             )
@@ -451,11 +430,15 @@ fun LocationSharingScreen(
 
         OutlinedButton(
             onClick = {
+
                 requestOrGetLocation()
             },
 
             enabled =
-                !state.isGettingLocation,
+                !state
+                    .isGettingLocation &&
+                        !state
+                            .sharingActive,
 
             modifier =
                 Modifier
@@ -463,13 +446,17 @@ fun LocationSharingScreen(
                     .height(56.dp)
         ) {
 
+
             Text(
                 text =
                     if (
                         state.isGettingLocation
                     ) {
+
                         "Getting Location..."
+
                     } else {
+
                         "Get Current Location"
                     }
             )
@@ -525,7 +512,7 @@ fun LocationSharingScreen(
 
                 Spacer(
                     modifier =
-                        Modifier.height(16.dp)
+                        Modifier.height(12.dp)
                 )
 
 
@@ -542,7 +529,203 @@ fun LocationSharingScreen(
 
         Spacer(
             modifier =
-                Modifier.height(32.dp)
+                Modifier.height(28.dp)
+        )
+
+
+        HorizontalDivider()
+
+
+        Spacer(
+            modifier =
+                Modifier.height(24.dp)
+        )
+
+
+        // -----------------------------------------------------
+        // SHARING STATUS
+        // -----------------------------------------------------
+
+        Text(
+            text =
+                "Sharing Status",
+
+            fontSize =
+                20.sp,
+
+            fontWeight =
+                FontWeight.Bold
+        )
+
+
+        Spacer(
+            modifier =
+                Modifier.height(8.dp)
+        )
+
+
+        if (
+            state.sharingActive
+        ) {
+
+            Text(
+                text =
+                    "Your location is currently being shared.",
+
+                color =
+                    MaterialTheme
+                        .colorScheme
+                        .primary,
+
+                fontWeight =
+                    FontWeight.SemiBold
+            )
+
+
+            Spacer(
+                modifier =
+                    Modifier.height(16.dp)
+            )
+
+
+            OutlinedButton(
+                onClick = {
+
+                    viewModel
+                        .stopSharing()
+                },
+
+                enabled =
+                    !state
+                        .isStoppingShare,
+
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+            ) {
+
+
+                Text(
+                    text =
+                        if (
+                            state.isStoppingShare
+                        ) {
+
+                            "Stopping..."
+
+                        } else {
+
+                            "Stop Sharing"
+                        }
+                )
+            }
+
+        } else {
+
+            Text(
+                text =
+                    "Location sharing is currently off.",
+
+                color =
+                    MaterialTheme
+                        .colorScheme
+                        .onSurfaceVariant
+            )
+
+
+            Spacer(
+                modifier =
+                    Modifier.height(16.dp)
+            )
+
+
+            Button(
+                onClick = {
+
+                    viewModel
+                        .startSharing()
+                },
+
+                enabled =
+                    !state
+                        .isStartingShare &&
+                            state
+                                .selectedContactIds
+                                .isNotEmpty() &&
+                            state.latitude != null &&
+                            state.longitude != null,
+
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+            ) {
+
+
+                Text(
+                    text =
+                        if (
+                            state.isStartingShare
+                        ) {
+
+                            "Starting..."
+
+                        } else {
+
+                            "Start Sharing Location"
+                        }
+                )
+            }
+        }
+
+
+        state.errorMessage
+            ?.let { error ->
+
+                Spacer(
+                    modifier =
+                        Modifier.height(16.dp)
+                )
+
+
+                Text(
+                    text = error,
+
+                    color =
+                        MaterialTheme
+                            .colorScheme
+                            .error
+                )
+            }
+
+
+        state.message
+            ?.let { message ->
+
+                Spacer(
+                    modifier =
+                        Modifier.height(16.dp)
+                )
+
+
+                Text(
+                    text = message,
+
+                    color =
+                        MaterialTheme
+                            .colorScheme
+                            .primary,
+
+                    fontWeight =
+                        FontWeight.Medium
+                )
+            }
+
+
+        Spacer(
+            modifier =
+                Modifier.height(40.dp)
         )
     }
 }

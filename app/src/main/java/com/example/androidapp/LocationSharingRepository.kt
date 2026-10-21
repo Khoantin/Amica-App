@@ -1,9 +1,13 @@
 package com.example.androidapp.data
 
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+
 
 class LocationSharingRepository(
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val db: FirebaseFirestore =
+        FirebaseFirestore.getInstance()
 ) {
 
     private fun settingsDocument(uid: String) =
@@ -13,27 +17,50 @@ class LocationSharingRepository(
             .document("settings")
 
 
+    private fun liveShareDocument(uid: String) =
+        db.collection("locationShares")
+            .document(uid)
+
+
+    // ---------------------------------------------------------
+    // SAVE CONTACT SELECTION
+    // ---------------------------------------------------------
+
     fun saveSelectedContacts(
         uid: String,
         contactIds: List<String>,
         onResult: (Result<Unit>) -> Unit
     ) {
 
-        val data = hashMapOf(
-            "selectedContactIds" to contactIds,
-            "sharingActive" to false
-        )
+        val data =
+            mapOf(
+                "selectedContactIds" to contactIds
+            )
+
 
         settingsDocument(uid)
-            .set(data)
+            .set(
+                data,
+                SetOptions.merge()
+            )
             .addOnSuccessListener {
-                onResult(Result.success(Unit))
+
+                onResult(
+                    Result.success(Unit)
+                )
             }
-            .addOnFailureListener {
-                onResult(Result.failure(it))
+            .addOnFailureListener { exception ->
+
+                onResult(
+                    Result.failure(exception)
+                )
             }
     }
 
+
+    // ---------------------------------------------------------
+    // LOAD CONTACT SELECTION
+    // ---------------------------------------------------------
 
     fun getSelectedContacts(
         uid: String,
@@ -45,20 +72,137 @@ class LocationSharingRepository(
             .addOnSuccessListener { snapshot ->
 
                 val ids =
-                    snapshot.get("selectedContactIds")
-                            as? List<*>
+                    snapshot.get(
+                        "selectedContactIds"
+                    ) as? List<*>
+
 
                 val contactIds =
                     ids
                         ?.filterIsInstance<String>()
                         ?: emptyList()
 
+
                 onResult(
-                    Result.success(contactIds)
+                    Result.success(
+                        contactIds
+                    )
                 )
             }
-            .addOnFailureListener {
-                onResult(Result.failure(it))
+            .addOnFailureListener { exception ->
+
+                onResult(
+                    Result.failure(exception)
+                )
+            }
+    }
+
+
+    // ---------------------------------------------------------
+    // START LOCATION SHARING
+    // ---------------------------------------------------------
+
+    fun startLocationShare(
+        uid: String,
+        selectedContactIds: List<String>,
+        recipientIds: List<String>,
+        latitude: Double,
+        longitude: Double,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+
+        val data =
+            hashMapOf<String, Any>(
+                "ownerId" to uid,
+                "selectedContactIds" to selectedContactIds,
+                "recipientIds" to recipientIds,
+                "latitude" to latitude,
+                "longitude" to longitude,
+                "active" to true,
+                "startedAt" to
+                        FieldValue.serverTimestamp(),
+                "updatedAt" to
+                        FieldValue.serverTimestamp()
+            )
+
+
+        liveShareDocument(uid)
+            .set(data)
+            .addOnSuccessListener {
+
+                onResult(
+                    Result.success(Unit)
+                )
+            }
+            .addOnFailureListener { exception ->
+
+                onResult(
+                    Result.failure(exception)
+                )
+            }
+    }
+
+
+    // ---------------------------------------------------------
+    // STOP LOCATION SHARING
+    // ---------------------------------------------------------
+
+    fun stopLocationShare(
+        uid: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+
+        liveShareDocument(uid)
+            .update(
+                mapOf(
+                    "active" to false,
+                    "updatedAt" to
+                            FieldValue.serverTimestamp()
+                )
+            )
+            .addOnSuccessListener {
+
+                onResult(
+                    Result.success(Unit)
+                )
+            }
+            .addOnFailureListener { exception ->
+
+                onResult(
+                    Result.failure(exception)
+                )
+            }
+    }
+
+
+    // ---------------------------------------------------------
+    // CHECK CURRENT SHARING STATUS
+    // ---------------------------------------------------------
+
+    fun getSharingStatus(
+        uid: String,
+        onResult: (Result<Boolean>) -> Unit
+    ) {
+
+        liveShareDocument(uid)
+            .get()
+            .addOnSuccessListener { snapshot ->
+
+                val active =
+                    snapshot.getBoolean(
+                        "active"
+                    ) ?: false
+
+
+                onResult(
+                    Result.success(active)
+                )
+            }
+            .addOnFailureListener { exception ->
+
+                onResult(
+                    Result.failure(exception)
+                )
             }
     }
 }

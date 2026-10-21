@@ -43,7 +43,16 @@ data class LocationSharingUiState(
         null,
 
     val locationError: String? =
-        null
+        null,
+
+    val isStartingShare: Boolean =
+        false,
+
+    val isStoppingShare: Boolean =
+        false,
+
+    val sharingActive: Boolean =
+        false
 )
 
 
@@ -70,7 +79,8 @@ class LocationSharingViewModel(
         )
 
 
-    var uiState by mutableStateOf(
+    var uiState by
+    mutableStateOf(
         LocationSharingUiState()
     )
         private set
@@ -80,6 +90,10 @@ class LocationSharingViewModel(
         loadContacts()
     }
 
+
+    // ---------------------------------------------------------
+    // LOAD CONTACTS + SAVED SELECTION
+    // ---------------------------------------------------------
 
     private fun loadContacts() {
 
@@ -106,6 +120,7 @@ class LocationSharingViewModel(
             .getContacts(uid) {
                     contactsResult ->
 
+
                 contactsResult
                     .onSuccess { contacts ->
 
@@ -118,6 +133,7 @@ class LocationSharingViewModel(
                         locationSharingRepository
                             .getSelectedContacts(uid) {
                                     selectionResult ->
+
 
                                 selectionResult
                                     .onSuccess { selected ->
@@ -136,8 +152,13 @@ class LocationSharingViewModel(
                                                 errorMessage =
                                                     null
                                             )
+
+
+                                        loadSharingStatus(
+                                            uid
+                                        )
                                     }
-                                    .onFailure {
+                                    .onFailure { exception ->
 
                                         uiState =
                                             uiState.copy(
@@ -148,28 +169,67 @@ class LocationSharingViewModel(
                                                     false,
 
                                                 errorMessage =
-                                                    it.toFriendlyFirestoreMessage()
+                                                    exception
+                                                        .toFriendlyFirestoreMessage()
                                             )
                                     }
                             }
                     }
-                    .onFailure {
+                    .onFailure { exception ->
 
                         uiState =
                             uiState.copy(
-                                isLoading = false,
+                                isLoading =
+                                    false,
 
                                 errorMessage =
-                                    it.toFriendlyFirestoreMessage()
+                                    exception
+                                        .toFriendlyFirestoreMessage()
                             )
                     }
             }
     }
 
 
+    // ---------------------------------------------------------
+    // LOAD CURRENT SHARING STATUS
+    // ---------------------------------------------------------
+
+    private fun loadSharingStatus(
+        uid: String
+    ) {
+
+        locationSharingRepository
+            .getSharingStatus(uid) {
+                    result ->
+
+                result
+                    .onSuccess { active ->
+
+                        uiState =
+                            uiState.copy(
+                                sharingActive =
+                                    active
+                            )
+                    }
+            }
+    }
+
+
+    // ---------------------------------------------------------
+    // SELECT / UNSELECT CONTACT
+    // ---------------------------------------------------------
+
     fun toggleContact(
         contactId: String
     ) {
+
+        if (
+            uiState.sharingActive
+        ) {
+            return
+        }
+
 
         val selected =
             uiState
@@ -209,6 +269,10 @@ class LocationSharingViewModel(
     }
 
 
+    // ---------------------------------------------------------
+    // SAVE CONTACT SELECTION
+    // ---------------------------------------------------------
+
     fun saveSelection() {
 
         val uid =
@@ -244,11 +308,11 @@ class LocationSharingViewModel(
 
             ) { result ->
 
-                uiState =
-                    result.fold(
 
-                        onSuccess = {
+                result
+                    .onSuccess {
 
+                        uiState =
                             uiState.copy(
                                 isSaving =
                                     false,
@@ -256,22 +320,26 @@ class LocationSharingViewModel(
                                 message =
                                     "Location sharing contacts saved."
                             )
-                        },
+                    }
+                    .onFailure { exception ->
 
-                        onFailure = {
-
+                        uiState =
                             uiState.copy(
                                 isSaving =
                                     false,
 
                                 errorMessage =
-                                    it.toFriendlyFirestoreMessage()
+                                    exception
+                                        .toFriendlyFirestoreMessage()
                             )
-                        }
-                    )
+                    }
             }
     }
 
+
+    // ---------------------------------------------------------
+    // GET DEVICE LOCATION
+    // ---------------------------------------------------------
 
     fun getCurrentLocation() {
 
@@ -281,12 +349,17 @@ class LocationSharingViewModel(
                     true,
 
                 locationError =
+                    null,
+
+                message =
                     null
             )
 
 
         deviceLocationRepository
-            .getCurrentLocation { result ->
+            .getCurrentLocation {
+                    result ->
+
 
                 result
                     .onSuccess { location ->
@@ -332,5 +405,223 @@ class LocationSharingViewModel(
                 locationError =
                     "Location permission is required to share your location."
             )
+    }
+
+
+    // ---------------------------------------------------------
+    // START SHARING
+    // ---------------------------------------------------------
+
+    fun startSharing() {
+
+        val uid =
+            authRepository
+                .currentUser
+                ?.uid
+
+
+        if (uid == null) {
+
+            uiState =
+                uiState.copy(
+                    errorMessage =
+                        "You must be signed in."
+                )
+
+            return
+        }
+
+
+        if (
+            uiState.selectedContactIds
+                .isEmpty()
+        ) {
+
+            uiState =
+                uiState.copy(
+                    errorMessage =
+                        "Select at least one trusted contact."
+                )
+
+            return
+        }
+
+
+        val latitude =
+            uiState.latitude
+
+
+        val longitude =
+            uiState.longitude
+
+
+        if (
+            latitude == null ||
+            longitude == null
+        ) {
+
+            uiState =
+                uiState.copy(
+                    locationError =
+                        "Get your current location before starting location sharing."
+                )
+
+            return
+        }
+
+
+        /*
+         * linkedUserId may still be null for current trusted
+         * contacts. That is okay for the sender-side stage.
+         *
+         * Once contacts are linked to actual Firebase accounts,
+         * these IDs will allow recipient/support access.
+         */
+        val recipientIds =
+            uiState.contacts
+                .filter {
+                    uiState
+                        .selectedContactIds
+                        .contains(it.id)
+                }
+                .mapNotNull {
+                    it.linkedUserId
+                }
+                .filter {
+                    it.isNotBlank()
+                }
+                .distinct()
+
+
+        uiState =
+            uiState.copy(
+                isStartingShare =
+                    true,
+
+                message =
+                    null,
+
+                errorMessage =
+                    null,
+
+                locationError =
+                    null
+            )
+
+
+        locationSharingRepository
+            .startLocationShare(
+
+                uid =
+                    uid,
+
+                selectedContactIds =
+                    uiState
+                        .selectedContactIds
+                        .toList(),
+
+                recipientIds =
+                    recipientIds,
+
+                latitude =
+                    latitude,
+
+                longitude =
+                    longitude
+
+            ) { result ->
+
+
+                result
+                    .onSuccess {
+
+                        uiState =
+                            uiState.copy(
+                                isStartingShare =
+                                    false,
+
+                                sharingActive =
+                                    true,
+
+                                message =
+                                    "Location sharing started."
+                            )
+                    }
+                    .onFailure { exception ->
+
+                        uiState =
+                            uiState.copy(
+                                isStartingShare =
+                                    false,
+
+                                errorMessage =
+                                    exception
+                                        .toFriendlyFirestoreMessage()
+                            )
+                    }
+            }
+    }
+
+
+    // ---------------------------------------------------------
+    // STOP SHARING
+    // ---------------------------------------------------------
+
+    fun stopSharing() {
+
+        val uid =
+            authRepository
+                .currentUser
+                ?.uid
+                ?: return
+
+
+        uiState =
+            uiState.copy(
+                isStoppingShare =
+                    true,
+
+                message =
+                    null,
+
+                errorMessage =
+                    null
+            )
+
+
+        locationSharingRepository
+            .stopLocationShare(
+                uid
+            ) { result ->
+
+
+                result
+                    .onSuccess {
+
+                        uiState =
+                            uiState.copy(
+                                isStoppingShare =
+                                    false,
+
+                                sharingActive =
+                                    false,
+
+                                message =
+                                    "Location sharing stopped."
+                            )
+                    }
+                    .onFailure { exception ->
+
+                        uiState =
+                            uiState.copy(
+                                isStoppingShare =
+                                    false,
+
+                                errorMessage =
+                                    exception
+                                        .toFriendlyFirestoreMessage()
+                            )
+                    }
+            }
     }
 }
