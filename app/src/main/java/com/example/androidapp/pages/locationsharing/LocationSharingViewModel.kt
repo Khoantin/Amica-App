@@ -117,9 +117,7 @@ class LocationSharingViewModel(
 
 
         trustedContactRepository
-            .getContacts(uid) {
-                    contactsResult ->
-
+            .getContacts(uid) { contactsResult ->
 
                 contactsResult
                     .onSuccess { contacts ->
@@ -131,9 +129,7 @@ class LocationSharingViewModel(
 
 
                         locationSharingRepository
-                            .getSelectedContacts(uid) {
-                                    selectionResult ->
-
+                            .getSelectedContacts(uid) { selectionResult ->
 
                                 selectionResult
                                     .onSuccess { selected ->
@@ -200,8 +196,7 @@ class LocationSharingViewModel(
     ) {
 
         locationSharingRepository
-            .getSharingStatus(uid) {
-                    result ->
+            .getSharingStatus(uid) { result ->
 
                 result
                     .onSuccess { active ->
@@ -210,6 +205,23 @@ class LocationSharingViewModel(
                             uiState.copy(
                                 sharingActive =
                                     active
+                            )
+
+
+                        if (active) {
+
+                            startLiveLocationUpdates(
+                                uid
+                            )
+                        }
+                    }
+                    .onFailure { exception ->
+
+                        uiState =
+                            uiState.copy(
+                                errorMessage =
+                                    exception
+                                        .toFriendlyFirestoreMessage()
                             )
                     }
             }
@@ -297,7 +309,6 @@ class LocationSharingViewModel(
 
         locationSharingRepository
             .saveSelectedContacts(
-
                 uid =
                     uid,
 
@@ -305,9 +316,7 @@ class LocationSharingViewModel(
                     uiState
                         .selectedContactIds
                         .toList()
-
             ) { result ->
-
 
                 result
                     .onSuccess {
@@ -338,6 +347,66 @@ class LocationSharingViewModel(
 
 
     // ---------------------------------------------------------
+    // LIVE LOCATION UPDATES
+    // ---------------------------------------------------------
+
+    private fun startLiveLocationUpdates(
+        uid: String
+    ) {
+
+        deviceLocationRepository
+            .startLocationUpdates(
+
+                onLocationUpdate = { location ->
+
+                    uiState =
+                        uiState.copy(
+                            latitude =
+                                location.latitude,
+
+                            longitude =
+                                location.longitude
+                        )
+
+
+                    locationSharingRepository
+                        .updateLiveLocation(
+                            uid =
+                                uid,
+
+                            latitude =
+                                location.latitude,
+
+                            longitude =
+                                location.longitude
+                        ) { result ->
+
+                            result.onFailure { exception ->
+
+                                uiState =
+                                    uiState.copy(
+                                        errorMessage =
+                                            exception
+                                                .toFriendlyFirestoreMessage()
+                                    )
+                            }
+                        }
+                },
+
+                onError = { exception ->
+
+                    uiState =
+                        uiState.copy(
+                            locationError =
+                                exception.message
+                                    ?: "Live location updates failed."
+                        )
+                }
+            )
+    }
+
+
+    // ---------------------------------------------------------
     // GET DEVICE LOCATION
     // ---------------------------------------------------------
 
@@ -357,9 +426,7 @@ class LocationSharingViewModel(
 
 
         deviceLocationRepository
-            .getCurrentLocation {
-                    result ->
-
+            .getCurrentLocation { result ->
 
                 result
                     .onSuccess { location ->
@@ -433,7 +500,8 @@ class LocationSharingViewModel(
 
 
         if (
-            uiState.selectedContactIds
+            uiState
+                .selectedContactIds
                 .isEmpty()
         ) {
 
@@ -470,19 +538,14 @@ class LocationSharingViewModel(
         }
 
 
-        /*
-         * linkedUserId may still be null for current trusted
-         * contacts. That is okay for the sender-side stage.
-         *
-         * Once contacts are linked to actual Firebase accounts,
-         * these IDs will allow recipient/support access.
-         */
         val recipientIds =
             uiState.contacts
                 .filter {
                     uiState
                         .selectedContactIds
-                        .contains(it.id)
+                        .contains(
+                            it.id
+                        )
                 }
                 .mapNotNull {
                     it.linkedUserId
@@ -511,7 +574,6 @@ class LocationSharingViewModel(
 
         locationSharingRepository
             .startLocationShare(
-
                 uid =
                     uid,
 
@@ -528,9 +590,7 @@ class LocationSharingViewModel(
 
                 longitude =
                     longitude
-
             ) { result ->
-
 
                 result
                     .onSuccess {
@@ -544,8 +604,13 @@ class LocationSharingViewModel(
                                     true,
 
                                 message =
-                                    "Location sharing started."
+                                    "Live location sharing started."
                             )
+
+
+                        startLiveLocationUpdates(
+                            uid
+                        )
                     }
                     .onFailure { exception ->
 
@@ -576,6 +641,10 @@ class LocationSharingViewModel(
                 ?: return
 
 
+        deviceLocationRepository
+            .stopLocationUpdates()
+
+
         uiState =
             uiState.copy(
                 isStoppingShare =
@@ -594,7 +663,6 @@ class LocationSharingViewModel(
                 uid
             ) { result ->
 
-
                 result
                     .onSuccess {
 
@@ -607,7 +675,7 @@ class LocationSharingViewModel(
                                     false,
 
                                 message =
-                                    "Location sharing stopped."
+                                    "Live location sharing stopped."
                             )
                     }
                     .onFailure { exception ->
@@ -623,5 +691,18 @@ class LocationSharingViewModel(
                             )
                     }
             }
+    }
+
+
+    // ---------------------------------------------------------
+    // CLEAN UP LOCATION UPDATES
+    // ---------------------------------------------------------
+
+    override fun onCleared() {
+
+        deviceLocationRepository
+            .stopLocationUpdates()
+
+        super.onCleared()
     }
 }

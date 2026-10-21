@@ -3,7 +3,12 @@ package com.example.androidapp.data
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -19,13 +24,17 @@ class DeviceLocationRepository(
     private val context: Context
 ) {
 
-    private val fusedLocationClient =
-        LocationServices.getFusedLocationProviderClient(context)
+    private val fusedLocationClient:
+            FusedLocationProviderClient =
+        LocationServices
+            .getFusedLocationProviderClient(context)
 
 
-    fun getCurrentLocation(
-        onResult: (Result<DeviceLocation>) -> Unit
-    ) {
+    private var locationCallback:
+            LocationCallback? = null
+
+
+    private fun hasLocationPermission(): Boolean {
 
         val fineGranted =
             ContextCompat.checkSelfPermission(
@@ -41,7 +50,19 @@ class DeviceLocationRepository(
             ) == PackageManager.PERMISSION_GRANTED
 
 
-        if (!fineGranted && !coarseGranted) {
+        return fineGranted || coarseGranted
+    }
+
+
+    // ---------------------------------------------------------
+    // ONE-TIME LOCATION
+    // ---------------------------------------------------------
+
+    fun getCurrentLocation(
+        onResult: (Result<DeviceLocation>) -> Unit
+    ) {
+
+        if (!hasLocationPermission()) {
 
             onResult(
                 Result.failure(
@@ -63,11 +84,7 @@ class DeviceLocationRepository(
 
             fusedLocationClient
                 .getCurrentLocation(
-                    if (fineGranted) {
-                        Priority.PRIORITY_HIGH_ACCURACY
-                    } else {
-                        Priority.PRIORITY_BALANCED_POWER_ACCURACY
-                    },
+                    Priority.PRIORITY_HIGH_ACCURACY,
                     cancellationTokenSource.token
                 )
                 .addOnSuccessListener { location ->
@@ -77,8 +94,11 @@ class DeviceLocationRepository(
                         onResult(
                             Result.success(
                                 DeviceLocation(
-                                    latitude = location.latitude,
-                                    longitude = location.longitude
+                                    latitude =
+                                        location.latitude,
+
+                                    longitude =
+                                        location.longitude
                                 )
                             )
                         )
@@ -88,7 +108,7 @@ class DeviceLocationRepository(
                         onResult(
                             Result.failure(
                                 Exception(
-                                    "Current location is unavailable. Make sure location is enabled."
+                                    "Current location is unavailable."
                                 )
                             )
                         )
@@ -107,5 +127,115 @@ class DeviceLocationRepository(
                 Result.failure(exception)
             )
         }
+    }
+
+
+    // ---------------------------------------------------------
+    // LIVE LOCATION UPDATES
+    // ---------------------------------------------------------
+
+    fun startLocationUpdates(
+        onLocationUpdate: (DeviceLocation) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+
+        if (!hasLocationPermission()) {
+
+            onError(
+                SecurityException(
+                    "Location permission is required for live sharing."
+                )
+            )
+
+            return
+        }
+
+
+        // Prevent multiple callbacks from being registered.
+        stopLocationUpdates()
+
+
+        val locationRequest =
+            LocationRequest.Builder(
+                Priority.PRIORITY_HIGH_ACCURACY,
+                10_000L
+            )
+                .setMinUpdateIntervalMillis(
+                    5_000L
+                )
+                .setMinUpdateDistanceMeters(
+                    10f
+                )
+                .build()
+
+
+        val callback =
+            object : LocationCallback() {
+
+                override fun onLocationResult(
+                    result: LocationResult
+                ) {
+
+                    val location =
+                        result.lastLocation
+                            ?: return
+
+
+                    onLocationUpdate(
+                        DeviceLocation(
+                            latitude =
+                                location.latitude,
+
+                            longitude =
+                                location.longitude
+                        )
+                    )
+                }
+            }
+
+
+        locationCallback =
+            callback
+
+
+        try {
+
+            fusedLocationClient
+                .requestLocationUpdates(
+                    locationRequest,
+                    callback,
+                    Looper.getMainLooper()
+                )
+                .addOnFailureListener { exception ->
+
+                    onError(exception)
+                }
+
+        } catch (exception: SecurityException) {
+
+            onError(exception)
+        }
+    }
+
+
+    // ---------------------------------------------------------
+    // STOP LIVE UPDATES
+    // ---------------------------------------------------------
+
+    fun stopLocationUpdates() {
+
+        val callback =
+            locationCallback
+                ?: return
+
+
+        fusedLocationClient
+            .removeLocationUpdates(
+                callback
+            )
+
+
+        locationCallback =
+            null
     }
 }

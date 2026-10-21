@@ -144,6 +144,41 @@ class LocationSharingRepository(
 
 
     // ---------------------------------------------------------
+    // UPDATE LIVE LOCATION
+    // ---------------------------------------------------------
+
+    fun updateLiveLocation(
+        uid: String,
+        latitude: Double,
+        longitude: Double,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+
+        liveShareDocument(uid)
+            .update(
+                mapOf(
+                    "latitude" to latitude,
+                    "longitude" to longitude,
+                    "updatedAt" to
+                            FieldValue.serverTimestamp()
+                )
+            )
+            .addOnSuccessListener {
+
+                onResult(
+                    Result.success(Unit)
+                )
+            }
+            .addOnFailureListener { exception ->
+
+                onResult(
+                    Result.failure(exception)
+                )
+            }
+    }
+
+
+    // ---------------------------------------------------------
     // STOP LOCATION SHARING
     // ---------------------------------------------------------
 
