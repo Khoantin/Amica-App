@@ -1,6 +1,6 @@
-
 package com.example.androidapp.pages.notes
 
+import com.example.androidapp.utils.NoteTimestamp
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -24,8 +24,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.ui.theme.AndroidAppTheme
-import java.text.DateFormat
-import java.util.Date
 
 // ---------------------------------------------------------
 // NAVIGATION
@@ -60,6 +58,9 @@ fun NotesPage(
 
     var showDiscardDialog by remember {
         mutableStateOf(false)
+    }
+    var noteToDelete by remember {
+        mutableStateOf<NoteEntry?>(null)
     }
 
     val context = LocalContext.current
@@ -120,6 +121,9 @@ fun NotesPage(
                         editingExisting = true
                         viewModel.startEditing(note)
                         destination = NotesDestination.EDITOR
+                    },
+                    onDeleteClick = { note ->
+                        noteToDelete = note
                     }
                 )
             }
@@ -161,6 +165,9 @@ fun NotesPage(
                             viewModel.startEditing(note)
                             destination = NotesDestination.EDITOR
                         }
+                    },
+                    onDeleteClick = {
+                        if (note != null) noteToDelete = note
                     }
                 )
             }
@@ -179,6 +186,49 @@ fun NotesPage(
             }
         )
     }
+
+
+    noteToDelete?.let { note ->
+        AlertDialog(
+            onDismissRequest = {
+                noteToDelete = null
+            },
+            title = {
+                Text("Delete note?")
+            },
+            text = {
+                Text(
+                    "Are you sure you want to delete " +
+                            "\"${note.title}\"? This cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteNote(note.id)
+                        selectedNoteId = null
+                        noteToDelete = null
+                        destination = NotesDestination.LIST
+                    }
+                ) {
+                    Text(
+                        "Delete",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        noteToDelete = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
 }
 
 // ---------------------------------------------------------
@@ -193,7 +243,9 @@ fun NotesListScreen(
     onBackClick: () -> Unit,
     onNewNoteClick: () -> Unit,
     onNoteClick: (NoteEntry) -> Unit,
-    onEditClick: (NoteEntry) -> Unit
+    onEditClick: (NoteEntry) -> Unit,
+    onDeleteClick: (NoteEntry) -> Unit = {}
+
 ) {
     val query = searchQuery.trim()
 
@@ -240,7 +292,8 @@ fun NotesListScreen(
                 NoteCard(
                     note = note,
                     onOpenClick = { onNoteClick(note) },
-                    onEditClick = { onEditClick(note) }
+                    onEditClick = { onEditClick(note) },
+                    onDeleteClick = { onDeleteClick(note) }
                 )
             }
         }
@@ -255,7 +308,8 @@ fun NotesListScreen(
 private fun NoteCard(
     note: NoteEntry,
     onOpenClick: () -> Unit,
-    onEditClick: () -> Unit
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
 ) {
     var expanded by remember {
         mutableStateOf(false)
@@ -287,10 +341,14 @@ private fun NoteCard(
                 )
 
                 Box {
-                    TextButton(
+                    IconButton(
                         onClick = { expanded = true }
                     ) {
-                        Text("More")
+                        Text(
+                            text = "⋮",
+                            fontSize = 24.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
 
                     DropdownMenu(
@@ -310,6 +368,19 @@ private fun NoteCard(
                             onClick = {
                                 expanded = false
                                 onEditClick()
+                            }
+                        )
+
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Delete Note",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                expanded = false
+                                onDeleteClick()
                             }
                         )
                     }
@@ -455,7 +526,8 @@ fun NoteEditorScreen(
 fun NoteDetailsScreen(
     note: NoteEntry?,
     onBackClick: () -> Unit,
-    onEditClick: () -> Unit
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit = {}
 ) {
     var selectedAttachment by remember {
         mutableStateOf<NoteAttachment?>(null)
@@ -516,6 +588,18 @@ fun NoteDetailsScreen(
                 text = "Edit Note",
                 onClick = onEditClick
             )
+
+            OutlinedButton(
+                onClick = onDeleteClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+            ) {
+                Text(
+                    text = "Delete Note",
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 
@@ -781,10 +865,7 @@ private fun NotesSecondaryButton(
 // ---------------------------------------------------------
 
 private fun formatTimestamp(value: Long): String {
-    return DateFormat.getDateTimeInstance(
-        DateFormat.MEDIUM,
-        DateFormat.SHORT
-    ).format(Date(value))
+    return NoteTimestamp.format(value)
 }
 
 // ---------------------------------------------------------
@@ -1038,3 +1119,4 @@ private fun EmptyNotesPreview() {
         )
     }
 }
+

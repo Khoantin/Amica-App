@@ -41,6 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.content.Context
+import com.example.androidapp.pages.notes.NotesPage
+import com.example.androidapp.pages.notes.NotesViewModel
+import com.example.androidapp.pages.contactpage.ContactsPage
+import com.example.androidapp.pages.contactpage.ContactsViewModel
 
 @Composable
 fun AppNavigation() {
@@ -179,9 +183,13 @@ fun AppNavigation() {
                 onSettingsClick = {
                     mainNavController.navigate("accountSettings")
                 },
-                onNotesClick = {},
+                onNotesClick = {
+                    mainNavController.navigate("notes")
+                },
                 onMessagesClick = {},
-                onContactsClick = {},
+                onContactsClick = {
+                    mainNavController.navigate("contacts")
+                },
                 onResourcesClick = {},
                 onDocumentsClick = {
                     mainNavController.navigate("accountSettings")
@@ -196,6 +204,28 @@ fun AppNavigation() {
                         }
                         launchSingleTop = true
                     }
+                }
+            )
+        }
+
+        composable("notes") {
+            val notesViewModel: NotesViewModel = viewModel()
+
+            NotesPage(
+                viewModel = notesViewModel,
+                onBackClick = {
+                    mainNavController.popBackStack()
+                }
+            )
+        }
+
+        composable("contacts") {
+            val contactsViewModel: ContactsViewModel = viewModel()
+
+            ContactsPage(
+                viewModel = contactsViewModel,
+                onBackClick = {
+                    mainNavController.popBackStack()
                 }
             )
         }
