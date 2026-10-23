@@ -243,10 +243,11 @@ class AccountSetupViewModel(
 
 
     fun resetState() {
-<<<<<<< HEAD
-
         state =
             AccountSetupState()
+
+        supportUserId =
+            ""
 
         registeredUid =
             null
@@ -256,13 +257,5 @@ class AccountSetupViewModel(
 
         errorMessage =
             null
-=======
-        state = AccountSetupState()
-        supportUserId = ""
-        registeredUid = null
-        isSubmitting = false
-        errorMessage = null
-
->>>>>>> development
     }
 }
