@@ -27,7 +27,16 @@ class AccountSetupViewModel(
 
     var errorMessage by mutableStateOf<String?>(null)
         private set
+    var supportUserId by mutableStateOf("")
+        private set
 
+    fun updateSupportUserId(userId: String) {
+        if (!isSubmitting) {
+            supportUserId = userId
+        }
+    }
+
+    // Set once the Auth account exists, so a retry only redoes the profile.
     private var registeredUid: String? = null
 
 
@@ -234,6 +243,7 @@ class AccountSetupViewModel(
 
 
     fun resetState() {
+<<<<<<< HEAD
 
         state =
             AccountSetupState()
@@ -246,5 +256,13 @@ class AccountSetupViewModel(
 
         errorMessage =
             null
+=======
+        state = AccountSetupState()
+        supportUserId = ""
+        registeredUid = null
+        isSubmitting = false
+        errorMessage = null
+
+>>>>>>> development
     }
 }
