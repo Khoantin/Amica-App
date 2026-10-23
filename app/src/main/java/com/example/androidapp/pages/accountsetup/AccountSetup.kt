@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.accountsetup
+import com.example.androidapp.data.TrustedContact
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,12 +50,6 @@ import android.util.Patterns
 // DATA CLASSES
 // ---------------------------------------------------------
 
-data class TrustedContact(
-    val name: String,
-    val phoneNumber: String,
-    val relationship: String,
-    val accessGiven: Boolean
-)
 
 
 data class AccountSetupState(
