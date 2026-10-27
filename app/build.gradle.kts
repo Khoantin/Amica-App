@@ -89,7 +89,7 @@ dependencies {
     // ---------------------------------------------------------
 
     implementation(
-        "com.google.maps.android:maps-compose:8.0.0"
+        "com.google.maps.android:maps-compose:6.12.0"
     )
 
 

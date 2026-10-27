@@ -3,9 +3,7 @@ package com.example.androidapp.pages.weather
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.Button
@@ -78,59 +75,39 @@ fun WeatherContactSupportScreen(
     }
 
 
-    val categories =
-        listOf(
-            "Weather data",
-            "Location",
-            "Notifications",
-            "App issue"
-        )
-
-
     Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(
-                    rememberScrollState()
-                )
-                .background(
-                    MaterialTheme
-                        .colorScheme
-                        .background
-                )
-                .padding(
-                    horizontal = 20.dp
-                )
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                MaterialTheme.colorScheme.background
+            )
+            .verticalScroll(
+                rememberScrollState()
+            )
+            .padding(
+                horizontal = 20.dp
+            )
     ) {
 
         Spacer(
-            modifier =
-                Modifier.height(
-                    12.dp
-                )
+            modifier = Modifier.height(12.dp)
         )
 
 
         TextButton(
-            onClick =
-                onBackClick
+            onClick = onBackClick
         ) {
 
             Text(
                 text = "←",
                 fontSize = 30.sp,
-                fontWeight =
-                    FontWeight.Bold
+                fontWeight = FontWeight.Bold
             )
         }
 
 
         Spacer(
-            modifier =
-                Modifier.height(
-                    4.dp
-                )
+            modifier = Modifier.height(4.dp)
         )
 
 
@@ -139,30 +116,22 @@ fun WeatherContactSupportScreen(
         // ---------------------------------------------------------
 
         Card(
-            modifier =
-                Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
 
-            shape =
-                RoundedCornerShape(
-                    24.dp
-                ),
+            shape = RoundedCornerShape(
+                24.dp
+            ),
 
-            colors =
-                CardDefaults.cardColors(
-                    containerColor =
-                        MaterialTheme
-                            .colorScheme
-                            .primaryContainer
-                )
+            colors = CardDefaults.cardColors(
+                containerColor =
+                    MaterialTheme.colorScheme.primaryContainer
+            )
         ) {
 
             Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            22.dp
-                        )
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp)
             ) {
 
                 Row(
@@ -171,13 +140,10 @@ fun WeatherContactSupportScreen(
                 ) {
 
                     Surface(
-                        shape =
-                            CircleShape,
+                        shape = CircleShape,
 
                         color =
-                            MaterialTheme
-                                .colorScheme
-                                .primary
+                            MaterialTheme.colorScheme.primary
                     ) {
 
                         Icon(
@@ -187,39 +153,27 @@ fun WeatherContactSupportScreen(
                             contentDescription =
                                 null,
 
-                            modifier =
-                                Modifier
-                                    .padding(
-                                        12.dp
-                                    )
-                                    .size(
-                                        28.dp
-                                    ),
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .size(28.dp),
 
                             tint =
-                                MaterialTheme
-                                    .colorScheme
-                                    .onPrimary
+                                MaterialTheme.colorScheme.onPrimary
                         )
                     }
 
 
                     Spacer(
-                        modifier =
-                            Modifier.size(
-                                14.dp
-                            )
+                        modifier = Modifier.size(14.dp)
                     )
 
 
                     Column {
 
                         Text(
-                            text =
-                                "WeatherNow Support",
+                            text = "WeatherNow Support",
 
-                            fontSize =
-                                24.sp,
+                            fontSize = 24.sp,
 
                             fontWeight =
                                 FontWeight.Bold,
@@ -235,8 +189,7 @@ fun WeatherContactSupportScreen(
                             text =
                                 "We're here to help",
 
-                            fontSize =
-                                14.sp,
+                            fontSize = 14.sp,
 
                             color =
                                 MaterialTheme
@@ -252,9 +205,7 @@ fun WeatherContactSupportScreen(
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            18.dp
-                        )
+                        Modifier.height(18.dp)
                 )
 
 
@@ -262,8 +213,7 @@ fun WeatherContactSupportScreen(
                     text =
                         "Having trouble with the app or weather information? Send us a message and our support team will review it.",
 
-                    fontSize =
-                        15.sp,
+                    fontSize = 15.sp,
 
                     color =
                         MaterialTheme
@@ -275,10 +225,7 @@ fun WeatherContactSupportScreen(
 
 
         Spacer(
-            modifier =
-                Modifier.height(
-                    22.dp
-                )
+            modifier = Modifier.height(20.dp)
         )
 
 
@@ -287,13 +234,11 @@ fun WeatherContactSupportScreen(
         // ---------------------------------------------------------
 
         Card(
-            modifier =
-                Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
 
-            shape =
-                RoundedCornerShape(
-                    18.dp
-                ),
+            shape = RoundedCornerShape(
+                18.dp
+            ),
 
             colors =
                 CardDefaults.cardColors(
@@ -305,25 +250,19 @@ fun WeatherContactSupportScreen(
         ) {
 
             Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            16.dp
-                        ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
 
                 verticalAlignment =
                     Alignment.CenterVertically
             ) {
 
                 Surface(
-                    shape =
-                        CircleShape,
+                    shape = CircleShape,
 
                     color =
-                        Color(
-                            0xFFE7F6EC
-                        )
+                        Color(0xFFE7F6EC)
                 ) {
 
                     Icon(
@@ -334,37 +273,28 @@ fun WeatherContactSupportScreen(
                             null,
 
                         modifier =
-                            Modifier.padding(
-                                9.dp
-                            ),
+                            Modifier.padding(9.dp),
 
                         tint =
-                            Color(
-                                0xFF18864B
-                            )
+                            Color(0xFF18864B)
                     )
                 }
 
 
                 Spacer(
-                    modifier =
-                        Modifier.size(
-                            12.dp
-                        )
+                    modifier = Modifier.size(12.dp)
                 )
 
 
                 Column {
 
                     Text(
-                        text =
-                            "Support available",
+                        text = "Support available",
 
                         fontWeight =
                             FontWeight.SemiBold,
 
-                        fontSize =
-                            15.sp
+                        fontSize = 15.sp
                     )
 
 
@@ -372,8 +302,7 @@ fun WeatherContactSupportScreen(
                         text =
                             "Typical response time: within 24 hours",
 
-                        fontSize =
-                            13.sp,
+                        fontSize = 13.sp,
 
                         color =
                             MaterialTheme
@@ -386,123 +315,125 @@ fun WeatherContactSupportScreen(
 
 
         Spacer(
-            modifier =
-                Modifier.height(
-                    24.dp
-                )
+            modifier = Modifier.height(24.dp)
         )
 
 
-        // ---------------------------------------------------------
-        // CATEGORY
-        // ---------------------------------------------------------
-
         Text(
-            text =
-                "What can we help with?",
+            text = "What can we help with?",
 
-            fontSize =
-                18.sp,
+            fontSize = 18.sp,
 
-            fontWeight =
-                FontWeight.Bold
+            fontWeight = FontWeight.Bold
         )
 
 
         Spacer(
-            modifier =
-                Modifier.height(
-                    12.dp
-                )
+            modifier = Modifier.height(12.dp)
         )
 
 
-        FlowRow(
-            horizontalArrangement =
-                Arrangement.spacedBy(
-                    10.dp
-                ),
+        // ---------------------------------------------------------
+        // CATEGORY ROW 1
+        // ---------------------------------------------------------
 
-            verticalArrangement =
-                Arrangement.spacedBy(
-                    10.dp
-                )
+        Row(
+            modifier =
+                Modifier.fillMaxWidth(),
+
+            horizontalArrangement =
+                Arrangement.spacedBy(10.dp)
         ) {
 
-            categories
-                .forEach { category ->
+            SupportCategoryChip(
+                text = "Weather data",
 
-                    val selected =
-                        selectedCategory ==
-                                category
+                selected =
+                    selectedCategory ==
+                            "Weather data",
 
+                modifier =
+                    Modifier.weight(1f),
 
-                    Surface(
-                        modifier =
-                            Modifier
-                                .clickable {
-                                    selectedCategory =
-                                        category
-                                },
-
-                        shape =
-                            RoundedCornerShape(
-                                50.dp
-                            ),
-
-                        color =
-                            if (selected) {
-                                MaterialTheme
-                                    .colorScheme
-                                    .primary
-                            } else {
-                                MaterialTheme
-                                    .colorScheme
-                                    .surfaceVariant
-                            }
-                    ) {
-
-                        Text(
-                            text =
-                                category,
-
-                            modifier =
-                                Modifier.padding(
-                                    horizontal = 16.dp,
-                                    vertical = 10.dp
-                                ),
-
-                            fontSize =
-                                13.sp,
-
-                            fontWeight =
-                                if (selected) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-
-                            color =
-                                if (selected) {
-                                    MaterialTheme
-                                        .colorScheme
-                                        .onPrimary
-                                } else {
-                                    MaterialTheme
-                                        .colorScheme
-                                        .onSurfaceVariant
-                                }
-                        )
-                    }
+                onClick = {
+                    selectedCategory =
+                        "Weather data"
                 }
+            )
+
+
+            SupportCategoryChip(
+                text = "Location",
+
+                selected =
+                    selectedCategory ==
+                            "Location",
+
+                modifier =
+                    Modifier.weight(1f),
+
+                onClick = {
+                    selectedCategory =
+                        "Location"
+                }
+            )
         }
 
 
         Spacer(
+            modifier = Modifier.height(10.dp)
+        )
+
+
+        // ---------------------------------------------------------
+        // CATEGORY ROW 2
+        // ---------------------------------------------------------
+
+        Row(
             modifier =
-                Modifier.height(
-                    24.dp
-                )
+                Modifier.fillMaxWidth(),
+
+            horizontalArrangement =
+                Arrangement.spacedBy(10.dp)
+        ) {
+
+            SupportCategoryChip(
+                text = "Notifications",
+
+                selected =
+                    selectedCategory ==
+                            "Notifications",
+
+                modifier =
+                    Modifier.weight(1f),
+
+                onClick = {
+                    selectedCategory =
+                        "Notifications"
+                }
+            )
+
+
+            SupportCategoryChip(
+                text = "App issue",
+
+                selected =
+                    selectedCategory ==
+                            "App issue",
+
+                modifier =
+                    Modifier.weight(1f),
+
+                onClick = {
+                    selectedCategory =
+                        "App issue"
+                }
+            )
+        }
+
+
+        Spacer(
+            modifier = Modifier.height(24.dp)
         )
 
 
@@ -515,8 +446,11 @@ fun WeatherContactSupportScreen(
                 Modifier.fillMaxWidth(),
 
             shape =
-                RoundedCornerShape(
-                    22.dp
+                RoundedCornerShape(22.dp),
+
+            elevation =
+                CardDefaults.cardElevation(
+                    defaultElevation = 2.dp
                 ),
 
             colors =
@@ -525,30 +459,19 @@ fun WeatherContactSupportScreen(
                         MaterialTheme
                             .colorScheme
                             .surface
-                ),
-
-            elevation =
-                CardDefaults.cardElevation(
-                    defaultElevation =
-                        2.dp
                 )
         ) {
 
             Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            18.dp
-                        )
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
             ) {
 
                 Text(
-                    text =
-                        "Send us a message",
+                    text = "Send us a message",
 
-                    fontSize =
-                        19.sp,
+                    fontSize = 19.sp,
 
                     fontWeight =
                         FontWeight.Bold
@@ -557,56 +480,43 @@ fun WeatherContactSupportScreen(
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            18.dp
-                        )
+                        Modifier.height(18.dp)
                 )
 
 
                 OutlinedTextField(
-                    value =
-                        name,
+                    value = name,
 
                     onValueChange = {
-                        name =
-                            it
+                        name = it
                     },
 
                     label = {
-                        Text(
-                            "Name"
-                        )
+                        Text("Name")
                     },
 
                     modifier =
                         Modifier.fillMaxWidth(),
 
-                    singleLine =
-                        true
+                    singleLine = true
                 )
 
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            14.dp
-                        )
+                        Modifier.height(14.dp)
                 )
 
 
                 OutlinedTextField(
-                    value =
-                        email,
+                    value = email,
 
                     onValueChange = {
-                        email =
-                            it
+                        email = it
                     },
 
                     label = {
-                        Text(
-                            "Email"
-                        )
+                        Text("Email")
                     },
 
                     leadingIcon = {
@@ -623,57 +533,45 @@ fun WeatherContactSupportScreen(
                     modifier =
                         Modifier.fillMaxWidth(),
 
-                    singleLine =
-                        true
+                    singleLine = true
                 )
 
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            14.dp
-                        )
+                        Modifier.height(14.dp)
                 )
 
 
                 OutlinedTextField(
-                    value =
-                        subject,
+                    value = subject,
 
                     onValueChange = {
-                        subject =
-                            it
+                        subject = it
                     },
 
                     label = {
-                        Text(
-                            "Subject"
-                        )
+                        Text("Subject")
                     },
 
                     modifier =
                         Modifier.fillMaxWidth(),
 
-                    singleLine =
-                        true
+                    singleLine = true
                 )
 
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            14.dp
-                        )
+                        Modifier.height(14.dp)
                 )
 
 
                 OutlinedTextField(
-                    value =
-                        message,
+                    value = message,
 
                     onValueChange = {
-                        message =
-                            it
+                        message = it
                     },
 
                     label = {
@@ -688,23 +586,17 @@ fun WeatherContactSupportScreen(
                         )
                     },
 
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(
-                                170.dp
-                            ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp),
 
-                    minLines =
-                        5
+                    minLines = 5
                 )
 
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            20.dp
-                        )
+                        Modifier.height(20.dp)
                 )
 
 
@@ -734,26 +626,16 @@ fun WeatherContactSupportScreen(
                             confirmationMessage =
                                 "Thanks for contacting WeatherNow Support. Your request has been submitted successfully."
 
-                            name =
-                                ""
-
-                            email =
-                                ""
-
-                            subject =
-                                ""
-
-                            message =
-                                ""
+                            name = ""
+                            email = ""
+                            subject = ""
+                            message = ""
                         }
                     },
 
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(
-                                56.dp
-                            ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
 
                     shape =
                         RoundedCornerShape(
@@ -761,12 +643,13 @@ fun WeatherContactSupportScreen(
                         ),
 
                     colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor =
-                                MaterialTheme
-                                    .colorScheme
-                                    .primary
-                        )
+                        ButtonDefaults
+                            .buttonColors(
+                                containerColor =
+                                    MaterialTheme
+                                        .colorScheme
+                                        .primary
+                            )
                 ) {
 
                     Icon(
@@ -780,18 +663,14 @@ fun WeatherContactSupportScreen(
 
                     Spacer(
                         modifier =
-                            Modifier.size(
-                                8.dp
-                            )
+                            Modifier.size(8.dp)
                     )
 
 
                     Text(
-                        text =
-                            "Send Message",
+                        text = "Send Message",
 
-                        fontSize =
-                            16.sp,
+                        fontSize = 16.sp,
 
                         fontWeight =
                             FontWeight.SemiBold
@@ -806,9 +685,7 @@ fun WeatherContactSupportScreen(
 
                 Spacer(
                     modifier =
-                        Modifier.height(
-                            18.dp
-                        )
+                        Modifier.height(18.dp)
                 )
 
 
@@ -824,19 +701,14 @@ fun WeatherContactSupportScreen(
                     colors =
                         CardDefaults.cardColors(
                             containerColor =
-                                Color(
-                                    0xFFEAF7EE
-                                )
+                                Color(0xFFEAF7EE)
                         )
                 ) {
 
                     Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    16.dp
-                                ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
 
                         verticalAlignment =
                             Alignment.CenterVertically
@@ -850,31 +722,23 @@ fun WeatherContactSupportScreen(
                                 null,
 
                             tint =
-                                Color(
-                                    0xFF18864B
-                                )
+                                Color(0xFF18864B)
                         )
 
 
                         Spacer(
                             modifier =
-                                Modifier.size(
-                                    10.dp
-                                )
+                                Modifier.size(10.dp)
                         )
 
 
                         Text(
-                            text =
-                                confirmation,
+                            text = confirmation,
 
-                            fontSize =
-                                14.sp,
+                            fontSize = 14.sp,
 
                             color =
-                                Color(
-                                    0xFF17653B
-                                )
+                                Color(0xFF17653B)
                         )
                     }
                 }
@@ -882,75 +746,79 @@ fun WeatherContactSupportScreen(
 
 
         Spacer(
-            modifier =
-                Modifier.height(
-                    18.dp
-                )
+            modifier = Modifier.height(32.dp)
         )
+    }
+}
 
 
-        // ---------------------------------------------------------
-        // FOOTER
-        // ---------------------------------------------------------
+@Composable
+private fun SupportCategoryChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
 
-        Row(
+    Surface(
+        modifier =
+            modifier
+                .clickable {
+                    onClick()
+                },
+
+        shape =
+            RoundedCornerShape(
+                50.dp
+            ),
+
+        color =
+            if (selected) {
+
+                MaterialTheme
+                    .colorScheme
+                    .primary
+
+            } else {
+
+                MaterialTheme
+                    .colorScheme
+                    .surfaceVariant
+            }
+    ) {
+
+        Text(
+            text = text,
+
             modifier =
-                Modifier.fillMaxWidth(),
+                Modifier.padding(
+                    horizontal = 12.dp,
+                    vertical = 11.dp
+                ),
 
-            horizontalArrangement =
-                Arrangement.Center,
+            fontSize =
+                13.sp,
 
-            verticalAlignment =
-                Alignment.CenterVertically
-        ) {
+            fontWeight =
+                if (selected) {
+                    FontWeight.SemiBold
+                } else {
+                    FontWeight.Normal
+                },
 
-            Icon(
-                imageVector =
-                    Icons.Outlined.LocationOn,
+            color =
+                if (selected) {
 
-                contentDescription =
-                    null,
+                    MaterialTheme
+                        .colorScheme
+                        .onPrimary
 
-                modifier =
-                    Modifier.size(
-                        16.dp
-                    ),
+                } else {
 
-                tint =
                     MaterialTheme
                         .colorScheme
                         .onSurfaceVariant
-            )
-
-
-            Spacer(
-                modifier =
-                    Modifier.size(
-                        5.dp
-                    )
-            )
-
-
-            Text(
-                text =
-                    "WeatherNow Support",
-
-                fontSize =
-                    12.sp,
-
-                color =
-                    MaterialTheme
-                        .colorScheme
-                        .onSurfaceVariant
-            )
-        }
-
-
-        Spacer(
-            modifier =
-                Modifier.height(
-                    32.dp
-                )
+                }
         )
     }
 }
