@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -55,57 +56,119 @@ fun AppNavigation() {
     ) {
 
         // ---------------------------------------------------------
-        // WEATHER DISGUISE
-        // ---------------------------------------------------------
+// WEATHER DISGUISE
+// ---------------------------------------------------------
 
         composable("weather") {
 
-            val appContext = LocalContext.current.applicationContext
+            val appContext =
+                LocalContext.current.applicationContext
 
-            val settingsRepo = remember {
-                SettingsRepository(appContext)
-            }
+            val settingsRepo =
+                remember {
+                    SettingsRepository(
+                        appContext
+                    )
+                }
 
             val disguiseEnabled =
-                settingsRepo.getSettings().disguiseEnabled
+                settingsRepo
+                    .getSettings()
+                    .disguiseEnabled
 
-            LaunchedEffect(disguiseEnabled) {
+
+            LaunchedEffect(
+                disguiseEnabled
+            ) {
 
                 if (!disguiseEnabled) {
 
                     val hasPasscode =
-                        LocalPasswordRepository(appContext)
-                            .hasPassword()
+                        LocalPasswordRepository(
+                            appContext
+                        ).hasPassword()
 
                     val signedIn =
-                        AuthRepository().currentUser != null
+                        AuthRepository()
+                            .currentUser != null
+
 
                     val destination =
-                        if (hasPasscode && signedIn) {
+                        if (
+                            hasPasscode &&
+                            signedIn
+                        ) {
+
                             "dashboard"
-                        } else if (signedIn) {
+
+                        } else if (
+                            signedIn
+                        ) {
+
                             "createPasscode"
+
                         } else {
+
                             "accountSetup"
                         }
 
-                    mainNavController.navigate(destination) {
 
-                        popUpTo("weather") {
-                            inclusive = true
+                    mainNavController
+                        .navigate(
+                            destination
+                        ) {
+
+                            popUpTo(
+                                "weather"
+                            ) {
+                                inclusive =
+                                    true
+                            }
                         }
-                    }
                 }
             }
+
 
             if (disguiseEnabled) {
 
                 WeatherScreen(
+
                     onContactUsClick = {
-                        mainNavController.navigate("passcode")
+
+                        mainNavController
+                            .navigate(
+                                "weatherContact"
+                            )
                     }
                 )
             }
+        }
+
+
+// ---------------------------------------------------------
+// WEATHER CONTACT SUPPORT
+// ---------------------------------------------------------
+
+        composable(
+            "weatherContact"
+        ) {
+
+            WeatherContactSupportScreen(
+
+                onBackClick = {
+
+                    mainNavController
+                        .popBackStack()
+                },
+
+                onSecretAccess = {
+
+                    mainNavController
+                        .navigate(
+                            "passcode"
+                        )
+                }
+            )
         }
 
 
