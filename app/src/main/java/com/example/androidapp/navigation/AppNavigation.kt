@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 
 import android.app.Activity
@@ -89,28 +90,26 @@ fun AppNavigation() {
 
 
     // ---------------------------------------------------------
-    // CENTRAL QUICK EXIT
+    // CENTRAL PRIVACY EXIT
     // ---------------------------------------------------------
+
+    var forceWeatherCover by rememberSaveable {
+        mutableStateOf(false)
+    }
 
     val performQuickExit: () -> Unit = {
 
-        mainNavController.navigate(
-            "weather"
-        ) {
+        // Keep the cover visible even when Disguise is disabled.
+        forceWeatherCover = true
 
-            popUpTo(
-                mainNavController
-                    .graph
-                    .startDestinationId
-            ) {
-
+        mainNavController.navigate("weather") {
+            popUpTo(mainNavController.graph.id) {
                 inclusive = true
             }
 
             launchSingleTop = true
         }
     }
-
 
     NavHost(
         navController =
@@ -141,11 +140,11 @@ fun AppNavigation() {
 
 
             LaunchedEffect(
-                disguiseEnabled
+                disguiseEnabled,
+                forceWeatherCover
             ) {
 
-                if (!disguiseEnabled) {
-
+                if (!disguiseEnabled && !forceWeatherCover) {
                     val hasPasscode =
                         LocalPasswordRepository(
                             appContext
@@ -192,7 +191,7 @@ fun AppNavigation() {
             }
 
 
-            if (disguiseEnabled) {
+            if (disguiseEnabled || forceWeatherCover) {
 
                 WeatherScreen(
 
@@ -649,19 +648,7 @@ fun AppNavigation() {
                 },
 
                 onQuickExit = {
-
-                    mainNavController.navigate(
-                        "weather"
-                    ) {
-
-                        popUpTo(
-                            mainNavController.graph.id
-                        ) {
-                            inclusive = true
-                        }
-
-                        launchSingleTop = true
-                    }
+                    performQuickExit()
                 }
             )
         }
