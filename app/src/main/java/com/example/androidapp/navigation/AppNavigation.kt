@@ -1,5 +1,16 @@
 package com.example.androidapp.navigation
+import androidx.activity.ComponentActivity
+import android.widget.Toast
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.example.androidapp.security.PrivacyLevel
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 
+import android.app.Activity
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +26,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import com.example.androidapp.data.AuthRepository
@@ -40,6 +52,8 @@ import com.example.androidapp.pages.weather.PasscodeSetupViewModel
 import com.example.androidapp.pages.weather.WeatherAppViewModel
 import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.security.PrivacyRoutePolicy
+import com.example.androidapp.security.PrivacyShieldManager
 import com.example.androidapp.weather.WeatherScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.weather.WeatherScreen
@@ -52,65 +66,256 @@ import com.example.androidapp.pages.contactpage.ContactsViewModel
 @Composable
 fun AppNavigation() {
 
-    val mainNavController = rememberNavController()
+    val mainNavController =
+        rememberNavController()
+
+    val context =
+        LocalContext.current
+
+    val currentBackStackEntry by
+    mainNavController
+        .currentBackStackEntryAsState()
+
+    val currentRoute =
+        currentBackStackEntry
+            ?.destination
+            ?.route
+
+    val privacyLevel =
+        PrivacyRoutePolicy.levelFor(
+            currentRoute
+        )
+
+    val activity = context as ComponentActivity
+
+    DisposableEffect(
+        activity,
+        currentBackStackEntry,
+        privacyLevel
+    ) {
+        val entry = currentBackStackEntry
+
+        fun updateScreenProtection() {
+            val publicScreenIsReady =
+                privacyLevel == PrivacyLevel.PUBLIC &&
+                        activity.lifecycle.currentState.isAtLeast(
+                            Lifecycle.State.RESUMED
+                        ) &&
+                        entry?.lifecycle?.currentState
+                            ?.isAtLeast(Lifecycle.State.RESUMED) == true
+
+            if (publicScreenIsReady) {
+                PrivacyShieldManager.disable(activity)
+            } else {
+                PrivacyShieldManager.enable(activity)
+            }
+        }
+
+        val observer = LifecycleEventObserver { _, _ ->
+            updateScreenProtection()
+        }
+
+        activity.lifecycle.addObserver(observer)
+        entry?.lifecycle?.addObserver(observer)
+
+        updateScreenProtection()
+
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            entry?.lifecycle?.removeObserver(observer)
+        }
+    }
+
+
+    // ---------------------------------------------------------
+    // CENTRAL PRIVACY EXIT
+    // ---------------------------------------------------------
+
+    var forceWeatherCover by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val performQuickExit: () -> Unit = {
+
+        // Keep the cover visible even when Disguise is disabled.
+        forceWeatherCover = true
+
+        mainNavController.navigate("weather") {
+            popUpTo(mainNavController.graph.id) {
+                inclusive = true
+            }
+
+            launchSingleTop = true
+        }
+    }
+
+    // ---------------------------------------------------------
+    // BACKGROUND PRIVACY PROTECTION
+    // ---------------------------------------------------------
+
+    var documentPickerActive by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val handleBackgroundExit by rememberUpdatedState(
+        newValue = {
+            val route =
+                mainNavController.currentDestination?.route
+
+            val level =
+                PrivacyRoutePolicy.levelFor(route)
+
+            if (
+                route != null &&
+                level != PrivacyLevel.PUBLIC &&
+                !documentPickerActive
+            ) {
+                performQuickExit()
+            }
+        }
+    )
+
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (
+                event == Lifecycle.Event.ON_STOP &&
+                !activity.isChangingConfigurations &&
+                !activity.isFinishing
+            ) {
+                // Retain capture protection while backgrounded.
+                PrivacyShieldManager.enable(activity)
+
+                handleBackgroundExit()
+            }
+        }
+
+        activity.lifecycle.addObserver(observer)
+
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+        }
+    }
 
     NavHost(
-        navController = mainNavController,
-        startDestination = "weather"
-    ) {
+        navController =
+            mainNavController,
 
-        // ---------------------------------------------------------
-        // WEATHER DISGUISE
-        // ---------------------------------------------------------
+        startDestination =
+            "weather"
+    ) {        // ---------------------------------------------------------
+// WEATHER DISGUISE
+// ---------------------------------------------------------
 
         composable("weather") {
 
-            val appContext = LocalContext.current.applicationContext
+            val appContext =
+                LocalContext.current.applicationContext
 
-            val settingsRepo = remember {
-                SettingsRepository(appContext)
-            }
+            val settingsRepo =
+                remember {
+                    SettingsRepository(
+                        appContext
+                    )
+                }
 
             val disguiseEnabled =
-                settingsRepo.getSettings().disguiseEnabled
+                settingsRepo
+                    .getSettings()
+                    .disguiseEnabled
 
-            LaunchedEffect(disguiseEnabled) {
 
-                if (!disguiseEnabled) {
+            LaunchedEffect(
+                disguiseEnabled,
+                forceWeatherCover
+            ) {
 
+                if (!disguiseEnabled && !forceWeatherCover) {
                     val hasPasscode =
-                        LocalPasswordRepository(appContext)
-                            .hasPassword()
+                        LocalPasswordRepository(
+                            appContext
+                        ).hasPassword()
 
                     val signedIn =
-                        AuthRepository().currentUser != null
+                        AuthRepository()
+                            .currentUser != null
+
 
                     val destination =
-                        if (hasPasscode && signedIn) {
+                        if (
+                            hasPasscode &&
+                            signedIn
+                        ) {
+
                             "dashboard"
-                        } else if (signedIn) {
+
+                        } else if (
+                            signedIn
+                        ) {
+
                             "createPasscode"
+
                         } else {
+
                             "accountSetup"
                         }
 
-                    mainNavController.navigate(destination) {
 
-                        popUpTo("weather") {
-                            inclusive = true
+                    mainNavController
+                        .navigate(
+                            destination
+                        ) {
+
+                            popUpTo(
+                                "weather"
+                            ) {
+                                inclusive =
+                                    true
+                            }
                         }
-                    }
                 }
             }
 
-            if (disguiseEnabled) {
+
+            if (disguiseEnabled || forceWeatherCover) {
 
                 WeatherScreen(
+
                     onContactUsClick = {
-                        mainNavController.navigate("passcode")
+
+                        mainNavController
+                            .navigate(
+                                "weatherContact"
+                            )
                     }
                 )
             }
+        }
+
+
+// ---------------------------------------------------------
+// WEATHER CONTACT SUPPORT
+// ---------------------------------------------------------
+
+        composable(
+            "weatherContact"
+        ) {
+
+            WeatherContactSupportScreen(
+
+                onBackClick = {
+
+                    mainNavController
+                        .popBackStack()
+                },
+
+                onSecretAccess = {
+
+                    mainNavController
+                        .navigate(
+                            "passcode"
+                        )
+                }
+            )
         }
 
 
@@ -391,18 +596,7 @@ fun AppNavigation() {
 
                 onQuickExit = {
 
-                    mainNavController.navigate(
-                        "weather"
-                    ) {
-
-                        popUpTo(
-                            mainNavController.graph.id
-                        ) {
-                            inclusive = true
-                        }
-
-                        launchSingleTop = true
-                    }
+                    performQuickExit()
                 }
             )
         }
@@ -563,19 +757,7 @@ fun AppNavigation() {
                 },
 
                 onQuickExit = {
-
-                    mainNavController.navigate(
-                        "weather"
-                    ) {
-
-                        popUpTo(
-                            mainNavController.graph.id
-                        ) {
-                            inclusive = true
-                        }
-
-                        launchSingleTop = true
-                    }
+                    performQuickExit()
                 }
             )
         }
@@ -1122,24 +1304,24 @@ fun AppNavigation() {
 
                 DocumentsStep(
                     uploadedDocuments =
-                        setupViewModel
-                            .state
-                            .uploadedDocuments,
+                        setupViewModel.state.uploadedDocuments,
 
                     onAddDocument = {
-                        setupViewModel
-                            .addDocument(it)
+                        setupViewModel.addDocument(it)
                     },
 
                     onBackClick = {
-                        mainNavController
-                            .popBackStack()
+                        mainNavController.popBackStack()
                     },
 
                     onNextClick = {
                         mainNavController.navigate(
                             "accountSetup/contacts"
                         )
+                    },
+
+                    onDocumentPickerActiveChange = { active ->
+                        documentPickerActive = active
                     }
                 )
             }
@@ -1247,6 +1429,7 @@ fun AppNavigation() {
                         }
                     }
                 )
+
             }
         }
     }
