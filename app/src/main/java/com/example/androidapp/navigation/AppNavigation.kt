@@ -43,6 +43,7 @@ import com.example.androidapp.pages.weather.PasscodeSetupViewModel
 import com.example.androidapp.pages.weather.WeatherAppViewModel
 import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
 import com.example.androidapp.weather.WeatherScreen
 import kotlinx.coroutines.launch
@@ -51,51 +52,47 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppNavigation() {
 
-    val mainNavController = rememberNavController()
+    val mainNavController =
+        rememberNavController()
 
-    val context = LocalContext.current
+    val context =
+        LocalContext.current
 
     val currentBackStackEntry by
-    mainNavController.currentBackStackEntryAsState()
+    mainNavController
+        .currentBackStackEntryAsState()
 
     val currentRoute =
         currentBackStackEntry
             ?.destination
             ?.route
 
-    LaunchedEffect(currentRoute) {
+    val privacyLevel =
+        PrivacyRoutePolicy.levelFor(
+            currentRoute
+        )
+
+    LaunchedEffect(
+        currentRoute,
+        privacyLevel
+    ) {
 
         val activity =
             context as? Activity
                 ?: return@LaunchedEffect
 
-        val publicWeatherRoutes =
-            setOf(
-                "weather",
-                "weatherContact"
-            )
-
-        val shouldProtect =
-            currentRoute != null &&
-                    currentRoute !in publicWeatherRoutes
-
-        if (shouldProtect) {
-
-            PrivacyShieldManager.enable(
-                activity
-            )
-
-        } else {
-
-            PrivacyShieldManager.disable(
-                activity
-            )
-        }
+        PrivacyShieldManager.apply(
+            activity = activity,
+            privacyLevel = privacyLevel
+        )
     }
 
     NavHost(
-        navController = mainNavController,
-        startDestination = "weather"
+        navController =
+            mainNavController,
+
+        startDestination =
+            "weather"
     ) {
 
         // ---------------------------------------------------------
