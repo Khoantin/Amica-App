@@ -49,6 +49,7 @@ import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.ui.theme.EmergencyRed
 
 
+@Preview
 @Composable
 fun DashboardPage(
     modifier: Modifier = Modifier,
