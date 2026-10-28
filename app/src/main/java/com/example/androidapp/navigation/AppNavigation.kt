@@ -1,6 +1,7 @@
 package com.example.androidapp.navigation
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 
+import android.app.Activity
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import com.example.androidapp.data.AuthRepository
@@ -41,6 +43,7 @@ import com.example.androidapp.pages.weather.PasscodeSetupViewModel
 import com.example.androidapp.pages.weather.WeatherAppViewModel
 import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.security.PrivacyShieldManager
 import com.example.androidapp.weather.WeatherScreen
 import kotlinx.coroutines.launch
 
@@ -49,6 +52,46 @@ import kotlinx.coroutines.launch
 fun AppNavigation() {
 
     val mainNavController = rememberNavController()
+
+    val context = LocalContext.current
+
+    val currentBackStackEntry by
+    mainNavController.currentBackStackEntryAsState()
+
+    val currentRoute =
+        currentBackStackEntry
+            ?.destination
+            ?.route
+
+    LaunchedEffect(currentRoute) {
+
+        val activity =
+            context as? Activity
+                ?: return@LaunchedEffect
+
+        val publicWeatherRoutes =
+            setOf(
+                "weather",
+                "weatherContact"
+            )
+
+        val shouldProtect =
+            currentRoute != null &&
+                    currentRoute !in publicWeatherRoutes
+
+        if (shouldProtect) {
+
+            PrivacyShieldManager.enable(
+                activity
+            )
+
+        } else {
+
+            PrivacyShieldManager.disable(
+                activity
+            )
+        }
+    }
 
     NavHost(
         navController = mainNavController,
