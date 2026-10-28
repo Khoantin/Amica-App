@@ -1,4 +1,12 @@
 package com.example.androidapp.navigation
+import androidx.activity.ComponentActivity
+import android.widget.Toast
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.example.androidapp.security.PrivacyLevel
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 
@@ -73,19 +81,44 @@ fun AppNavigation() {
             currentRoute
         )
 
-    LaunchedEffect(
-        currentRoute,
+    val activity = context as ComponentActivity
+
+    DisposableEffect(
+        activity,
+        currentBackStackEntry,
         privacyLevel
     ) {
+        val entry = currentBackStackEntry
 
-        val activity =
-            context as? Activity
-                ?: return@LaunchedEffect
+        fun updateScreenProtection() {
+            val publicScreenIsReady =
+                privacyLevel == PrivacyLevel.PUBLIC &&
+                        activity.lifecycle.currentState.isAtLeast(
+                            Lifecycle.State.RESUMED
+                        ) &&
+                        entry?.lifecycle?.currentState
+                            ?.isAtLeast(Lifecycle.State.RESUMED) == true
 
-        PrivacyShieldManager.apply(
-            activity = activity,
-            privacyLevel = privacyLevel
-        )
+            if (publicScreenIsReady) {
+                PrivacyShieldManager.disable(activity)
+            } else {
+                PrivacyShieldManager.enable(activity)
+            }
+        }
+
+        val observer = LifecycleEventObserver { _, _ ->
+            updateScreenProtection()
+        }
+
+        activity.lifecycle.addObserver(observer)
+        entry?.lifecycle?.addObserver(observer)
+
+        updateScreenProtection()
+
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            entry?.lifecycle?.removeObserver(observer)
+        }
     }
 
 
@@ -108,6 +141,53 @@ fun AppNavigation() {
             }
 
             launchSingleTop = true
+        }
+    }
+
+    // ---------------------------------------------------------
+    // BACKGROUND PRIVACY PROTECTION
+    // ---------------------------------------------------------
+
+    var documentPickerActive by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val handleBackgroundExit by rememberUpdatedState(
+        newValue = {
+            val route =
+                mainNavController.currentDestination?.route
+
+            val level =
+                PrivacyRoutePolicy.levelFor(route)
+
+            if (
+                route != null &&
+                level != PrivacyLevel.PUBLIC &&
+                !documentPickerActive
+            ) {
+                performQuickExit()
+            }
+        }
+    )
+
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (
+                event == Lifecycle.Event.ON_STOP &&
+                !activity.isChangingConfigurations &&
+                !activity.isFinishing
+            ) {
+                // Retain capture protection while backgrounded.
+                PrivacyShieldManager.enable(activity)
+
+                handleBackgroundExit()
+            }
+        }
+
+        activity.lifecycle.addObserver(observer)
+
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
         }
     }
 
@@ -1195,24 +1275,24 @@ fun AppNavigation() {
 
                 DocumentsStep(
                     uploadedDocuments =
-                        setupViewModel
-                            .state
-                            .uploadedDocuments,
+                        setupViewModel.state.uploadedDocuments,
 
                     onAddDocument = {
-                        setupViewModel
-                            .addDocument(it)
+                        setupViewModel.addDocument(it)
                     },
 
                     onBackClick = {
-                        mainNavController
-                            .popBackStack()
+                        mainNavController.popBackStack()
                     },
 
                     onNextClick = {
                         mainNavController.navigate(
                             "accountSetup/contacts"
                         )
+                    },
+
+                    onDocumentPickerActiveChange = { active ->
+                        documentPickerActive = active
                     }
                 )
             }

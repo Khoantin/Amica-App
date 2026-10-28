@@ -1,4 +1,6 @@
 package com.example.androidapp.pages.accountsetup
+import android.widget.Toast
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidapp.data.TrustedContact
 
 import androidx.compose.foundation.background
@@ -545,7 +547,8 @@ fun DocumentsStep(
     uploadedDocuments: List<String> = emptyList(),
     onAddDocument: (String) -> Unit = {},
     onBackClick: () -> Unit = {},
-    onNextClick: () -> Unit = {}
+    onNextClick: () -> Unit = {},
+    onDocumentPickerActiveChange: (Boolean) -> Unit = {}
 ) {
 
     val context = LocalContext.current
@@ -554,19 +557,31 @@ fun DocumentsStep(
         mutableStateOf<String?>(null)
     }
 
-    var pendingDocumentType by remember {
+    var pendingDocumentType by rememberSaveable {
         mutableStateOf<String?>(null)
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) {
-            val fileName = getFileNameFromUri(context, uri) ?: "Selected File"
-            val type = pendingDocumentType ?: "Document"
-            onAddDocument("$type: $fileName")
+
+        // Also runs when the user cancels the picker.
+        onDocumentPickerActiveChange(false)
+
+        try {
+            if (uri != null) {
+                val fileName =
+                    getFileNameFromUri(context, uri)
+                        ?: "Selected File"
+
+                val type =
+                    pendingDocumentType ?: "Document"
+
+                onAddDocument("$type: $fileName")
+            }
+        } finally {
+            pendingDocumentType = null
         }
-        pendingDocumentType = null
     }
 
     Column(
@@ -712,7 +727,22 @@ fun DocumentsStep(
             onAddFile = {
                 pendingDocumentType = selectedDocumentType
                 selectedDocumentType = null
-                filePickerLauncher.launch("*/*")
+
+                // Set this before launching the external picker.
+                onDocumentPickerActiveChange(true)
+
+                try {
+                    filePickerLauncher.launch("*/*")
+                } catch (exception: RuntimeException) {
+                    onDocumentPickerActiveChange(false)
+                    pendingDocumentType = null
+
+                    Toast.makeText(
+                        context,
+                        "Unable to open the file picker. Please try again.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         )
     }
