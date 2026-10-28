@@ -87,15 +87,38 @@ fun AppNavigation() {
         )
     }
 
+
+    // ---------------------------------------------------------
+    // CENTRAL QUICK EXIT
+    // ---------------------------------------------------------
+
+    val performQuickExit: () -> Unit = {
+
+        mainNavController.navigate(
+            "weather"
+        ) {
+
+            popUpTo(
+                mainNavController
+                    .graph
+                    .startDestinationId
+            ) {
+
+                inclusive = true
+            }
+
+            launchSingleTop = true
+        }
+    }
+
+
     NavHost(
         navController =
             mainNavController,
 
         startDestination =
             "weather"
-    ) {
-
-        // ---------------------------------------------------------
+    ) {        // ---------------------------------------------------------
 // WEATHER DISGUISE
 // ---------------------------------------------------------
 
@@ -486,18 +509,7 @@ fun AppNavigation() {
 
                 onQuickExit = {
 
-                    mainNavController.navigate(
-                        "weather"
-                    ) {
-
-                        popUpTo(
-                            mainNavController.graph.id
-                        ) {
-                            inclusive = true
-                        }
-
-                        launchSingleTop = true
-                    }
+                    performQuickExit()
                 }
             )
         }
