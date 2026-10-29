@@ -1167,6 +1167,7 @@ private fun EmptyContactsPreview() {
             selectedTab = 0,
             onSearchChange = {},
             onTabChange = {},
+
             onBackClick = {},
             onAddClick = {},
             onContactClick = {},
