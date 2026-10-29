@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.accountsetup
+import com.example.androidapp.security.trackPrivacyInteraction
 import android.widget.Toast
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidapp.security.PrivacyDialogFocus
@@ -780,6 +781,7 @@ fun DocumentUploadDialog(
 ) {
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -1073,6 +1075,7 @@ fun AddTrustedContactDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {

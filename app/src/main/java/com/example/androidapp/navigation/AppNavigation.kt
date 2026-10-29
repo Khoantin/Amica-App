@@ -1,4 +1,7 @@
 package com.example.androidapp.navigation
+import androidx.compose.ui.Modifier
+import com.example.androidapp.security.PrivacyInactivityTimer
+import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.EnterTransition
@@ -69,7 +72,7 @@ import com.example.androidapp.pages.contactpage.ContactsPage
 import com.example.androidapp.pages.contactpage.ContactsViewModel
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
     val mainNavController =
         rememberNavController()
@@ -141,6 +144,7 @@ fun AppNavigation() {
     }
 
     val performQuickExit: () -> Unit = {
+        inactivityTimer?.setMonitoring(false)
 
         // Keep the cover visible even when Disguise is disabled.
         forceWeatherCover = true
@@ -198,14 +202,65 @@ fun AppNavigation() {
         }
     }
 
+    // Monitor only sensitive foreground routes. Each resumption starts a fresh period.
+    val refreshInactivityTimer: () -> Unit = {
+        val route = mainNavController.currentDestination?.route
+        val enabled = route != null &&
+                PrivacyRoutePolicy.levelFor(route) != PrivacyLevel.PUBLIC &&
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !documentPickerActive && !permissionRequestActive
+        inactivityTimer?.setMonitoring(enabled)
+    }
+
     val onDocumentPickerActiveChange: (Boolean) -> Unit = { active ->
         if (!active) focusGuard.awaitExpectedFocusReturn()
         documentPickerActive = active
+        refreshInactivityTimer()
     }
 
     val onPermissionRequestActiveChange: (Boolean) -> Unit = { active ->
         if (!active) focusGuard.awaitExpectedFocusReturn()
         permissionRequestActive = active
+        refreshInactivityTimer()
+    }
+
+    val handleInactivityTimeout by rememberUpdatedState(
+        newValue = {
+            val route = mainNavController.currentDestination?.route
+            if (route != null &&
+                PrivacyRoutePolicy.levelFor(route) != PrivacyLevel.PUBLIC &&
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !documentPickerActive && !permissionRequestActive
+            ) {
+                performQuickExit()
+            }
+        }
+    )
+
+    DisposableEffect(inactivityTimer) {
+        inactivityTimer?.onTimeout = { handleInactivityTimeout() }
+        onDispose {
+            inactivityTimer?.setMonitoring(false)
+            inactivityTimer?.onTimeout = null
+        }
+    }
+
+    DisposableEffect(
+        activity,
+        inactivityTimer,
+        currentRoute,
+        documentPickerActive,
+        permissionRequestActive
+    ) {
+        val observer = LifecycleEventObserver { _, _ ->
+            refreshInactivityTimer()
+        }
+        activity.lifecycle.addObserver(observer)
+        refreshInactivityTimer()
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            inactivityTimer?.setMonitoring(false)
+        }
     }
 
     val handleBackgroundExit by rememberUpdatedState(
@@ -253,6 +308,7 @@ fun AppNavigation() {
         LocalPrivacyExternalInteraction provides onDocumentPickerActiveChange
     ) {
         NavHost(
+            modifier = Modifier.trackPrivacyInteraction(),
             navController =
                 mainNavController,
 

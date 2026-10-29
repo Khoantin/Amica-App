@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.notes
+import com.example.androidapp.security.trackPrivacyInteraction
 import android.widget.Toast
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
@@ -205,6 +206,7 @@ fun NotesPage(
 
     noteToDelete?.let { note ->
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 noteToDelete = null
             },
@@ -368,6 +370,7 @@ private fun NoteCard(
                     }
 
                     DropdownMenu(
+                        modifier = Modifier.trackPrivacyInteraction(),
                         expanded = expanded,
                         onDismissRequest = { expanded = false }
                     ) {
@@ -693,6 +696,7 @@ private fun AttachmentDetailsDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
         title = { Text("Attachment") },
         text = {
@@ -744,6 +748,7 @@ private fun DiscardChangesDialog(
     onDiscard: () -> Unit
 ) {
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onKeepEditing,
         title = { Text("Discard changes?") },
         text = {

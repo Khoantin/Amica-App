@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.contactpage
+import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.security.PrivacyDialogFocus
 
 import androidx.activity.compose.BackHandler
@@ -182,6 +183,7 @@ fun ContactsPage(
 
     if (showDiscardDialog) {
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showDiscardDialog = false
             },
@@ -225,6 +227,7 @@ fun ContactsPage(
         )
 
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showDeleteDialog = false
             },
@@ -414,6 +417,7 @@ private fun ContactCard(
                     }
 
                     DropdownMenu(
+                        modifier = Modifier.trackPrivacyInteraction(),
                         expanded = expanded,
                         onDismissRequest = {
                             expanded = false
@@ -633,6 +637,7 @@ fun ContactEditorScreen(
             )
 
             ExposedDropdownMenu(
+                modifier = Modifier.trackPrivacyInteraction(),
                 expanded = relationshipExpanded,
                 onDismissRequest = {
                     relationshipExpanded = false

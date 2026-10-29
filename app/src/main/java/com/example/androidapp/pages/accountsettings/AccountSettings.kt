@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.accountsettings
+import com.example.androidapp.security.trackPrivacyInteraction
 import android.widget.Toast
 import com.example.androidapp.security.PrivacyDialogFocus
 
@@ -537,6 +538,7 @@ fun AccountInformationDialog(
 
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -745,6 +747,7 @@ fun ChangePasscodeDialog(
 
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
 
         onDismissRequest = onDismiss,
 
@@ -954,6 +957,7 @@ fun UploadedDocumentsDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
 
         onDismissRequest = onDismiss,
 
@@ -1128,6 +1132,7 @@ fun FailedPasscodeAttemptsDialog(
     onDismiss: () -> Unit
 ) {
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
         title = {
             Text(
