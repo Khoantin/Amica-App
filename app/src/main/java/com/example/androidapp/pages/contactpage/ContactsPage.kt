@@ -1,5 +1,5 @@
-
 package com.example.androidapp.pages.contactpage
+import com.example.androidapp.security.PrivacyDialogFocus
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -189,6 +189,7 @@ fun ContactsPage(
                 Text("Discard changes?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text("Your unsaved contact changes will be lost.")
             },
             confirmButton = {
@@ -231,6 +232,7 @@ fun ContactsPage(
                 Text("Delete contact?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text(
                     "Are you sure you want to delete " +
                             "${contact?.name ?: "this contact"}?"
@@ -417,6 +419,7 @@ private fun ContactCard(
                             expanded = false
                         }
                     ) {
+                        PrivacyDialogFocus()
                         DropdownMenuItem(
                             text = {
                                 Text("View Contact")
@@ -635,6 +638,7 @@ fun ContactEditorScreen(
                     relationshipExpanded = false
                 }
             ) {
+                PrivacyDialogFocus()
                 relationshipOptions.forEach { option ->
                     DropdownMenuItem(
                         text = {

@@ -1,4 +1,12 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import com.example.androidapp.security.LocalPrivacyFocusGuard
+import com.example.androidapp.security.PrivacyFocusGuard
 import androidx.activity.ComponentActivity
 import android.widget.Toast
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -7,7 +15,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.androidapp.security.PrivacyLevel
-import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 
 import android.app.Activity
@@ -54,8 +61,6 @@ import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
-import com.example.androidapp.weather.WeatherScreen
-import kotlinx.coroutines.launch
 import com.example.androidapp.weather.WeatherScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.pages.notes.NotesPage
@@ -157,6 +162,52 @@ fun AppNavigation() {
         mutableStateOf(false)
     }
 
+    var permissionRequestActive by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val privacySettingsRepository = remember(activity) {
+        SettingsRepository(activity.applicationContext)
+    }
+
+    val shouldExitForFocusLoss by rememberUpdatedState(
+        newValue = {
+            val route = mainNavController.currentDestination?.route
+            privacySettingsRepository.isExtremePrivacyEnabled() &&
+                    route != null &&
+                    PrivacyRoutePolicy.levelFor(route) != PrivacyLevel.PUBLIC &&
+                    !documentPickerActive && !permissionRequestActive &&
+                    !activity.isChangingConfigurations && !activity.isFinishing
+        }
+    )
+
+    val latestQuickExit by rememberUpdatedState(performQuickExit)
+
+    val focusGuard = remember(activity) {
+        PrivacyFocusGuard(
+            shouldExit = { shouldExitForFocusLoss() },
+            onExit = { latestQuickExit() }
+        )
+    }
+
+    DisposableEffect(focusGuard, activity) {
+        val release = focusGuard.registerWindow(activity.window.decorView)
+        onDispose {
+            release()
+            focusGuard.dispose()
+        }
+    }
+
+    val onDocumentPickerActiveChange: (Boolean) -> Unit = { active ->
+        if (!active) focusGuard.awaitExpectedFocusReturn()
+        documentPickerActive = active
+    }
+
+    val onPermissionRequestActiveChange: (Boolean) -> Unit = { active ->
+        if (!active) focusGuard.awaitExpectedFocusReturn()
+        permissionRequestActive = active
+    }
+
     val handleBackgroundExit by rememberUpdatedState(
         newValue = {
             val route =
@@ -168,7 +219,8 @@ fun AppNavigation() {
             if (
                 route != null &&
                 level != PrivacyLevel.PUBLIC &&
-                !documentPickerActive
+                !documentPickerActive &&
+                !permissionRequestActive
             ) {
                 performQuickExit()
             }
@@ -196,1241 +248,1268 @@ fun AppNavigation() {
         }
     }
 
-    NavHost(
-        navController =
-            mainNavController,
+    CompositionLocalProvider(
+        LocalPrivacyFocusGuard provides focusGuard,
+        LocalPrivacyExternalInteraction provides onDocumentPickerActiveChange
+    ) {
+        NavHost(
+            navController =
+                mainNavController,
 
-        startDestination =
-            "weather"
-    ) {        // ---------------------------------------------------------
+            startDestination = "weather",
+            // Do not fade sensitive content over the cover during a privacy exit.
+            enterTransition = {
+                if (targetState.destination.route == "weather") EnterTransition.None
+                else fadeIn()
+            },
+            exitTransition = {
+                if (targetState.destination.route == "weather") ExitTransition.None
+                else fadeOut()
+            },
+            popEnterTransition = {
+                if (targetState.destination.route == "weather") EnterTransition.None
+                else fadeIn()
+            },
+            popExitTransition = {
+                if (targetState.destination.route == "weather") ExitTransition.None
+                else fadeOut()
+            }
+        ) {        // ---------------------------------------------------------
 // WEATHER DISGUISE
 // ---------------------------------------------------------
 
-        composable("weather") {
+            composable("weather") {
 
-            val appContext =
-                LocalContext.current.applicationContext
+                val appContext =
+                    LocalContext.current.applicationContext
 
-            val settingsRepo =
-                remember {
-                    SettingsRepository(
-                        appContext
-                    )
-                }
-
-            val disguiseEnabled =
-                settingsRepo
-                    .getSettings()
-                    .disguiseEnabled
-
-
-            LaunchedEffect(
-                disguiseEnabled,
-                forceWeatherCover
-            ) {
-
-                if (!disguiseEnabled && !forceWeatherCover) {
-                    val hasPasscode =
-                        LocalPasswordRepository(
+                val settingsRepo =
+                    remember {
+                        SettingsRepository(
                             appContext
-                        ).hasPassword()
+                        )
+                    }
 
-                    val signedIn =
-                        AuthRepository()
-                            .currentUser != null
-
-
-                    val destination =
-                        if (
-                            hasPasscode &&
-                            signedIn
-                        ) {
-
-                            "dashboard"
-
-                        } else if (
-                            signedIn
-                        ) {
-
-                            "createPasscode"
-
-                        } else {
-
-                            "accountSetup"
-                        }
+                val disguiseEnabled =
+                    settingsRepo
+                        .getSettings()
+                        .disguiseEnabled
 
 
-                    mainNavController
-                        .navigate(
-                            destination
-                        ) {
+                // Extreme Privacy keeps the cover visible on a fresh launch,
+                // even when the normal Disguise setting is disabled.
+                val extremePrivacyEnabled =
+                    settingsRepo.isExtremePrivacyEnabled()
 
-                            popUpTo(
-                                "weather"
+                val showWeatherCover =
+                    disguiseEnabled || forceWeatherCover || extremePrivacyEnabled
+
+                LaunchedEffect(showWeatherCover) {
+
+                    if (!showWeatherCover) {
+                        val hasPasscode =
+                            LocalPasswordRepository(
+                                appContext
+                            ).hasPassword()
+
+                        val signedIn =
+                            AuthRepository()
+                                .currentUser != null
+
+
+                        val destination =
+                            if (
+                                hasPasscode &&
+                                signedIn
                             ) {
-                                inclusive =
-                                    true
+
+                                "dashboard"
+
+                            } else if (
+                                signedIn
+                            ) {
+
+                                "createPasscode"
+
+                            } else {
+
+                                "accountSetup"
                             }
-                        }
-                }
-            }
 
-
-            if (disguiseEnabled || forceWeatherCover) {
-
-                WeatherScreen(
-
-                    onContactUsClick = {
 
                         mainNavController
                             .navigate(
-                                "weatherContact"
-                            )
+                                destination
+                            ) {
+
+                                popUpTo(
+                                    "weather"
+                                ) {
+                                    inclusive =
+                                        true
+                                }
+                            }
                     }
-                )
+                }
+
+
+                if (showWeatherCover) {
+
+                    WeatherScreen(
+
+                        onContactUsClick = {
+
+                            mainNavController
+                                .navigate(
+                                    "weatherContact"
+                                )
+                        }
+                    )
+                }
             }
-        }
 
 
 // ---------------------------------------------------------
 // WEATHER CONTACT SUPPORT
 // ---------------------------------------------------------
 
-        composable(
-            "weatherContact"
-        ) {
-
-            WeatherContactSupportScreen(
-
-                onBackClick = {
-
-                    mainNavController
-                        .popBackStack()
-                },
-
-                onSecretAccess = {
-
-                    mainNavController
-                        .navigate(
-                            "passcode"
-                        )
-                }
-            )
-        }
-
-
-        // ---------------------------------------------------------
-        // LOCATION SHARING
-        // ---------------------------------------------------------
-
-        composable("locationSharing") {
-
-            LocationSharingScreen(
-                onBackClick = {
-                    mainNavController.popBackStack()
-                }
-            )
-        }
-
-
-        // ---------------------------------------------------------
-        // INCOMING LOCATION SHARING
-        // ---------------------------------------------------------
-
-        composable("incomingLocationSharing") {
-
-            IncomingLocationSharingScreen(
-                onBackClick = {
-                    mainNavController.popBackStack()
-                }
-            )
-        }
-
-
-        // ---------------------------------------------------------
-        // PASSCODE
-        // ---------------------------------------------------------
-
-        composable("passcode") {
-
-            val appContext =
-                LocalContext.current.applicationContext
-
-            val passcodeViewModel: WeatherAppViewModel =
-                viewModel(
-                    factory = viewModelFactory {
-                        initializer {
-                            WeatherAppViewModel(
-                                LocalPasswordRepository(
-                                    appContext
-                                )
-                            )
-                        }
-                    }
-                )
-
-            val isUnlocked by
-            passcodeViewModel
-                .isUnlocked
-                .collectAsState()
-
-            val needsPasscode by
-            passcodeViewModel
-                .needsPasscode
-                .collectAsState()
-
-            LaunchedEffect(
-                isUnlocked,
-                needsPasscode
+            composable(
+                "weatherContact"
             ) {
 
-                val signedIn =
-                    AuthRepository().currentUser != null
-
-                val destination =
-                    when {
-
-                        isUnlocked -> {
-                            if (signedIn) {
-                                "dashboard"
-                            } else {
-                                "accountSetup"
-                            }
-                        }
-
-                        needsPasscode == false -> {
-                            if (signedIn) {
-                                "createPasscode"
-                            } else {
-                                "accountSetup"
-                            }
-                        }
-
-                        else -> null
-                    }
-
-                if (destination != null) {
-
-                    mainNavController.navigate(destination) {
-
-                        popUpTo("passcode") {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-
-            if (needsPasscode == true) {
-
-                PasscodeScreenWithViewModel(
-                    viewModel = passcodeViewModel
-                )
-            }
-        }
-
-
-        // ---------------------------------------------------------
-        // CREATE PASSCODE
-        // ---------------------------------------------------------
-
-        composable("createPasscode") {
-
-            val appContext =
-                LocalContext.current.applicationContext
-
-            val setupViewModel: PasscodeSetupViewModel =
-                viewModel(
-                    factory = viewModelFactory {
-                        initializer {
-                            PasscodeSetupViewModel(
-                                LocalPasswordRepository(
-                                    appContext
-                                )
-                            )
-                        }
-                    }
-                )
-
-            val isDone by
-            setupViewModel
-                .isDone
-                .collectAsState()
-
-            LaunchedEffect(isDone) {
-
-                if (isDone) {
-
-                    mainNavController.navigate(
-                        "dashboard"
-                    ) {
-
-                        popUpTo(
-                            "createPasscode"
-                        ) {
-                            inclusive = true
-                        }
-                    }
-                }
-            }
-
-            PasscodeSetupScreen(
-                viewModel = setupViewModel
-            )
-        }
-
-
-        // ---------------------------------------------------------
-        // POST AUTH
-        // ---------------------------------------------------------
-
-        composable("postAuth") {
-
-            val appContext =
-                LocalContext.current.applicationContext
-
-            LaunchedEffect(Unit) {
-
-                val hasPasscode =
-                    LocalPasswordRepository(
-                        appContext
-                    ).hasPassword()
-
-                val destination =
-                    if (hasPasscode) {
-                        "dashboard"
-                    } else {
-                        "createPasscode"
-                    }
-
-                mainNavController.navigate(destination) {
-
-                    popUpTo("postAuth") {
-                        inclusive = true
-                    }
-                }
-            }
-        }
-
-
-        // ---------------------------------------------------------
-        // DASHBOARD
-        // ---------------------------------------------------------
-
-        composable("dashboard") {
-
-            var userName by remember {
-                mutableStateOf("")
-            }
-
-            LaunchedEffect(Unit) {
-
-                val uid =
-                    AuthRepository()
-                        .currentUser
-                        ?.uid
-                        ?: return@LaunchedEffect
-
-                UserRepository()
-                    .getProfile(uid) { result ->
-
-                        result.onSuccess { profile ->
-
-                            if (
-                                profile != null &&
-                                profile.displayName.isNotBlank()
-                            ) {
-
-                                userName =
-                                    profile.displayName
-                            }
-                        }
-                    }
-            }
-
-            val exitButtonViewModel:
-                    ExitButtonViewModel =
-                viewModel()
-
-            DashboardPage(
-                userName = userName,
-
-                exitButtonViewModel =
-                    exitButtonViewModel,
-
-                onSettingsClick = {
-                    mainNavController.navigate(
-                        "accountSettings"
-                    )
-                },
-                onNotesClick = {
-                    mainNavController.navigate("notes")
-                },
-
-                onMessagesClick = {},
-
-                onContactsClick = {
-                    mainNavController.navigate("contacts")
-                },
-
-                onResourcesClick = {},
-
-                onDocumentsClick = {
-                    mainNavController.navigate(
-                        "accountSettings"
-                    )
-                },
-
-                onLocationSharingClick = {
-                    mainNavController.navigate(
-                        "locationSharing"
-                    )
-                },
-
-                onIncomingLocationSharingClick = {
-                    mainNavController.navigate(
-                        "incomingLocationSharing"
-                    )
-                },
-
-                onEmergencyClick = {},
-
-                onQuickExit = {
-
-                    performQuickExit()
-                }
-            )
-        }
-
-        // NOTES PAGE
-        composable("notes") {
-            val notesViewModel: NotesViewModel = viewModel()
-
-            NotesPage(
-                viewModel = notesViewModel,
-                onBackClick = {
-                    mainNavController.popBackStack()
-                }
-            )
-        }
-
-        // CONTACTS PAGE
-        composable("contacts") {
-            val contactsViewModel: ContactsViewModel = viewModel()
-
-            ContactsPage(
-                viewModel = contactsViewModel,
-                onBackClick = {
-                    mainNavController.popBackStack()
-                }
-            )
-        }
-
-        // LOGIN
-
-        composable("login") {
-
-            val loginViewModel:
-                    LoginViewModel =
-                viewModel()
-
-            LoginScreen(
-                viewModel =
-                    loginViewModel,
-
-                onBackClick = {
-                    mainNavController
-                        .popBackStack()
-                },
-
-                onLoginSuccess = {
-
-                    mainNavController.navigate(
-                        "postAuth"
-                    ) {
-
-                        popUpTo("accountSetup") {
-                            inclusive = true
-                        }
-                    }
-                }
-            )
-        }
-
-
-        // ---------------------------------------------------------
-        // ACCOUNT SETTINGS
-        // ---------------------------------------------------------
-
-        composable("accountSettings") {
-
-            val scope =
-                rememberCoroutineScope()
-
-            val appContext =
-                LocalContext.current.applicationContext
-
-            val accountSettingsViewModel:
-                    AccountSettingsViewModel =
-                viewModel(
-                    factory =
-                        viewModelFactory {
-
-                            initializer {
-
-                                AccountSettingsViewModel(
-                                    settingsRepository =
-                                        SettingsRepository(
-                                            appContext
-                                        ),
-
-                                    passwordRepository =
-                                        LocalPasswordRepository(
-                                            appContext
-                                        ),
-
-                                    authRepository =
-                                        AuthRepository(),
-
-                                    userRepository =
-                                        UserRepository()
-                                )
-                            }
-                        }
-                )
-
-            val exitButtonViewModel:
-                    ExitButtonViewModel =
-                viewModel()
-
-            AccountSettingsPage(
-                viewModel =
-                    accountSettingsViewModel,
-
-                exitButtonViewModel =
-                    exitButtonViewModel,
-
-                onBackButtonClick = {
-                    mainNavController.navigate(
-                        "dashboard"
-                    )
-                },
-
-                onUploadedDocumentsClick = {},
-
-                onChangePasscodeClick = {},
-
-                onAccountInfoClick = {},
-
-                onLogoutClick = {
-
-                    scope.launch {
-
-                        LocalPasswordRepository(
-                            appContext
-                        ).clearPassword()
-
-                        appContext
-                            .getSharedPreferences(
-                                "app_settings",
-                                Context.MODE_PRIVATE
-                            )
-                            .edit()
-                            .clear()
-                            .commit()
-
-                        AuthRepository()
-                            .logout()
-
-                        mainNavController.navigate(
-                            "weather"
-                        ) {
-
-                            popUpTo(
-                                mainNavController.graph.id
-                            ) {
-                                inclusive = true
-                            }
-
-                            launchSingleTop = true
-                        }
-                    }
-                },
-
-                onQuickExit = {
-                    performQuickExit()
-                }
-            )
-        }
-
-
-        // ---------------------------------------------------------
-        // ACCOUNT SETUP
-        // ---------------------------------------------------------
-
-        navigation(
-            startDestination =
-                "accountSetup/landing",
-
-            route =
-                "accountSetup"
-        ) {
-
-
-            // -----------------------------------------------------
-            // LANDING
-            // -----------------------------------------------------
-
-            composable(
-                "accountSetup/landing"
-            ) {
-
-                AccountLandingStep(
-                    onLoginClick = {
-                        mainNavController.navigate(
-                            "login"
-                        )
-                    },
-
-                    onCreateAccountClick = {
-                        mainNavController.navigate(
-                            "accountSetup/type"
-                        )
-                    }
-                )
-            }
-
-
-            // -----------------------------------------------------
-            // ACCOUNT TYPE
-            // -----------------------------------------------------
-
-            composable(
-                "accountSetup/type"
-            ) { backStackEntry ->
-
-                val parentEntry =
-                    remember(backStackEntry) {
-
-                        mainNavController
-                            .getBackStackEntry(
-                                "accountSetup"
-                            )
-                    }
-
-                val setupViewModel:
-                        AccountSetupViewModel =
-                    viewModel(
-                        parentEntry
-                    )
-
-                AccountTypeStep(
-                    selectedAccountType =
-                        setupViewModel
-                            .state
-                            .accountType,
-
-                    onAccountTypeSelected = {
-                        setupViewModel
-                            .updateAccountType(it)
-                    },
+                WeatherContactSupportScreen(
 
                     onBackClick = {
+
                         mainNavController
                             .popBackStack()
                     },
 
-                    onContinueClick = {
-                        mainNavController.navigate(
-                            "accountSetup/personal"
-                        )
+                    onSecretAccess = {
+
+                        mainNavController
+                            .navigate(
+                                "passcode"
+                            )
                     }
                 )
             }
 
 
-            // -----------------------------------------------------
-            // PERSONAL INFORMATION
-            // -----------------------------------------------------
+            // ---------------------------------------------------------
+            // LOCATION SHARING
+            // ---------------------------------------------------------
 
-            composable(
-                "accountSetup/personal"
-            ) { backStackEntry ->
+            composable("locationSharing") {
 
-                val parentEntry =
-                    remember(backStackEntry) {
-
-                        mainNavController
-                            .getBackStackEntry(
-                                "accountSetup"
-                            )
-                    }
-
-                val setupViewModel:
-                        AccountSetupViewModel =
-                    viewModel(
-                        parentEntry
-                    )
-
-                PersonalInformationStep(
-                    firstName =
-                        setupViewModel
-                            .state
-                            .firstName,
-
-                    onFirstNameChange = { firstName ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    lastName =
-                        setupViewModel
-                            .state
-                            .lastName,
-
-                    onLastNameChange = { lastName ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    email =
-                        setupViewModel
-                            .state
-                            .email,
-
-                    onEmailChange = { email ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    phoneNumber =
-                        setupViewModel
-                            .state
-                            .phoneNumber,
-
-                    onPhoneNumberChange = { phoneNumber ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    address =
-                        setupViewModel
-                            .state
-                            .address,
-
-                    onAddressChange = { address ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    username =
-                        setupViewModel
-                            .state
-                            .username,
-
-                    onUsernameChange = { username ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    password =
-                        setupViewModel
-                            .state
-                            .password,
-
-                    onPasswordChange = { password ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    password,
-
-                                confirmPassword =
-                                    setupViewModel
-                                        .state
-                                        .confirmPassword
-                            )
-                    },
-
-                    confirmPassword =
-                        setupViewModel
-                            .state
-                            .confirmPassword,
-
-                    onConfirmPasswordChange = {
-                            confirmPassword ->
-
-                        setupViewModel
-                            .updatePersonalInformation(
-                                firstName =
-                                    setupViewModel
-                                        .state
-                                        .firstName,
-
-                                lastName =
-                                    setupViewModel
-                                        .state
-                                        .lastName,
-
-                                email =
-                                    setupViewModel
-                                        .state
-                                        .email,
-
-                                phoneNumber =
-                                    setupViewModel
-                                        .state
-                                        .phoneNumber,
-
-                                address =
-                                    setupViewModel
-                                        .state
-                                        .address,
-
-                                username =
-                                    setupViewModel
-                                        .state
-                                        .username,
-
-                                password =
-                                    setupViewModel
-                                        .state
-                                        .password,
-
-                                confirmPassword =
-                                    confirmPassword
-                            )
-                    },
-
-                    onBackClick = {
-                        mainNavController
-                            .popBackStack()
-                    },
-
-                    onNextClick = {
-                        mainNavController.navigate(
-                            "accountSetup/documents"
-                        )
-                    }
-                )
-            }
-
-
-            // -----------------------------------------------------
-            // DOCUMENTS
-            // -----------------------------------------------------
-
-            composable(
-                "accountSetup/documents"
-            ) { backStackEntry ->
-
-                val parentEntry =
-                    remember(backStackEntry) {
-
-                        mainNavController
-                            .getBackStackEntry(
-                                "accountSetup"
-                            )
-                    }
-
-                val setupViewModel:
-                        AccountSetupViewModel =
-                    viewModel(
-                        parentEntry
-                    )
-
-                DocumentsStep(
-                    uploadedDocuments =
-                        setupViewModel.state.uploadedDocuments,
-
-                    onAddDocument = {
-                        setupViewModel.addDocument(it)
-                    },
-
+                LocationSharingScreen(
                     onBackClick = {
                         mainNavController.popBackStack()
                     },
+                    onPermissionRequestActiveChange = onPermissionRequestActiveChange
+                )
+            }
 
-                    onNextClick = {
-                        mainNavController.navigate(
-                            "accountSetup/contacts"
-                        )
-                    },
 
-                    onDocumentPickerActiveChange = { active ->
-                        documentPickerActive = active
+            // ---------------------------------------------------------
+            // INCOMING LOCATION SHARING
+            // ---------------------------------------------------------
+
+            composable("incomingLocationSharing") {
+
+                IncomingLocationSharingScreen(
+                    onBackClick = {
+                        mainNavController.popBackStack()
                     }
                 )
             }
 
 
-            // -----------------------------------------------------
-            // TRUSTED CONTACTS
-            // -----------------------------------------------------
+            // ---------------------------------------------------------
+            // PASSCODE
+            // ---------------------------------------------------------
 
-            composable(
-                "accountSetup/contacts"
-            ) { backStackEntry ->
+            composable("passcode") {
 
-                val parentEntry =
-                    remember(backStackEntry) {
+                val appContext =
+                    LocalContext.current.applicationContext
 
-                        mainNavController
-                            .getBackStackEntry(
-                                "accountSetup"
-                            )
-                    }
-
-                val setupViewModel:
-                        AccountSetupViewModel =
+                val passcodeViewModel: WeatherAppViewModel =
                     viewModel(
-                        parentEntry
+                        factory = viewModelFactory {
+                            initializer {
+                                WeatherAppViewModel(
+                                    LocalPasswordRepository(
+                                        appContext
+                                    )
+                                )
+                            }
+                        }
                     )
 
-                TrustedContactsStep(
-                    trustedContacts =
-                        setupViewModel
-                            .state
-                            .trustedContacts,
+                val isUnlocked by
+                passcodeViewModel
+                    .isUnlocked
+                    .collectAsState()
 
-                    isSubmitting =
-                        setupViewModel
-                            .isSubmitting,
+                val needsPasscode by
+                passcodeViewModel
+                    .needsPasscode
+                    .collectAsState()
 
-                    errorMessage =
-                        setupViewModel
-                            .errorMessage,
+                LaunchedEffect(
+                    isUnlocked,
+                    needsPasscode
+                ) {
 
-                    onAddContact = {
-                        setupViewModel
-                            .addTrustedContact(it)
+                    val signedIn =
+                        AuthRepository().currentUser != null
+
+                    val destination =
+                        when {
+
+                            isUnlocked -> {
+                                if (signedIn) {
+                                    "dashboard"
+                                } else {
+                                    "accountSetup"
+                                }
+                            }
+
+                            needsPasscode == false -> {
+                                if (signedIn) {
+                                    "createPasscode"
+                                } else {
+                                    "accountSetup"
+                                }
+                            }
+
+                            else -> null
+                        }
+
+                    if (destination != null) {
+
+                        mainNavController.navigate(destination) {
+
+                            popUpTo("passcode") {
+                                inclusive = true
+                            }
+                        }
+                    }
+                }
+
+                if (needsPasscode == true) {
+
+                    PasscodeScreenWithViewModel(
+                        viewModel = passcodeViewModel
+                    )
+                }
+            }
+
+
+            // ---------------------------------------------------------
+            // CREATE PASSCODE
+            // ---------------------------------------------------------
+
+            composable("createPasscode") {
+
+                val appContext =
+                    LocalContext.current.applicationContext
+
+                val setupViewModel: PasscodeSetupViewModel =
+                    viewModel(
+                        factory = viewModelFactory {
+                            initializer {
+                                PasscodeSetupViewModel(
+                                    LocalPasswordRepository(
+                                        appContext
+                                    )
+                                )
+                            }
+                        }
+                    )
+
+                val isDone by
+                setupViewModel
+                    .isDone
+                    .collectAsState()
+
+                LaunchedEffect(isDone) {
+
+                    if (isDone) {
+
+                        mainNavController.navigate(
+                            "dashboard"
+                        ) {
+
+                            popUpTo(
+                                "createPasscode"
+                            ) {
+                                inclusive = true
+                            }
+                        }
+                    }
+                }
+
+                PasscodeSetupScreen(
+                    viewModel = setupViewModel
+                )
+            }
+
+
+            // ---------------------------------------------------------
+            // POST AUTH
+            // ---------------------------------------------------------
+
+            composable("postAuth") {
+
+                val appContext =
+                    LocalContext.current.applicationContext
+
+                LaunchedEffect(Unit) {
+
+                    val hasPasscode =
+                        LocalPasswordRepository(
+                            appContext
+                        ).hasPassword()
+
+                    val destination =
+                        if (hasPasscode) {
+                            "dashboard"
+                        } else {
+                            "createPasscode"
+                        }
+
+                    mainNavController.navigate(destination) {
+
+                        popUpTo("postAuth") {
+                            inclusive = true
+                        }
+                    }
+                }
+            }
+
+
+            // ---------------------------------------------------------
+            // DASHBOARD
+            // ---------------------------------------------------------
+
+            composable("dashboard") {
+
+                var userName by remember {
+                    mutableStateOf("")
+                }
+
+                LaunchedEffect(Unit) {
+
+                    val uid =
+                        AuthRepository()
+                            .currentUser
+                            ?.uid
+                            ?: return@LaunchedEffect
+
+                    UserRepository()
+                        .getProfile(uid) { result ->
+
+                            result.onSuccess { profile ->
+
+                                if (
+                                    profile != null &&
+                                    profile.displayName.isNotBlank()
+                                ) {
+
+                                    userName =
+                                        profile.displayName
+                                }
+                            }
+                        }
+                }
+
+                val exitButtonViewModel:
+                        ExitButtonViewModel =
+                    viewModel()
+
+                DashboardPage(
+                    userName = userName,
+
+                    exitButtonViewModel =
+                        exitButtonViewModel,
+
+                    onSettingsClick = {
+                        mainNavController.navigate(
+                            "accountSettings"
+                        )
                     },
+                    onNotesClick = {
+                        mainNavController.navigate("notes")
+                    },
+
+                    onMessagesClick = {},
+
+                    onContactsClick = {
+                        mainNavController.navigate("contacts")
+                    },
+
+                    onResourcesClick = {},
+
+                    onDocumentsClick = {
+                        mainNavController.navigate(
+                            "accountSettings"
+                        )
+                    },
+
+                    onLocationSharingClick = {
+                        mainNavController.navigate(
+                            "locationSharing"
+                        )
+                    },
+
+                    onIncomingLocationSharingClick = {
+                        mainNavController.navigate(
+                            "incomingLocationSharing"
+                        )
+                    },
+
+                    onEmergencyClick = {},
+
+                    onQuickExit = {
+
+                        performQuickExit()
+                    }
+                )
+            }
+
+            // NOTES PAGE
+            composable("notes") {
+                val notesViewModel: NotesViewModel = viewModel()
+
+                NotesPage(
+                    viewModel = notesViewModel,
+                    onBackClick = {
+                        mainNavController.popBackStack()
+                    }
+                )
+            }
+
+            // CONTACTS PAGE
+            composable("contacts") {
+                val contactsViewModel: ContactsViewModel = viewModel()
+
+                ContactsPage(
+                    viewModel = contactsViewModel,
+                    onBackClick = {
+                        mainNavController.popBackStack()
+                    }
+                )
+            }
+
+            // LOGIN
+
+            composable("login") {
+
+                val loginViewModel:
+                        LoginViewModel =
+                    viewModel()
+
+                LoginScreen(
+                    viewModel =
+                        loginViewModel,
 
                     onBackClick = {
                         mainNavController
                             .popBackStack()
                     },
 
-                    onFinishClick = {
-
-                        setupViewModel
-                            .submitAccount {
-
-                                mainNavController.navigate(
-                                    "accountSetup/created"
-                                )
-                            }
-                    }
-                )
-            }
-
-
-            // -----------------------------------------------------
-            // ACCOUNT CREATED
-            // -----------------------------------------------------
-
-            composable(
-                "accountSetup/created"
-            ) { backStackEntry ->
-
-                val parentEntry =
-                    remember(backStackEntry) {
-
-                        mainNavController
-                            .getBackStackEntry(
-                                "accountSetup"
-                            )
-                    }
-
-                val setupViewModel:
-                        AccountSetupViewModel =
-                    viewModel(
-                        parentEntry
-                    )
-
-                AccountCreatedStep(
-                    onGoToLoginClick = {
-
-                        setupViewModel
-                            .resetState()
+                    onLoginSuccess = {
 
                         mainNavController.navigate(
-                            "createPasscode"
+                            "postAuth"
                         ) {
 
-                            popUpTo(
-                                "accountSetup"
-                            ) {
+                            popUpTo("accountSetup") {
                                 inclusive = true
                             }
                         }
                     }
                 )
+            }
 
+
+            // ---------------------------------------------------------
+            // ACCOUNT SETTINGS
+            // ---------------------------------------------------------
+
+            composable("accountSettings") {
+
+                val scope =
+                    rememberCoroutineScope()
+
+                val appContext =
+                    LocalContext.current.applicationContext
+
+                val accountSettingsViewModel:
+                        AccountSettingsViewModel =
+                    viewModel(
+                        factory =
+                            viewModelFactory {
+
+                                initializer {
+
+                                    AccountSettingsViewModel(
+                                        settingsRepository =
+                                            SettingsRepository(
+                                                appContext
+                                            ),
+
+                                        passwordRepository =
+                                            LocalPasswordRepository(
+                                                appContext
+                                            ),
+
+                                        authRepository =
+                                            AuthRepository(),
+
+                                        userRepository =
+                                            UserRepository()
+                                    )
+                                }
+                            }
+                    )
+
+                val exitButtonViewModel:
+                        ExitButtonViewModel =
+                    viewModel()
+
+                AccountSettingsPage(
+                    viewModel =
+                        accountSettingsViewModel,
+
+                    exitButtonViewModel =
+                        exitButtonViewModel,
+
+                    onBackButtonClick = {
+                        mainNavController.navigate(
+                            "dashboard"
+                        )
+                    },
+
+                    onDocumentPickerActiveChange = onDocumentPickerActiveChange,
+
+                    onUploadedDocumentsClick = {},
+
+                    onChangePasscodeClick = {},
+
+                    onAccountInfoClick = {},
+
+                    onLogoutClick = {
+
+                        scope.launch {
+
+                            LocalPasswordRepository(
+                                appContext
+                            ).clearPassword()
+
+                            appContext
+                                .getSharedPreferences(
+                                    "app_settings",
+                                    Context.MODE_PRIVATE
+                                )
+                                .edit()
+                                .clear()
+                                .commit()
+
+                            AuthRepository()
+                                .logout()
+
+                            mainNavController.navigate(
+                                "weather"
+                            ) {
+
+                                popUpTo(
+                                    mainNavController.graph.id
+                                ) {
+                                    inclusive = true
+                                }
+
+                                launchSingleTop = true
+                            }
+                        }
+                    },
+
+                    onQuickExit = {
+                        performQuickExit()
+                    }
+                )
+            }
+
+
+            // ---------------------------------------------------------
+            // ACCOUNT SETUP
+            // ---------------------------------------------------------
+
+            navigation(
+                startDestination =
+                    "accountSetup/landing",
+
+                route =
+                    "accountSetup"
+            ) {
+
+
+                // -----------------------------------------------------
+                // LANDING
+                // -----------------------------------------------------
+
+                composable(
+                    "accountSetup/landing"
+                ) {
+
+                    AccountLandingStep(
+                        onLoginClick = {
+                            mainNavController.navigate(
+                                "login"
+                            )
+                        },
+
+                        onCreateAccountClick = {
+                            mainNavController.navigate(
+                                "accountSetup/type"
+                            )
+                        }
+                    )
+                }
+
+
+                // -----------------------------------------------------
+                // ACCOUNT TYPE
+                // -----------------------------------------------------
+
+                composable(
+                    "accountSetup/type"
+                ) { backStackEntry ->
+
+                    val parentEntry =
+                        remember(backStackEntry) {
+
+                            mainNavController
+                                .getBackStackEntry(
+                                    "accountSetup"
+                                )
+                        }
+
+                    val setupViewModel:
+                            AccountSetupViewModel =
+                        viewModel(
+                            parentEntry
+                        )
+
+                    AccountTypeStep(
+                        selectedAccountType =
+                            setupViewModel
+                                .state
+                                .accountType,
+
+                        onAccountTypeSelected = {
+                            setupViewModel
+                                .updateAccountType(it)
+                        },
+
+                        onBackClick = {
+                            mainNavController
+                                .popBackStack()
+                        },
+
+                        onContinueClick = {
+                            mainNavController.navigate(
+                                "accountSetup/personal"
+                            )
+                        }
+                    )
+                }
+
+
+                // -----------------------------------------------------
+                // PERSONAL INFORMATION
+                // -----------------------------------------------------
+
+                composable(
+                    "accountSetup/personal"
+                ) { backStackEntry ->
+
+                    val parentEntry =
+                        remember(backStackEntry) {
+
+                            mainNavController
+                                .getBackStackEntry(
+                                    "accountSetup"
+                                )
+                        }
+
+                    val setupViewModel:
+                            AccountSetupViewModel =
+                        viewModel(
+                            parentEntry
+                        )
+
+                    PersonalInformationStep(
+                        firstName =
+                            setupViewModel
+                                .state
+                                .firstName,
+
+                        onFirstNameChange = { firstName ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        lastName =
+                            setupViewModel
+                                .state
+                                .lastName,
+
+                        onLastNameChange = { lastName ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        email =
+                            setupViewModel
+                                .state
+                                .email,
+
+                        onEmailChange = { email ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        phoneNumber =
+                            setupViewModel
+                                .state
+                                .phoneNumber,
+
+                        onPhoneNumberChange = { phoneNumber ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        address =
+                            setupViewModel
+                                .state
+                                .address,
+
+                        onAddressChange = { address ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        username =
+                            setupViewModel
+                                .state
+                                .username,
+
+                        onUsernameChange = { username ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        password =
+                            setupViewModel
+                                .state
+                                .password,
+
+                        onPasswordChange = { password ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        password,
+
+                                    confirmPassword =
+                                        setupViewModel
+                                            .state
+                                            .confirmPassword
+                                )
+                        },
+
+                        confirmPassword =
+                            setupViewModel
+                                .state
+                                .confirmPassword,
+
+                        onConfirmPasswordChange = {
+                                confirmPassword ->
+
+                            setupViewModel
+                                .updatePersonalInformation(
+                                    firstName =
+                                        setupViewModel
+                                            .state
+                                            .firstName,
+
+                                    lastName =
+                                        setupViewModel
+                                            .state
+                                            .lastName,
+
+                                    email =
+                                        setupViewModel
+                                            .state
+                                            .email,
+
+                                    phoneNumber =
+                                        setupViewModel
+                                            .state
+                                            .phoneNumber,
+
+                                    address =
+                                        setupViewModel
+                                            .state
+                                            .address,
+
+                                    username =
+                                        setupViewModel
+                                            .state
+                                            .username,
+
+                                    password =
+                                        setupViewModel
+                                            .state
+                                            .password,
+
+                                    confirmPassword =
+                                        confirmPassword
+                                )
+                        },
+
+                        onBackClick = {
+                            mainNavController
+                                .popBackStack()
+                        },
+
+                        onNextClick = {
+                            mainNavController.navigate(
+                                "accountSetup/documents"
+                            )
+                        }
+                    )
+                }
+
+
+                // -----------------------------------------------------
+                // DOCUMENTS
+                // -----------------------------------------------------
+
+                composable(
+                    "accountSetup/documents"
+                ) { backStackEntry ->
+
+                    val parentEntry =
+                        remember(backStackEntry) {
+
+                            mainNavController
+                                .getBackStackEntry(
+                                    "accountSetup"
+                                )
+                        }
+
+                    val setupViewModel:
+                            AccountSetupViewModel =
+                        viewModel(
+                            parentEntry
+                        )
+
+                    DocumentsStep(
+                        uploadedDocuments =
+                            setupViewModel.state.uploadedDocuments,
+
+                        onAddDocument = {
+                            setupViewModel.addDocument(it)
+                        },
+
+                        onBackClick = {
+                            mainNavController.popBackStack()
+                        },
+
+                        onNextClick = {
+                            mainNavController.navigate(
+                                "accountSetup/contacts"
+                            )
+                        },
+
+                        onDocumentPickerActiveChange = onDocumentPickerActiveChange
+                    )
+                }
+
+
+                // -----------------------------------------------------
+                // TRUSTED CONTACTS
+                // -----------------------------------------------------
+
+                composable(
+                    "accountSetup/contacts"
+                ) { backStackEntry ->
+
+                    val parentEntry =
+                        remember(backStackEntry) {
+
+                            mainNavController
+                                .getBackStackEntry(
+                                    "accountSetup"
+                                )
+                        }
+
+                    val setupViewModel:
+                            AccountSetupViewModel =
+                        viewModel(
+                            parentEntry
+                        )
+
+                    TrustedContactsStep(
+                        trustedContacts =
+                            setupViewModel
+                                .state
+                                .trustedContacts,
+
+                        isSubmitting =
+                            setupViewModel
+                                .isSubmitting,
+
+                        errorMessage =
+                            setupViewModel
+                                .errorMessage,
+
+                        onAddContact = {
+                            setupViewModel
+                                .addTrustedContact(it)
+                        },
+
+                        onBackClick = {
+                            mainNavController
+                                .popBackStack()
+                        },
+
+                        onFinishClick = {
+
+                            setupViewModel
+                                .submitAccount {
+
+                                    mainNavController.navigate(
+                                        "accountSetup/created"
+                                    )
+                                }
+                        }
+                    )
+                }
+
+
+                // -----------------------------------------------------
+                // ACCOUNT CREATED
+                // -----------------------------------------------------
+
+                composable(
+                    "accountSetup/created"
+                ) { backStackEntry ->
+
+                    val parentEntry =
+                        remember(backStackEntry) {
+
+                            mainNavController
+                                .getBackStackEntry(
+                                    "accountSetup"
+                                )
+                        }
+
+                    val setupViewModel:
+                            AccountSetupViewModel =
+                        viewModel(
+                            parentEntry
+                        )
+
+                    AccountCreatedStep(
+                        onGoToLoginClick = {
+
+                            setupViewModel
+                                .resetState()
+
+                            mainNavController.navigate(
+                                "createPasscode"
+                            ) {
+
+                                popUpTo(
+                                    "accountSetup"
+                                ) {
+                                    inclusive = true
+                                }
+                            }
+                        }
+                    )
+
+                }
             }
         }
-    }
+    } // CompositionLocalProvider
 }

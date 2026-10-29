@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.locationsharing
+import android.widget.Toast
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -37,7 +38,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 fun LocationSharingScreen(
     onBackClick: () -> Unit,
     viewModel: LocationSharingViewModel =
-        viewModel()
+        viewModel(),
+    onPermissionRequestActiveChange: (Boolean) -> Unit = {}
 ) {
 
     val state =
@@ -54,6 +56,7 @@ fun LocationSharingScreen(
                 ActivityResultContracts
                     .RequestMultiplePermissions()
         ) { permissions ->
+            onPermissionRequestActiveChange(false)
 
 
             val fineGranted =
@@ -120,16 +123,23 @@ fun LocationSharingScreen(
 
         } else {
 
-            permissionLauncher
-                .launch(
+            onPermissionRequestActiveChange(true)
+            try {
+                permissionLauncher.launch(
                     arrayOf(
-                        Manifest.permission
-                            .ACCESS_FINE_LOCATION,
-
-                        Manifest.permission
-                            .ACCESS_COARSE_LOCATION
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
                     )
                 )
+            } catch (exception: RuntimeException) {
+                onPermissionRequestActiveChange(false)
+                viewModel.locationPermissionDenied()
+                Toast.makeText(
+                    context,
+                    "Unable to request location permission. Please try again.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 

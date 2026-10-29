@@ -1,4 +1,7 @@
 package com.example.androidapp.pages.notes
+import android.widget.Toast
+import com.example.androidapp.security.PrivacyDialogFocus
+import com.example.androidapp.security.LocalPrivacyExternalInteraction
 
 import com.example.androidapp.utils.NoteTimestamp
 import android.content.ActivityNotFoundException
@@ -64,10 +67,12 @@ fun NotesPage(
     }
 
     val context = LocalContext.current
+    val onExternalInteractionChanged = LocalPrivacyExternalInteraction.current
 
     val attachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris ->
+        onExternalInteractionChanged(false)
         viewModel.addAttachments(
             uris.map { attachmentFromUri(context, it) }
         )
@@ -140,7 +145,17 @@ fun NotesPage(
                     onLocationChange = viewModel::updateLocation,
                     onRemoveAttachment = viewModel::removeAttachment,
                     onAddAttachmentsClick = {
-                        attachmentPicker.launch("*/*")
+                        onExternalInteractionChanged(true)
+                        try {
+                            attachmentPicker.launch("*/*")
+                        } catch (exception: RuntimeException) {
+                            onExternalInteractionChanged(false)
+                            Toast.makeText(
+                                context,
+                                "Unable to open the attachment picker. Please try again.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     },
                     onBackClick = back,
                     onSaveClick = {
@@ -197,6 +212,7 @@ fun NotesPage(
                 Text("Delete note?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text(
                     "Are you sure you want to delete " +
                             "\"${note.title}\"? This cannot be undone."
@@ -355,6 +371,7 @@ private fun NoteCard(
                         expanded = expanded,
                         onDismissRequest = { expanded = false }
                     ) {
+                        PrivacyDialogFocus()
                         DropdownMenuItem(
                             text = { Text("Read Note") },
                             onClick = {
@@ -663,6 +680,13 @@ private fun AttachmentDetailsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val onExternalInteractionChanged = LocalPrivacyExternalInteraction.current
+
+    val attachmentViewer = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        onExternalInteractionChanged(false)
+    }
 
     var error by remember(attachment.uri) {
         mutableStateOf<String?>(null)
@@ -672,6 +696,7 @@ private fun AttachmentDetailsDialog(
         onDismissRequest = onDismiss,
         title = { Text("Attachment") },
         text = {
+            PrivacyDialogFocus()
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -689,7 +714,13 @@ private fun AttachmentDetailsDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    error = openAttachment(context, attachment)
+                    onExternalInteractionChanged(true)
+                    error = openAttachment(context, attachment) { intent ->
+                        attachmentViewer.launch(intent)
+                    }
+                    if (error != null) {
+                        onExternalInteractionChanged(false)
+                    }
                 }
             ) {
                 Text("Open File")
@@ -716,6 +747,7 @@ private fun DiscardChangesDialog(
         onDismissRequest = onKeepEditing,
         title = { Text("Discard changes?") },
         text = {
+            PrivacyDialogFocus()
             Text("Your unsaved changes will be lost.")
         },
         confirmButton = {
@@ -910,7 +942,8 @@ private fun attachmentFromUri(
 
 private fun openAttachment(
     context: Context,
-    attachment: NoteAttachment
+    attachment: NoteAttachment,
+    launch: (Intent) -> Unit
 ): String? {
     return try {
         val uri = Uri.parse(attachment.uri)
@@ -923,7 +956,7 @@ private fun openAttachment(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
-        context.startActivity(intent)
+        launch(intent)
         null
     } catch (_: ActivityNotFoundException) {
         "No compatible app is available to open this file."
@@ -1119,4 +1152,3 @@ private fun EmptyNotesPreview() {
         )
     }
 }
-
