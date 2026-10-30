@@ -19,7 +19,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.androidapp.security.PrivacyLevel
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
-
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import android.app.Activity
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -70,6 +74,11 @@ import com.example.androidapp.pages.notes.NotesPage
 import com.example.androidapp.pages.notes.NotesViewModel
 import com.example.androidapp.pages.contactpage.ContactsPage
 import com.example.androidapp.pages.contactpage.ContactsViewModel
+import com.example.androidapp.pages.supportdashboard.SupportDashboardPage
+import com.example.androidapp.pages.supportlinking.SupportLinkingPage
+import com.example.androidapp.pages.supportlinking.SupportLinkingViewModel
+import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsPage
+import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsViewModel
 
 @Composable
 fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
@@ -379,7 +388,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                 signedIn
                             ) {
 
-                                "dashboard"
+                                "roleHome"
 
                             } else if (
                                 signedIn
@@ -526,7 +535,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                             isUnlocked -> {
                                 if (signedIn) {
-                                    "dashboard"
+                                    "roleHome"
                                 } else {
                                     "accountSetup"
                                 }
@@ -595,7 +604,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     if (isDone) {
 
                         mainNavController.navigate(
-                            "dashboard"
+                            "roleHome"
                         ) {
 
                             popUpTo(
@@ -617,6 +626,71 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             // POST AUTH
             // ---------------------------------------------------------
 
+            composable("roleHome") {
+
+                var profile by remember {
+                    mutableStateOf<com.example.androidapp.data.UserProfile?>(null)
+                }
+
+                var error by remember {
+                    mutableStateOf<String?>(null)
+                }
+
+                LaunchedEffect(Unit) {
+                    val uid = AuthRepository().currentUser?.uid
+
+                    if (uid == null) {
+                        mainNavController.navigate("login") {
+                            popUpTo("roleHome") { inclusive = true }
+                        }
+                        return@LaunchedEffect
+                    }
+
+                    UserRepository().getProfile(uid) { result ->
+                        result.onSuccess { loadedProfile ->
+                            if (loadedProfile == null) {
+                                error = "Account profile not found."
+                            } else if (loadedProfile.accountStatus != "active") {
+                                error = "This account is not active."
+                            } else {
+                                profile = loadedProfile
+                            }
+                        }.onFailure {
+                            error = "Could not load your account."
+                        }
+                    }
+                }
+
+                LaunchedEffect(profile) {
+                    val loadedProfile = profile ?: return@LaunchedEffect
+
+                    val destination = when (loadedProfile.role) {
+                        "support" -> "supportDashboard"
+                        "user" -> "dashboard"
+                        else -> {
+                            error = "Unsupported account role."
+                            return@LaunchedEffect
+                        }
+                    }
+
+                    mainNavController.navigate(destination) {
+                        popUpTo("roleHome") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (error != null) {
+                        Text(error!!)
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+
             composable("postAuth") {
 
                 val appContext =
@@ -631,7 +705,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     val destination =
                         if (hasPasscode) {
-                            "dashboard"
+                            "roleHome"
                         } else {
                             "createPasscode"
                         }
@@ -649,6 +723,77 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             // ---------------------------------------------------------
             // DASHBOARD
             // ---------------------------------------------------------
+
+            composable("supportLinking") {
+
+                val supportLinkingViewModel: SupportLinkingViewModel =
+                    viewModel()
+
+                SupportLinkingPage(
+                    viewModel = supportLinkingViewModel,
+                    onBackClick = {
+                        mainNavController.popBackStack()
+                    },
+                    onQuickExit = {
+                        performQuickExit()
+                    }
+                )
+            }
+
+            composable("incomingSupportRequests") {
+
+                val requestsViewModel: IncomingSupportRequestsViewModel =
+                    viewModel()
+
+                IncomingSupportRequestsPage(
+                    viewModel = requestsViewModel,
+                    onBackClick = {
+                        mainNavController.popBackStack()
+                    },
+                    onQuickExit = {
+                        performQuickExit()
+                    }
+                )
+            }
+
+            composable("supportDashboard") {
+
+                var userName by remember {
+                    mutableStateOf("Support User")
+                }
+
+                LaunchedEffect(Unit) {
+                    val uid = AuthRepository().currentUser?.uid
+                        ?: return@LaunchedEffect
+
+                    UserRepository().getProfile(uid) { result ->
+                        result.onSuccess { profile ->
+                            if (profile != null) {
+                                userName = profile.displayName
+                                    .ifBlank { "Support User" }
+                            }
+                        }
+                    }
+                }
+
+
+                SupportDashboardPage(
+                    userName = userName,
+
+                    onSettingsClick = {
+                        mainNavController.navigate("accountSettings")
+                    },
+
+                    onQuickExit = {
+                        performQuickExit()
+                    },
+
+                    onLinkedUsersClick = {
+                        mainNavController.navigate("supportLinking")
+                    }
+                )
+
+            }
 
             composable("dashboard") {
 
@@ -748,16 +893,24 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             }
 
             // CONTACTS PAGE
+
             composable("contacts") {
+
                 val contactsViewModel: ContactsViewModel = viewModel()
 
                 ContactsPage(
                     viewModel = contactsViewModel,
+
                     onBackClick = {
                         mainNavController.popBackStack()
+                    },
+
+                    onSupportRequestsClick = {
+                        mainNavController.navigate("incomingSupportRequests")
                     }
                 )
             }
+
 
             // LOGIN
 
@@ -845,7 +998,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     onBackButtonClick = {
                         mainNavController.navigate(
-                            "dashboard"
+                            "roleHome"
                         )
                     },
 

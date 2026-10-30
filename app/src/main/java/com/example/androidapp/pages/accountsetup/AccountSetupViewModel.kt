@@ -116,6 +116,16 @@ class AccountSetupViewModel(
         val currentState =
             state
 
+        val accountRole = when (currentState.accountType) {
+            "Normal User" -> "user"
+            "Support User" -> "support"
+            else -> {
+                isSubmitting = false
+                errorMessage = "Please select a valid account type."
+                return
+            }
+        }
+
         val profile =
             UserProfile(
                 displayName =
@@ -131,7 +141,10 @@ class AccountSetupViewModel(
                     currentState.phoneNumber.trim(),
 
                 address =
-                    currentState.address.trim()
+                    currentState.address.trim(),
+
+                role =
+                    accountRole
             )
 
 

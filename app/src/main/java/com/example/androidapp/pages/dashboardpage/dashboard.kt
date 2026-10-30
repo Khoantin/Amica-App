@@ -493,7 +493,7 @@ fun DashboardPage(
 
 
 @Composable
-private fun DashboardTile(
+internal fun DashboardTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
