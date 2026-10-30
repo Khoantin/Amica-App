@@ -71,7 +71,8 @@ fun AccountSettingsPage(
     onBackButtonClick: () -> Unit,
     onQuickExit: () -> Unit,
     onLogoutClick: () -> Unit = {},
-    onDocumentPickerActiveChange: (Boolean) -> Unit = {}
+    onDocumentPickerActiveChange: (Boolean) -> Unit = {},
+    onVoiceSafetyClick: () -> Unit = {}
 ) {
 
     val settings = viewModel.settings
@@ -334,6 +335,13 @@ fun AccountSettingsPage(
                     viewModel.updateExtremePrivacy(enabled)
                 }
             )
+            androidx.compose.material3.TextButton(
+                onClick = onVoiceSafetyClick
+            ) {
+                androidx.compose.material3.Text(
+                    "Voice Safety — Configure and Test"
+                )
+            }
 
             Spacer(modifier = Modifier.height(48.dp))
 

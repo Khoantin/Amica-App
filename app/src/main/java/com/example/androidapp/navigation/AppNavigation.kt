@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import androidx.compose.ui.Modifier
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -795,6 +796,14 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             // ACCOUNT SETTINGS
             // ---------------------------------------------------------
 
+            composable("voiceSafetySettings") {
+                VoiceSafetySettingsScreen(
+                    onBack = {
+                        mainNavController.popBackStack()
+                    }
+                )
+            }
+
             composable("accountSettings") {
 
                 val scope =
@@ -837,8 +846,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     viewModel()
 
                 AccountSettingsPage(
-                    viewModel =
-                        accountSettingsViewModel,
+                    onVoiceSafetyClick = {
+                        mainNavController.navigate("voiceSafetySettings") {
+                            launchSingleTop = true
+                        }
+                    },
+
+
+                    viewModel = accountSettingsViewModel,
+
 
                     exitButtonViewModel =
                         exitButtonViewModel,
