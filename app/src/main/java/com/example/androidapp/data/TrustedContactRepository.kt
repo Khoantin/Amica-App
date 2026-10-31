@@ -28,7 +28,8 @@ class TrustedContactRepository(
         contacts.forEach { contact ->
 
             val document =
-                contactsCollection(uid).document()
+                if (contact.id.isBlank()) contactsCollection(uid).document()
+                else contactsCollection(uid).document(contact.id)
 
             val data =
                 hashMapOf<String, Any?>(
@@ -36,7 +37,8 @@ class TrustedContactRepository(
                     "phoneNumber" to contact.phoneNumber,
                     "relationship" to contact.relationship,
                     "accessGiven" to contact.accessGiven,
-                    "linkedUserId" to contact.linkedUserId
+                    "linkedUserId" to contact.linkedUserId,
+                    "privateNotes" to contact.privateNotes
                 )
 
             batch.set(document, data)
@@ -49,6 +51,31 @@ class TrustedContactRepository(
             .addOnFailureListener {
                 onResult(Result.failure(it))
             }
+    }
+
+    fun saveContact(
+        uid: String,
+        contact: TrustedContact,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        val docRef = if (contact.id.isBlank()) {
+            contactsCollection(uid).document()
+        } else {
+            contactsCollection(uid).document(contact.id)
+        }
+
+        val data = hashMapOf<String, Any?>(
+            "name" to contact.name,
+            "phoneNumber" to contact.phoneNumber,
+            "relationship" to contact.relationship,
+            "accessGiven" to contact.accessGiven,
+            "linkedUserId" to contact.linkedUserId,
+            "privateNotes" to contact.privateNotes
+        )
+
+        docRef.set(data)
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
 
@@ -84,7 +111,11 @@ class TrustedContactRepository(
                                     ?: false,
 
                             linkedUserId =
-                                document.getString("linkedUserId")
+                                document.getString("linkedUserId"),
+
+                            privateNotes =
+                                document.getString("privateNotes")
+                                    ?: ""
                         )
                     }
 

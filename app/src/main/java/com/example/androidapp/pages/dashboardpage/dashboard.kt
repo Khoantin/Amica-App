@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
@@ -59,8 +58,6 @@ fun DashboardPage(
     onContactsClick: () -> Unit = {},
     onResourcesClick: () -> Unit = {},
     onDocumentsClick: () -> Unit = {},
-    onLocationSharingClick: () -> Unit = {},
-    onIncomingLocationSharingClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
     onQuickExit: () -> Unit = {},
     userName: String = ""
@@ -407,64 +404,7 @@ fun DashboardPage(
             )
 
 
-            // -------------------------------------------------
-            // LOCATION SHARING
-            // -------------------------------------------------
 
-            DashboardTile(
-                title =
-                    "Location Sharing",
-
-                subtitle =
-                    "Choose who can see your location",
-
-                icon =
-                    Icons.Outlined.PeopleOutline,
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                onClick =
-                    onLocationSharingClick
-            )
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        16.dp
-                    )
-            )
-
-
-            // -------------------------------------------------
-            // INCOMING LOCATION SHARES
-            // -------------------------------------------------
-
-            DashboardTile(
-                title =
-                    "Incoming Locations",
-
-                subtitle =
-                    "View locations shared with you",
-
-                icon =
-                    Icons.Outlined.LocationOn,
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                onClick =
-                    onIncomingLocationSharingClick
-            )
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        24.dp
-                    )
-            )
 
 
             // -------------------------------------------------
@@ -650,10 +590,6 @@ fun DashboardPagePreview() {
             onResourcesClick = {},
 
             onDocumentsClick = {},
-
-            onLocationSharingClick = {},
-
-            onIncomingLocationSharingClick = {},
 
             onEmergencyClick = {},
 

@@ -33,6 +33,8 @@ import com.example.androidapp.pages.incominglocationsharing.IncomingLocationShar
 import com.example.androidapp.pages.locationsharing.LocationSharingScreen
 import com.example.androidapp.pages.login.LoginScreen
 import com.example.androidapp.pages.login.LoginViewModel
+import com.example.androidapp.pages.contacts.ContactsPage
+import com.example.androidapp.pages.contacts.ContactsViewModel
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
 import com.example.androidapp.pages.weather.PasscodeScreenWithViewModel
 import com.example.androidapp.pages.weather.PasscodeSetupScreen
@@ -131,6 +133,20 @@ fun AppNavigation() {
 
             IncomingLocationSharingScreen(
                 onBackClick = {
+                    mainNavController.popBackStack()
+                }
+            )
+        }
+
+        // ---------------------------------------------------------
+        // CONTACTS
+        // ---------------------------------------------------------
+
+        composable("contacts") {
+            val contactsViewModel: ContactsViewModel = viewModel()
+            ContactsPage(
+                viewModel = contactsViewModel,
+                onBackButtonClick = {
                     mainNavController.popBackStack()
                 }
             )
@@ -357,7 +373,9 @@ fun AppNavigation() {
 
                 onMessagesClick = {},
 
-                onContactsClick = {},
+                onContactsClick = {
+                    mainNavController.navigate("contacts")
+                },
 
                 onResourcesClick = {},
 
@@ -367,17 +385,7 @@ fun AppNavigation() {
                     )
                 },
 
-                onLocationSharingClick = {
-                    mainNavController.navigate(
-                        "locationSharing"
-                    )
-                },
 
-                onIncomingLocationSharingClick = {
-                    mainNavController.navigate(
-                        "incomingLocationSharing"
-                    )
-                },
 
                 onEmergencyClick = {},
 
