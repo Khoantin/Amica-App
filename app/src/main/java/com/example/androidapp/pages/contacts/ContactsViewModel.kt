@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.toFriendlyFirestoreMessage
 import java.util.UUID
 
 data class ContactsUiState(
@@ -36,7 +37,7 @@ class ContactsViewModel(
             }.onFailure {
                 state = state.copy(
                     isLoading = false,
-                    errorMessage = it.localizedMessage ?: "Failed to load contacts"
+                    errorMessage = it.toFriendlyFirestoreMessage()
                 )
             }
         }
@@ -55,7 +56,7 @@ class ContactsViewModel(
                 loadContacts()
             }.onFailure {
                 state = state.copy(
-                    errorMessage = it.localizedMessage ?: "Failed to save contact"
+                    errorMessage = it.toFriendlyFirestoreMessage()
                 )
             }
         }
@@ -68,7 +69,7 @@ class ContactsViewModel(
                 loadContacts()
             }.onFailure {
                 state = state.copy(
-                    errorMessage = it.localizedMessage ?: "Failed to delete contact"
+                    errorMessage = it.toFriendlyFirestoreMessage()
                 )
             }
         }

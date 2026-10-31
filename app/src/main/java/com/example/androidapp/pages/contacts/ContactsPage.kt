@@ -129,7 +129,7 @@ fun ContactsContent(
         if (!state.errorMessage.isNullOrEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = state.errorMessage ?: "",
+                text = state.errorMessage,
                 color = MaterialTheme.colorScheme.error,
                 fontSize = 14.sp
             )
@@ -208,7 +208,13 @@ fun ContactCard(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Access given: ${if (contact.accessGiven) "Yes" else "No"}",
+                text = "Location access: ${if (contact.accessGiven) "Yes" else "No"}",
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Safe to stay: ${if (contact.safeToStay) "Yes" else "No"}",
                 fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.tertiary
             )
@@ -235,6 +241,7 @@ fun ContactDialog(
     var relationship by remember { mutableStateOf(contact?.relationship ?: "") }
     var privateNotes by remember { mutableStateOf(contact?.privateNotes ?: "") }
     var accessGiven by remember { mutableStateOf(contact?.accessGiven ?: false) }
+    var safeToStay by remember { mutableStateOf(contact?.safeToStay ?: false) }
     var error by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -289,13 +296,28 @@ fun ContactDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Give access",
+                        text = "Location access",
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.tertiary
                     )
                     Switch(
                         checked = accessGiven,
                         onCheckedChange = { accessGiven = it }
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Safe to stay",
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    Switch(
+                        checked = safeToStay,
+                        onCheckedChange = { safeToStay = it }
                     )
                 }
                 if (error.isNotBlank()) {
@@ -322,7 +344,8 @@ fun ContactDialog(
                                 relationship = relationship.trim(),
                                 accessGiven = accessGiven,
                                 linkedUserId = contact?.linkedUserId,
-                                privateNotes = privateNotes.trim()
+                                privateNotes = privateNotes.trim(),
+                                safeToStay = safeToStay
                             )
                         )
                     }

@@ -38,7 +38,8 @@ class TrustedContactRepository(
                     "relationship" to contact.relationship,
                     "accessGiven" to contact.accessGiven,
                     "linkedUserId" to contact.linkedUserId,
-                    "privateNotes" to contact.privateNotes
+                    "privateNotes" to contact.privateNotes,
+                    "safeToStay" to contact.safeToStay
                 )
 
             batch.set(document, data)
@@ -70,7 +71,8 @@ class TrustedContactRepository(
             "relationship" to contact.relationship,
             "accessGiven" to contact.accessGiven,
             "linkedUserId" to contact.linkedUserId,
-            "privateNotes" to contact.privateNotes
+            "privateNotes" to contact.privateNotes,
+            "safeToStay" to contact.safeToStay
         )
 
         docRef.set(data)
@@ -115,7 +117,11 @@ class TrustedContactRepository(
 
                             privateNotes =
                                 document.getString("privateNotes")
-                                    ?: ""
+                                    ?: "",
+
+                            safeToStay =
+                                document.getBoolean("safeToStay")
+                                    ?: false
                         )
                     }
 

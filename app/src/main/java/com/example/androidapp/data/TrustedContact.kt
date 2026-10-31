@@ -7,5 +7,6 @@ data class TrustedContact(
     val relationship: String = "",
     val accessGiven: Boolean = false,
     val linkedUserId: String? = null,
-    val privateNotes: String = ""
+    val privateNotes: String = "",
+    val safeToStay: Boolean = false
 )
