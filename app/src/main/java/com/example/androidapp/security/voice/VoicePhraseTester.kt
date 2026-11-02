@@ -11,7 +11,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
-/** Explicit phrase tests only; no emergency actions or cloud fallback. */
+/** On-device phrase matching. No emergency actions or cloud fallback. */
 class VoicePhraseTester(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -41,6 +41,8 @@ class VoicePhraseTester(private val context: Context) {
         expected: String,
         onDownloadStarting: () -> Unit = {},
         onStatus: (String) -> Unit = {},
+        allowModelDownload: Boolean = true,
+        onMatched: () -> Unit = {},
         onFinished: (String) -> Unit
     ) {
         cancel()
@@ -73,13 +75,16 @@ class VoicePhraseTester(private val context: Context) {
                 override fun onResults(results: Bundle?) {
                     if (session != generation || isDownloading) return
                     val top = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    finish(if (top != null && normalizeVoicePhrase(top) == normalizeVoicePhrase(expected))
+                    val matched = top != null && normalizeVoicePhrase(expected).isNotBlank() &&
+                            normalizeVoicePhrase(top) == normalizeVoicePhrase(expected)
+                    finish(if (matched)
                         "Phrase recognized successfully. Test only—no action triggered."
                     else "Phrase did not match. Try again in a quiet place.")
+                    if (matched) onMatched()
                 }
                 override fun onError(error: Int) {
                     if (session != generation || isDownloading) return
-                    if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && Build.VERSION.SDK_INT >= 34) {
+                    if (allowModelDownload && error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && Build.VERSION.SDK_INT >= 34) {
                         // Recognition has ended. This phase downloads a model, not microphone audio.
                         isDownloading = true
                         handler.removeCallbacksAndMessages(null)

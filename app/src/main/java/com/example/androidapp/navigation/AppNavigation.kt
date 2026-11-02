@@ -413,7 +413,13 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 if (showWeatherCover) {
 
                     WeatherScreen(
-
+                        onVoiceAccess = {
+                            if (mainNavController.currentDestination?.route == "weather") {
+                                mainNavController.navigate("passcode") {
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
                         onContactUsClick = {
 
                             mainNavController
@@ -1585,3 +1591,4 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
         }
     } // CompositionLocalProvider
 }
+
