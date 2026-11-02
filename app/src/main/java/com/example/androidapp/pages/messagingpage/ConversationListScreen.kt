@@ -23,23 +23,31 @@ data class Conversation(
     val id: Int,
     val name: String,
     val lastMessage: String,
-    val time: String
+    val time: String,
+    val isArchived: Boolean = false
 )
 
 val sampleConversations = listOf(
     Conversation(1, "Alex Chen", "See you tomorrow!", "2:30 PM"),
     Conversation(2, "Sam Patel", "Thanks for the update", "Yesterday"),
-    Conversation(3, "Jordan Lee", "Can you send the document?", "Mon")
+    Conversation(3, "Jordan Lee", "Can you send the document?", "Mon", isArchived = true)
 )
 
 @Composable
 fun ConversationListScreen(
+    conversations: List<Conversation> = sampleConversations,
     onConversationClick: (Conversation) -> Unit = {},
-    onNewConversationClick: () -> Unit = {}
+    onNewConversationClick: () -> Unit = {},
+    onDelete: (Conversation) -> Unit = {},
+    onArchive: (Conversation) -> Unit = {},
+    onUnarchive: (Conversation) -> Unit = {}
 ) {
     var searchText by remember { mutableStateOf("") }
-    val conversations = remember { mutableStateListOf(*sampleConversations.toTypedArray()) }
-    val filtered = conversations.filter { it.name.contains(searchText, ignoreCase = true) }
+    var showArchived by remember { mutableStateOf(false) }
+
+    val filtered = conversations.filter {
+        it.isArchived == showArchived && it.name.contains(searchText, ignoreCase = true)
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text("Messages", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -63,12 +71,28 @@ fun ConversationListScreen(
         ) { Text("+ New Conversation") }
         Spacer(Modifier.height(12.dp))
 
+        PrimaryTabRow(selectedTabIndex = if (showArchived) 1 else 0) {
+            Tab(selected = !showArchived, onClick = { showArchived = false }, text = { Text("Chats") })
+            Tab(selected = showArchived, onClick = { showArchived = true }, text = { Text("Archived") })
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (filtered.isEmpty()) {
+            Text(
+                if (showArchived) "No archived conversations" else "No conversations yet",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { conversation ->
                 ConversationRow(
                     conversation = conversation,
                     onClick = { onConversationClick(conversation) },
-                    onDelete = { conversations.remove(conversation) }
+                    onArchiveToggle = {
+                        if (conversation.isArchived) onUnarchive(conversation) else onArchive(conversation)
+                    },
+                    onDelete = { onDelete(conversation) }
                 )
             }
         }
@@ -76,7 +100,12 @@ fun ConversationListScreen(
 }
 
 @Composable
-fun ConversationRow(conversation: Conversation, onClick: () -> Unit, onDelete: () -> Unit) {
+fun ConversationRow(
+    conversation: Conversation,
+    onClick: () -> Unit,
+    onArchiveToggle: () -> Unit,
+    onDelete: () -> Unit
+) {
     var menuOpen by remember { mutableStateOf(false) }
 
     Card(
@@ -106,6 +135,10 @@ fun ConversationRow(conversation: Conversation, onClick: () -> Unit, onDelete: (
                     Icon(Icons.Default.MoreVert, contentDescription = "More options")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (conversation.isArchived) "Unarchive" else "Archive") },
+                        onClick = { menuOpen = false; onArchiveToggle() }
+                    )
                     DropdownMenuItem(
                         text = { Text("Delete conversation") },
                         onClick = { menuOpen = false; onDelete() }
