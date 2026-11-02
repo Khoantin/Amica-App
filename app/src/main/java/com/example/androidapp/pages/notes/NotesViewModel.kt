@@ -1,10 +1,10 @@
-
 package com.example.androidapp.pages.notes
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import com.example.androidapp.utils.NoteTimestamp
 
 // ---------------------------------------------------------
 // DATA MODELS
@@ -30,18 +30,14 @@ data class NoteEntry(
 // ---------------------------------------------------------
 
 // UI state only. Database storage can be connected later.
-
 class NotesViewModel : ViewModel() {
 
-    // List of saved notes
     var notes by mutableStateOf<List<NoteEntry>>(emptyList())
         private set
 
-    // Search query
     var searchQuery by mutableStateOf("")
         private set
 
-    // Draft fields
     var draftTitle by mutableStateOf("")
         private set
 
@@ -51,67 +47,47 @@ class NotesViewModel : ViewModel() {
     var draftLocation by mutableStateOf("")
         private set
 
-    var draftAttachments by mutableStateOf<List<NoteAttachment>>(
-        emptyList()
-    )
+    var draftAttachments by mutableStateOf<List<NoteAttachment>>(emptyList())
         private set
 
-    // Validation and unsaved changes
     var editorError by mutableStateOf<String?>(null)
         private set
 
     var hasUnsavedChanges by mutableStateOf(false)
         private set
 
-    // Tracks note currently being edited
     private var editingId: Long? = null
-
-    // Generates unique IDs during the current ViewModel lifetime
     private var nextId = 1L
 
     // -----------------------------------------------------
-    // SEARCH NOTES
+    // SEARCH AND FIND
     // -----------------------------------------------------
 
     fun updateSearch(value: String) {
         searchQuery = value
     }
 
-    // -----------------------------------------------------
-    // FIND NOTE BY ID
-    // -----------------------------------------------------
-
     fun findNote(id: Long): NoteEntry? {
         return notes.firstOrNull { it.id == id }
     }
 
     // -----------------------------------------------------
-    // CREATE NEW NOTE
+    // CREATE AND EDIT
     // -----------------------------------------------------
 
     fun startNewNote() {
         clearDraft()
     }
 
-    // -----------------------------------------------------
-    // EDIT EXISTING NOTE
-    // -----------------------------------------------------
-
     fun startEditing(note: NoteEntry) {
         editingId = note.id
-
         draftTitle = note.title
         draftContent = note.content
         draftLocation = note.location
         draftAttachments = note.attachments.toList()
-
         editorError = null
         hasUnsavedChanges = false
     }
-
-    // -----------------------------------------------------
-    // UPDATE DRAFT FIELDS
-    // -----------------------------------------------------
 
     fun updateTitle(value: String) {
         draftTitle = value
@@ -129,30 +105,19 @@ class NotesViewModel : ViewModel() {
     }
 
     // -----------------------------------------------------
-    // ADD ATTACHMENTS TO NOTE
+    // ATTACHMENTS
     // -----------------------------------------------------
 
     fun addAttachments(items: List<NoteAttachment>) {
-
-        val updated = (draftAttachments + items)
-            .distinctBy { it.uri }
-
+        val updated = (draftAttachments + items).distinctBy { it.uri }
         if (updated != draftAttachments) {
             draftAttachments = updated
             markChanged()
         }
     }
-
-    // -----------------------------------------------------
-    // REMOVE ATTACHMENT FROM NOTE
-    // -----------------------------------------------------
 
     fun removeAttachment(uri: String) {
-
-        val updated = draftAttachments.filterNot {
-            it.uri == uri
-        }
-
+        val updated = draftAttachments.filterNot { it.uri == uri }
         if (updated != draftAttachments) {
             draftAttachments = updated
             markChanged()
@@ -160,89 +125,78 @@ class NotesViewModel : ViewModel() {
     }
 
     // -----------------------------------------------------
-    // SAVE NEW OR EXISTING NOTE
+    // SAVE WITH TIMESTAMPS
     // -----------------------------------------------------
 
     fun saveDraft(): Boolean {
-
-        // Validate required fields
         if (draftTitle.isBlank() || draftContent.isBlank()) {
             editorError = "Please enter a title and note content."
             return false
         }
 
-        // Retrieve existing note if editing
         val existing = editingId?.let(::findNote)
 
-        // Prevent editing a note that no longer exists
         if (editingId != null && existing == null) {
             editorError = "This note no longer exists."
             return false
         }
 
-        val now = System.currentTimeMillis()
+        val now = NoteTimestamp.now()
 
-        // Create updated note object
         val entry = NoteEntry(
             id = existing?.id ?: nextId++,
             title = draftTitle.trim(),
             content = draftContent.trim(),
             location = draftLocation.trim(),
-            createdAt = existing?.createdAt ?: now,
+            createdAt = NoteTimestamp.creationTime(
+                existingCreatedAt = existing?.createdAt,
+                currentTime = now
+            ),
             updatedAt = now,
             attachments = draftAttachments.toList()
         )
 
-        // Add or replace note, newest first
-        notes = (
-                notes.filterNot { it.id == entry.id } + entry
-                ).sortedByDescending { it.updatedAt }
+        notes = (notes.filterNot { it.id == entry.id } + entry)
+            .sortedByDescending { it.updatedAt }
 
         clearDraft()
-
         return true
     }
 
     // -----------------------------------------------------
-    // DISCARD UNSAVED CHANGES
+    // DELETE NOTE (IN MEMORY UNTIL DATABASE IS INTEGRATED)
+    // -----------------------------------------------------
+
+    fun deleteNote(id: Long) {
+        notes = notes.filterNot { it.id == id }
+        if (editingId == id) clearDraft()
+    }
+
+    // -----------------------------------------------------
+    // DISCARD AND DRAFT VALIDATION
     // -----------------------------------------------------
 
     fun discardDraft() {
         clearDraft()
     }
 
-    // -----------------------------------------------------
-    // CHECK IF DRAFT HAS UNSAVED CHANGES
-    // -----------------------------------------------------
-
     private fun markChanged() {
-
         val original = editingId?.let(::findNote)
-
         hasUnsavedChanges =
             draftTitle != (original?.title ?: "") ||
                     draftContent != (original?.content ?: "") ||
                     draftLocation != (original?.location ?: "") ||
-                    draftAttachments != (
-                    original?.attachments ?: emptyList<NoteAttachment>()
-                    )
+                    draftAttachments != (original?.attachments ?: emptyList<NoteAttachment>())
 
-        // Clear previous validation error after editing
         editorError = null
     }
 
-    // -----------------------------------------------------
-    // CLEAR DRAFT STATE
-    // -----------------------------------------------------
-
     private fun clearDraft() {
         editingId = null
-
         draftTitle = ""
         draftContent = ""
         draftLocation = ""
         draftAttachments = emptyList()
-
         editorError = null
         hasUnsavedChanges = false
     }
