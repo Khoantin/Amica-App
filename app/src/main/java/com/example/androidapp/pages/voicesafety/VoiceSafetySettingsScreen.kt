@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +50,15 @@ import com.example.androidapp.security.voice.VoicePhraseTester
 import com.example.androidapp.security.voice.VoicePhrases
 
 @Composable
-fun VoiceSafetySettingsScreen(onBack: () -> Unit) {
+fun VoiceSafetySettingsScreen(
+    sessionStatus: String = "No voice-triggered session in this app session.",
+    sessionEventId: String? = null,
+    sessionBusy: Boolean = false,
+    duressEnabled: Boolean = false,
+    onDuressEnabledChange: (Boolean) -> Unit = {},
+    onCancelSession: () -> Unit = {},
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val externalInteraction = LocalPrivacyExternalInteraction.current
@@ -159,7 +168,7 @@ fun VoiceSafetySettingsScreen(onBack: () -> Unit) {
                 downloadGuard.release()
                 onBack()
             }) { Text("Back") }
-            Text("Voice Safety — Phrase Test", style = MaterialTheme.typography.headlineSmall)
+            Text("Voice Safety", style = MaterialTheme.typography.headlineSmall)
             Text("Choose three distinct English phrases. Testing uses on-device recognition and does not activate Voice Safety Mode.")
             Text("Android may show its microphone indicator or play recognition sounds. A phrase is not proof of who is speaking; access will still require your passcode.")
 
@@ -202,12 +211,30 @@ fun VoiceSafetySettingsScreen(onBack: () -> Unit) {
                 val error = phrases.validationError()
                 status = if (error != null) error else {
                     runCatching { store.save(phrases) }.fold(
-                        onSuccess = { "Phrases saved on this device. Voice Safety Mode is not active yet." },
+                        onSuccess = { "Phrases saved. Tap Voice in WeatherNow to use them. Duress requires the switch below." },
                         onFailure = { "Could not save phrases. Please try again." }
                     )
                 }
             }) { Text("Save Phrases") }
-            TextButton(enabled = !testing && !requestingPermission && !waitingForDownloadPrompt, onClick = {
+            Text("Duress sharing", style = MaterialTheme.typography.titleMedium)
+            Text("Before enabling: save linked recipients in Location Sharing and grant location permission there. Then saying your duress phrase through WeatherNow's Voice button creates an emergency event and shares your location with those recipients.")
+            Text("Location updates pause when the app is backgrounded. This version does not restore the voice session after the app process is killed. It does not send push notifications or SMS.")
+            Text("Enable duress phrase for this app session")
+            Switch(
+                checked = duressEnabled,
+                onCheckedChange = onDuressEnabledChange,
+                enabled = !testing && !requestingPermission && !waitingForDownloadPrompt && !sessionBusy
+            )
+            Text("Turning this switch off prevents new voice-triggered shares. Use Cancel Session to stop an existing one.")
+            Text(sessionStatus)
+            sessionEventId?.let { Text("Event ID: $it") }
+            if (sessionEventId != null || sessionBusy) {
+                Button(
+                    onClick = onCancelSession,
+                    enabled = !testing && !requestingPermission && !waitingForDownloadPrompt
+                ) { Text("Cancel Session") }
+            }
+            TextButton(enabled = !testing && !requestingPermission && !waitingForDownloadPrompt && sessionEventId == null && !sessionBusy, onClick = {
                 runCatching { store.clear() }.fold(
                     onSuccess = {
                         phrases = VoicePhrases()

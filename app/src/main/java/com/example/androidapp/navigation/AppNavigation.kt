@@ -1,5 +1,6 @@
 package com.example.androidapp.navigation
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
+import com.example.androidapp.security.voice.VoiceSafetyViewModel
 import androidx.compose.ui.Modifier
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -96,6 +97,25 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
         )
 
     val activity = context as ComponentActivity
+
+    // Activity scope keeps a voice session alive across navigation destinations.
+    val voiceSafety: VoiceSafetyViewModel = viewModel(viewModelStoreOwner = activity)
+
+    DisposableEffect(activity, voiceSafety) {
+        fun syncVoiceForeground() {
+            voiceSafety.setForeground(
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            )
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncVoiceForeground() }
+        activity.lifecycle.addObserver(observer)
+        syncVoiceForeground()
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            voiceSafety.setForeground(false)
+        }
+    }
+
 
     DisposableEffect(
         activity,
@@ -413,6 +433,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 if (showWeatherCover) {
 
                     WeatherScreen(
+                        onVoiceDuress = { voiceSafety.startDuress() },
+                        onVoiceCancel = { voiceSafety.cancelDuress() },
                         onVoiceAccess = {
                             if (mainNavController.currentDestination?.route == "weather") {
                                 mainNavController.navigate("passcode") {
@@ -804,6 +826,12 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
             composable("voiceSafetySettings") {
                 VoiceSafetySettingsScreen(
+                    sessionStatus = voiceSafety.status,
+                    sessionEventId = voiceSafety.eventId,
+                    sessionBusy = voiceSafety.isBusy,
+                    duressEnabled = voiceSafety.duressEnabled,
+                    onDuressEnabledChange = { voiceSafety.updateDuressEnabled(it) },
+                    onCancelSession = { voiceSafety.cancelDuress() },
                     onBack = {
                         mainNavController.popBackStack()
                     }

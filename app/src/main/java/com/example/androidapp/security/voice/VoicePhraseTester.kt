@@ -45,7 +45,56 @@ class VoicePhraseTester(private val context: Context) {
         onMatched: () -> Unit = {},
         onFinished: (String) -> Unit
     ) {
+        startMatching(
+            expectedPhrases = mapOf(VoicePhraseKind.ACCESS to expected),
+            onDownloadStarting = onDownloadStarting,
+            onStatus = onStatus,
+            allowModelDownload = allowModelDownload,
+            testMode = true,
+            onMatched = { onMatched() },
+            onFinished = onFinished
+        )
+    }
+
+    /** One explicit listening session, matching any of the three saved phrases. */
+    fun startForPhrases(
+        phrases: VoicePhrases,
+        onStatus: (String) -> Unit = {},
+        onMatched: (VoicePhraseKind) -> Unit,
+        onFinished: (String) -> Unit
+    ) {
+        val error = phrases.validationError()
+        if (error != null) {
+            cancel()
+            onFinished(error)
+            return
+        }
+        startMatching(
+            expectedPhrases = VoicePhraseKind.values().associateWith {
+                phrases.phrase(it)
+            },
+            onDownloadStarting = {},
+            onStatus = onStatus,
+            allowModelDownload = false,
+            testMode = false,
+            onMatched = onMatched,
+            onFinished = onFinished
+        )
+    }
+
+    private fun startMatching(
+        expectedPhrases: Map<VoicePhraseKind, String>,
+        onDownloadStarting: () -> Unit,
+        onStatus: (String) -> Unit,
+        allowModelDownload: Boolean,
+        testMode: Boolean,
+        onMatched: (VoicePhraseKind) -> Unit,
+        onFinished: (String) -> Unit
+    ) {
         cancel()
+        val normalizedPhrases = expectedPhrases.mapValues {
+            normalizeVoicePhrase(it.value)
+        }
         val session = generation
         fun finish(message: String) {
             if (session != generation) return
@@ -75,12 +124,25 @@ class VoicePhraseTester(private val context: Context) {
                 override fun onResults(results: Bundle?) {
                     if (session != generation || isDownloading) return
                     val top = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    val matched = top != null && normalizeVoicePhrase(expected).isNotBlank() &&
-                            normalizeVoicePhrase(top) == normalizeVoicePhrase(expected)
-                    finish(if (matched)
-                        "Phrase recognized successfully. Test only—no action triggered."
-                    else "Phrase did not match. Try again in a quiet place.")
-                    if (matched) onMatched()
+                    val normalizedTop = top?.let { normalizeVoicePhrase(it) }
+                    val match = normalizedPhrases.entries.singleOrNull {
+                        it.value.isNotBlank() && it.value == normalizedTop
+                    }?.key
+
+                    // Release the microphone before dispatching a phrase action.
+                    cancel()
+                    val completedGeneration = generation
+                    onFinished(
+                        if (match != null) {
+                            if (testMode)
+                                "Phrase recognized successfully. Test only—no action triggered."
+                            else "Voice input ended."
+                        } else "Phrase did not match. Try again in a quiet place."
+                    )
+                    // A caller may have cancelled or started another session.
+                    if (match != null && generation == completedGeneration) {
+                        onMatched(match)
+                    }
                 }
                 override fun onError(error: Int) {
                     if (session != generation || isDownloading) return

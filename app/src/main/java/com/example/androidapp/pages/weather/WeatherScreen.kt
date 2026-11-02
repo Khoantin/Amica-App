@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import com.example.androidapp.security.voice.VoicePhraseKind
 import com.example.androidapp.security.voice.VoicePhraseStore
 import com.example.androidapp.security.voice.VoicePhraseTester
 
@@ -49,13 +50,17 @@ val WeatherBlue = Color(0xFF4A90E2)
 @Composable
 fun WeatherScreen(
     onContactUsClick: () -> Unit = {},
-    onVoiceAccess: () -> Unit = {}
+    onVoiceAccess: () -> Unit = {},
+    onVoiceDuress: () -> Unit = {},
+    onVoiceCancel: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val externalInteraction = LocalPrivacyExternalInteraction.current
     val latestAccess by rememberUpdatedState(onVoiceAccess)
+    val latestDuress by rememberUpdatedState(onVoiceDuress)
+    val latestCancel by rememberUpdatedState(onVoiceCancel)
     val tester = remember(context) { VoicePhraseTester(context) }
     val phraseStore = remember(context) { VoicePhraseStore(context) }
     var listening by remember { mutableStateOf(false) }
@@ -117,15 +122,21 @@ fun WeatherScreen(
 
         listening = true
         voiceStatus = "Starting microphone…"
-        tester.start(
-            expected = phrases.access,
-            // Language setup stays in the protected phrase-test screen.
-            allowModelDownload = false,
+        tester.startForPhrases(
+            phrases = phrases,
             onStatus = { voiceStatus = it },
-            onMatched = {
+            onMatched = { kind ->
+
                 if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    voiceStatus = ""
-                    latestAccess()
+                    voiceStatus = "Voice input ended."
+                    when (kind) {
+                        VoicePhraseKind.ACCESS -> {
+                            voiceStatus = ""
+                            latestAccess()
+                        }
+                        VoicePhraseKind.DURESS -> latestDuress()
+                        VoicePhraseKind.CANCEL -> latestCancel()
+                    }
                 }
             },
             onFinished = {
