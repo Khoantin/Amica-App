@@ -19,8 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 import com.example.androidapp.pages.dashboardpage.DashboardTile
-import com.example.androidapp.pages.quickexit.QuickExitButton
-
 @Composable
 fun SupportDashboardPage(
     userName: String,
@@ -115,14 +113,6 @@ fun SupportDashboardPage(
                     onClick = onSettingsClick
                 )
             }
-
-            Spacer(Modifier.height(24.dp))
-
-            // QUICK EXIT
-
-            QuickExitButton(
-                onClick = onQuickExit
-            )
 
             Spacer(Modifier.height(24.dp))
         }

@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
-import com.example.androidapp.pages.quickexit.QuickExitButton
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.ui.theme.EmergencyRed
 
@@ -457,27 +456,6 @@ fun DashboardPage(
 
                 onClick =
                     onIncomingLocationSharingClick
-            )
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        24.dp
-                    )
-            )
-
-
-            // -------------------------------------------------
-            // QUICK EXIT
-            // -------------------------------------------------
-
-            QuickExitButton(
-                onClick = {
-
-                    exitButtonViewModel
-                        .onExitClicked()
-                }
             )
 
 

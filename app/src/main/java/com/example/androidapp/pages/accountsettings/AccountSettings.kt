@@ -48,7 +48,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
-import com.example.androidapp.pages.quickexit.QuickExitButton
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -374,13 +373,6 @@ fun AccountSettingsPage(
 
             Spacer(
                 modifier = Modifier.height(32.dp)
-            )
-
-            QuickExitButton(
-                onClick = {
-
-                    exitButtonViewModel.onExitClicked()
-                }
             )
         }
 
