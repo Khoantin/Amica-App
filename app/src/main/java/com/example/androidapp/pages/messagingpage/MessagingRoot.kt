@@ -25,7 +25,8 @@ fun MessagingRoot(viewModel: MessagingViewModel = viewModel()) {
             contactName = current.name,
             messages = messages[current.id] ?: emptyList(),
             onBack = { openConversation = null },
-            onSend = { viewModel.sendMessage(current.id, it) }
+            onSend = { viewModel.sendMessage(current.id, it) },
+            onShareDocuments = { viewModel.shareDocuments(current.id, it) }
         )
     }
 }

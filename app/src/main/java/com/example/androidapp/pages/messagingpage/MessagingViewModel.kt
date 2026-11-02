@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class Message(
     val id: Int,
     val text: String,
-    val isMine: Boolean
+    val isMine: Boolean,
+    val attachmentName: String? = null
 )
 
 val sampleMessages = mapOf(
@@ -56,6 +57,24 @@ class MessagingViewModel : ViewModel() {
             .find { it.id == conversationId }
             ?.copy(lastMessage = "You: $trimmed", time = "Now")
 
+        if (updated != null) {
+            _conversations.value = listOf(updated) + _conversations.value.filter { it.id != conversationId }
+        }
+    }
+
+    fun shareDocuments(conversationId: Int, documents: List<SharedDocument>) {
+        if (documents.isEmpty()) return
+        val current = _messages.value[conversationId] ?: emptyList()
+        val newMessages = documents.mapIndexed { index, doc ->
+            Message(id = current.size + 1 + index, text = doc.name, isMine = true, attachmentName = doc.name)
+        }
+        _messages.value = _messages.value + (conversationId to (current + newMessages))
+
+        val preview = if (documents.size == 1) "You shared ${documents[0].name}"
+        else "You shared ${documents.size} documents"
+        val updated = _conversations.value
+            .find { it.id == conversationId }
+            ?.copy(lastMessage = preview, time = "Now")
         if (updated != null) {
             _conversations.value = listOf(updated) + _conversations.value.filter { it.id != conversationId }
         }

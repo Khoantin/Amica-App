@@ -21,11 +21,13 @@ import androidx.compose.ui.unit.dp
 fun MessageThreadScreen(
     contactName: String,
     messages: List<Message>,
+    documents: List<SharedDocument> = sampleDocuments,
     onBack: () -> Unit = {},
     onSend: (String) -> Unit = {},
-    onAttachClick: () -> Unit = {}
+    onShareDocuments: (List<SharedDocument>) -> Unit = {}
 ) {
     var draft by remember { mutableStateOf("") }
+    var showShareSheet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(messages.size) {
@@ -52,7 +54,7 @@ fun MessageThreadScreen(
                     .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onAttachClick) {
+                IconButton(onClick = { showShareSheet = true }) {
                     Icon(Icons.Default.Add, contentDescription = "Share document")
                 }
                 OutlinedTextField(
@@ -76,6 +78,18 @@ fun MessageThreadScreen(
             items(messages, key = { it.id }) { message -> MessageBubble(message) }
         }
     }
+
+    if (showShareSheet) {
+        DocumentShareSheet(
+            documents = documents,
+            contactName = contactName,
+            onDismiss = { showShareSheet = false },
+            onShare = { selected ->
+                onShareDocuments(selected)
+                showShareSheet = false
+            }
+        )
+    }
 }
 
 @Composable
@@ -90,7 +104,7 @@ fun MessageBubble(message: Message) {
             else MaterialTheme.colorScheme.surfaceVariant
         ) {
             Text(
-                message.text,
+                text = if (message.attachmentName != null) "📄 ${message.attachmentName}" else message.text,
                 modifier = Modifier.padding(12.dp),
                 color = if (message.isMine) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant
