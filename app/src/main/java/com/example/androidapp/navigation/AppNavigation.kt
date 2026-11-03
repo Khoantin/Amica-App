@@ -87,7 +87,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.zIndex
 import com.example.androidapp.pages.quickexit.QuickExitButton
 import androidx.compose.ui.unit.dp
-
+import com.example.androidapp.pages.messagingpage.MessagingRoot
 @Composable
 fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
@@ -884,7 +884,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("notes")
                         },
 
-                        onMessagesClick = {},
+                        onMessagesClick = { mainNavController.navigate("messages") },
 
                         onContactsClick = {
                             mainNavController.navigate("contacts")
@@ -928,7 +928,13 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         }
                     )
                 }
-
+                //messages page
+                composable("messages") {
+                    MessagingRoot(
+                        onBackClick = { mainNavController.popBackStack() },
+                        onQuickExit = { performQuickExit() }
+                    )
+                }
                 // DOCUMENTS PAGE
                 composable("documents") {
                     val documentsViewModel: DocumentsViewModel = viewModel()
@@ -1790,6 +1796,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             // Shared floating Quick Exit button
             if (
                 currentRoute != null &&
+                currentRoute != "messages" &&
                 privacyLevel != PrivacyLevel.PUBLIC
             ) {
                 QuickExitButton(

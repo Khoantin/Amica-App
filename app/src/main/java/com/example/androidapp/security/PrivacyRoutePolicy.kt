@@ -13,6 +13,7 @@ object PrivacyRoutePolicy {
             "locationSharing",
             "incomingLocationSharing",
             "accountSettings",
+            "messages",
             "accountSetup/personal",
             "accountSetup/documents",
             "accountSetup/contacts"
