@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.resources.ResourcesScreen
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import com.example.androidapp.security.voice.VoiceSafetyViewModel
 import androidx.compose.ui.Modifier
@@ -735,7 +736,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         mainNavController.navigate("contacts")
                     },
 
-                    onResourcesClick = {},
+                    onResourcesClick = {
+                        mainNavController.navigate("resources") {
+                            launchSingleTop = true
+                        }
+                    },
 
                     onDocumentsClick = {
                         mainNavController.navigate(
@@ -759,6 +764,18 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     onQuickExit = {
 
+                        performQuickExit()
+                    }
+                )
+            }
+
+            // RESOURCES PAGE
+            composable("resources") {
+                ResourcesScreen(
+                    onBack = {
+                        mainNavController.popBackStack()
+                    },
+                    onQuickExit = {
                         performQuickExit()
                     }
                 )
