@@ -59,6 +59,8 @@ import com.example.androidapp.pages.incominglocationsharing.IncomingLocationShar
 import com.example.androidapp.pages.locationsharing.LocationSharingScreen
 import com.example.androidapp.pages.login.LoginScreen
 import com.example.androidapp.pages.login.LoginViewModel
+import com.example.androidapp.pages.contacts.ContactsPage
+import com.example.androidapp.pages.contacts.ContactsViewModel
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
 import com.example.androidapp.pages.weather.PasscodeScreenWithViewModel
 import com.example.androidapp.pages.weather.PasscodeSetupScreen
@@ -496,6 +498,20 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         }
                     )
                 }
+
+        // ---------------------------------------------------------
+        // CONTACTS
+        // ---------------------------------------------------------
+
+        composable("contacts") {
+            val contactsViewModel: ContactsViewModel = viewModel()
+            ContactsPage(
+                viewModel = contactsViewModel,
+                onBackButtonClick = {
+                    mainNavController.popBackStack()
+                }
+            )
+        }
 
 
                 // ---------------------------------------------------------

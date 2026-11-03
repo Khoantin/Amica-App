@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
@@ -59,8 +58,6 @@ fun DashboardPage(
     onContactsClick: () -> Unit = {},
     onResourcesClick: () -> Unit = {},
     onDocumentsClick: () -> Unit = {},
-    onLocationSharingClick: () -> Unit = {},
-    onIncomingLocationSharingClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
     onQuickExit: () -> Unit = {},
     userName: String = ""
@@ -459,6 +456,22 @@ fun DashboardPage(
             )
 
 
+
+
+
+            // -------------------------------------------------
+            // QUICK EXIT
+            // -------------------------------------------------
+
+            QuickExitButton(
+                onClick = {
+
+                    exitButtonViewModel
+                        .onExitClicked()
+                }
+            )
+
+
             Spacer(
                 modifier =
                     Modifier.height(
@@ -629,10 +642,6 @@ fun DashboardPagePreview() {
             onResourcesClick = {},
 
             onDocumentsClick = {},
-
-            onLocationSharingClick = {},
-
-            onIncomingLocationSharingClick = {},
 
             onEmergencyClick = {},
 

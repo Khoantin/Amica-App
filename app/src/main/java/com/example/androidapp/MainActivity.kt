@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
+import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.navigation.AppNavigation
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.PrivacyInteractionTracking
