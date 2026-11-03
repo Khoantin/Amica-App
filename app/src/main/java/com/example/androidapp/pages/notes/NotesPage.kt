@@ -10,9 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +30,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import coil.compose.AsyncImage
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import java.io.File
 
 // ---------------------------------------------------------
 // NAVIGATION
@@ -69,6 +76,10 @@ fun NotesPage(
 
     val context = LocalContext.current
     val onExternalInteractionChanged = LocalPrivacyExternalInteraction.current
+
+    LaunchedEffect(Unit) {
+        viewModel.initContext(context)
+    }
 
     val attachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -138,12 +149,10 @@ fun NotesPage(
                 NoteEditorScreen(
                     title = viewModel.draftTitle,
                     content = viewModel.draftContent,
-                    location = viewModel.draftLocation,
                     attachments = viewModel.draftAttachments,
                     errorMessage = viewModel.editorError,
                     onTitleChange = viewModel::updateTitle,
                     onContentChange = viewModel::updateContent,
-                    onLocationChange = viewModel::updateLocation,
                     onRemoveAttachment = viewModel::removeAttachment,
                     onAddAttachmentsClick = {
                         onExternalInteractionChanged(true)
@@ -160,8 +169,10 @@ fun NotesPage(
                     },
                     onBackClick = back,
                     onSaveClick = {
-                        if (viewModel.saveDraft()) {
-                            destination = editorReturn
+                        viewModel.saveDraft(context) { success ->
+                            if (success) {
+                                destination = editorReturn
+                            }
                         }
                     },
                     isEditing = editingExisting
@@ -269,8 +280,7 @@ fun NotesListScreen(
 
     val visibleNotes = notes.filter { note ->
         note.title.contains(query, ignoreCase = true) ||
-                note.content.contains(query, ignoreCase = true) ||
-                note.location.contains(query, ignoreCase = true)
+                note.content.contains(query, ignoreCase = true)
     }.sortedByDescending { it.updatedAt }
 
     NotesScreenLayout(
@@ -407,49 +417,45 @@ private fun NoteCard(
                 }
             }
 
-            NotesSupportingText(
-                "Created: ${formatTimestamp(note.createdAt)}"
-            )
-
-            if (note.location.isNotBlank()) {
-                NotesSupportingText("Location: ${note.location}")
-            }
-
             Text(
                 text = note.content,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                overflow = TextOverflow.Ellipsis
             )
 
-            if (note.attachments.isNotEmpty()) {
-                NotesSupportingText(
-                    "${note.attachments.size} attachment(s)"
-                )
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                NotesSupportingText(formatTimestamp(note.updatedAt))
+
+                if (note.attachments.isNotEmpty()) {
+                    NotesSupportingText("${note.attachments.size} attachment(s)")
+                }
             }
         }
     }
 }
 
 // ---------------------------------------------------------
-// CREATE / EDIT NOTE
+// NOTE EDITOR SCREEN
 // ---------------------------------------------------------
 
 @Composable
 fun NoteEditorScreen(
     title: String,
     content: String,
-    location: String,
     attachments: List<NoteAttachment>,
     errorMessage: String?,
     onTitleChange: (String) -> Unit,
     onContentChange: (String) -> Unit,
-    onLocationChange: (String) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onAddAttachmentsClick: () -> Unit,
     onBackClick: () -> Unit,
     onSaveClick: () -> Unit,
-    isEditing: Boolean = false
+    isEditing: Boolean
 ) {
     var selectedAttachment by remember {
         mutableStateOf<NoteAttachment?>(null)
@@ -462,16 +468,7 @@ fun NoteEditorScreen(
         OutlinedTextField(
             value = title,
             onValueChange = onTitleChange,
-            label = { Text("Title *") },
-            singleLine = true,
-            isError = errorMessage != null && title.isBlank(),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = location,
-            onValueChange = onLocationChange,
-            label = { Text("Location (optional)") },
+            label = { Text("Title") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -479,17 +476,10 @@ fun NoteEditorScreen(
         OutlinedTextField(
             value = content,
             onValueChange = onContentChange,
-            label = { Text("Note content *") },
-            placeholder = { Text("Write your note here...") },
-            isError = errorMessage != null && content.isBlank(),
+            label = { Text("Note content") },
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 240.dp)
-        )
-
-        NotesSupportingText(
-            "Creation time is added automatically. " +
-                    "Editing preserves the original creation time."
+                .heightIn(min = 160.dp)
         )
 
         NotesSectionTitle("Attachments (optional)")
@@ -575,12 +565,6 @@ fun NoteDetailsScreen(
                 )
             }
 
-            if (note.location.isNotBlank()) {
-                NotesSupportingText(
-                    "Location: ${note.location}"
-                )
-            }
-
             Text(
                 text = note.content,
                 fontSize = 16.sp,
@@ -634,6 +618,21 @@ fun NoteDetailsScreen(
 }
 
 // ---------------------------------------------------------
+// IMAGE ATTACHMENT HELPER
+// ---------------------------------------------------------
+
+private fun isImageAttachment(attachment: NoteAttachment): Boolean {
+    val name = attachment.name.lowercase()
+    val uri = attachment.uri.lowercase()
+    val onlineUrl = (attachment.onlineUrl ?: "").lowercase()
+
+    val extensions = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic")
+    val hasExt = extensions.any { ext -> name.contains(ext) || uri.contains(ext) || onlineUrl.contains(ext) }
+
+    return hasExt || uri.contains("image") || uri.contains("photo") || name.contains("image") || name.contains("photo") || name.contains("img")
+}
+
+// ---------------------------------------------------------
 // ATTACHMENT COMPONENT
 // ---------------------------------------------------------
 
@@ -655,6 +654,59 @@ private fun AttachmentRow(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
+
+            if (isImageAttachment(attachment)) {
+                val file = remember(attachment.uri) {
+                    try {
+                        val parsed = Uri.parse(attachment.uri)
+                        if (parsed.scheme == "file") {
+                            File(parsed.path ?: "")
+                        } else null
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+
+                if (file != null && file.exists()) {
+                    val bitmap = remember(file.absolutePath) {
+                        try {
+                            BitmapFactory.decodeFile(file.absolutePath)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = attachment.name,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        val model = if (!attachment.onlineUrl.isNullOrBlank()) attachment.onlineUrl else Uri.parse(attachment.uri)
+                        AsyncImage(
+                            model = model,
+                            contentDescription = attachment.name,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                } else {
+                    val model = if (!attachment.onlineUrl.isNullOrBlank()) attachment.onlineUrl else Uri.parse(attachment.uri)
+                    AsyncImage(
+                        model = model,
+                        contentDescription = attachment.name,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -705,7 +757,61 @@ private fun AttachmentDetailsDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(attachment.name)
-                Text("Open this file with a compatible app.")
+
+                if (isImageAttachment(attachment)) {
+                    val file = remember(attachment.uri) {
+                        try {
+                            val parsed = Uri.parse(attachment.uri)
+                            if (parsed.scheme == "file") {
+                                File(parsed.path ?: "")
+                            } else null
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+
+                    if (file != null && file.exists()) {
+                        val bitmap = remember(file.absolutePath) {
+                            try {
+                                BitmapFactory.decodeFile(file.absolutePath)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = attachment.name,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(240.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            val model = if (!attachment.onlineUrl.isNullOrBlank()) attachment.onlineUrl else Uri.parse(attachment.uri)
+                            AsyncImage(
+                                model = model,
+                                contentDescription = attachment.name,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(240.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                    } else {
+                        val model = if (!attachment.onlineUrl.isNullOrBlank()) attachment.onlineUrl else Uri.parse(attachment.uri)
+                        AsyncImage(
+                            model = model,
+                            contentDescription = attachment.name,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(240.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                } else {
+                    Text("Open this file with a compatible app.")
+                }
 
                 error?.let { message ->
                     Text(
@@ -762,55 +868,10 @@ private fun DiscardChangesDialog(
         },
         dismissButton = {
             TextButton(onClick = onKeepEditing) {
-                Text("Keep Editing")
+                Text("Keep editing", color = MaterialTheme.colorScheme.primary)
             }
         }
     )
-}
-
-// ---------------------------------------------------------
-// SHARED SCREEN LAYOUT
-// ---------------------------------------------------------
-
-@Composable
-private fun NotesScreenLayout(
-    title: String,
-    onBackClick: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            TextButton(
-                onClick = onBackClick,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Text(
-                    text = "←",
-                    fontSize = 32.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            Text(
-                text = title,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            content()
-        }
-    }
 }
 
 // ---------------------------------------------------------
@@ -897,12 +958,58 @@ private fun NotesSecondaryButton(
     }
 }
 
-// ---------------------------------------------------------
-// TIMESTAMP
-// ---------------------------------------------------------
-
 private fun formatTimestamp(value: Long): String {
     return NoteTimestamp.format(value)
+}
+
+// ---------------------------------------------------------
+// SCREEN LAYOUT
+// ---------------------------------------------------------
+
+@Composable
+private fun NotesScreenLayout(
+    title: String,
+    onBackClick: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = onBackClick,
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text(
+                    text = "←",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Text(
+                text = title,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        content()
+    }
 }
 
 // ---------------------------------------------------------
@@ -921,23 +1028,29 @@ private fun attachmentFromUri(
             null,
             null
         )?.use { cursor ->
-            val index = cursor.getColumnIndex(
-                OpenableColumns.DISPLAY_NAME
-            )
-
-            if (index >= 0 && cursor.moveToFirst()) {
-                cursor.getString(index)
-            } else {
-                null
-            }
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
         }
     } catch (_: Exception) {
         null
+    } ?: "Attachment"
+
+    // Copy to internal filesDir so URI read permission never expires and previews load 100% reliably
+    val localUriString = try {
+        val destFile = File(context.filesDir, "attach_${System.currentTimeMillis()}_$name")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            destFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        Uri.fromFile(destFile).toString()
+    } catch (_: Exception) {
+        uri.toString()
     }
 
     return NoteAttachment(
-        uri = uri.toString(),
-        name = name ?: "Selected attachment"
+        uri = localUriString,
+        name = name
     )
 }
 
@@ -952,208 +1065,14 @@ private fun openAttachment(
 ): String? {
     return try {
         val uri = Uri.parse(attachment.uri)
-
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(
-                uri,
-                context.contentResolver.getType(uri) ?: "*/*"
-            )
+            setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-
         launch(intent)
         null
-    } catch (_: ActivityNotFoundException) {
-        "No compatible app is available to open this file."
-    } catch (_: SecurityException) {
-        "File access has expired. Please select the file again."
     } catch (_: Exception) {
         "This file could not be opened."
     }
 }
 
-// ---------------------------------------------------------
-// PREVIEW SAMPLE DATA
-// ---------------------------------------------------------
-
-private fun previewNote(): NoteEntry {
-    return NoteEntry(
-        id = 1L,
-        title = "Appointment Notes",
-        content = "I wrote down important details I want to remember.",
-        location = "Community Centre",
-        createdAt = 1792418400000L,
-        updatedAt = 1792422000000L,
-        attachments = listOf(
-            NoteAttachment(
-                uri = "content://preview/document",
-                name = "AppointmentDetails.pdf"
-            )
-        )
-    )
-}
-
-// ---------------------------------------------------------
-// PREVIEW 1: MAIN NOTES PAGE
-// ---------------------------------------------------------
-
-@Preview(
-    name = "01 Notes Page",
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-private fun NotesPagePreview() {
-    AndroidAppTheme {
-        val model = remember { NotesViewModel() }
-        NotesPage(viewModel = model)
-    }
-}
-
-// ---------------------------------------------------------
-// PREVIEW 2: POPULATED NOTES LIST
-// ---------------------------------------------------------
-
-@Preview(
-    name = "02 Notes List",
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-private fun NotesListPreview() {
-    AndroidAppTheme {
-        var search by remember { mutableStateOf("") }
-
-        NotesListScreen(
-            notes = listOf(previewNote()),
-            searchQuery = search,
-            onSearchChange = { search = it },
-            onBackClick = {},
-            onNewNoteClick = {},
-            onNoteClick = {},
-            onEditClick = {}
-        )
-    }
-}
-
-// ---------------------------------------------------------
-// PREVIEW 3: NEW NOTE
-// ---------------------------------------------------------
-
-@Preview(
-    name = "03 New Note",
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-private fun NewNotePreview() {
-    AndroidAppTheme {
-        var title by remember { mutableStateOf("") }
-        var content by remember { mutableStateOf("") }
-        var location by remember { mutableStateOf("") }
-
-        NoteEditorScreen(
-            title = title,
-            content = content,
-            location = location,
-            attachments = emptyList(),
-            errorMessage = null,
-            onTitleChange = { title = it },
-            onContentChange = { content = it },
-            onLocationChange = { location = it },
-            onRemoveAttachment = {},
-            onAddAttachmentsClick = {},
-            onBackClick = {},
-            onSaveClick = {}
-        )
-    }
-}
-
-// ---------------------------------------------------------
-// PREVIEW 4: EDIT NOTE
-// ---------------------------------------------------------
-
-@Preview(
-    name = "04 Edit Note",
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-private fun EditNotePreview() {
-    AndroidAppTheme {
-        var title by remember { mutableStateOf(previewNote().title) }
-        var content by remember { mutableStateOf(previewNote().content) }
-        var location by remember { mutableStateOf(previewNote().location) }
-        var attachments by remember {
-            mutableStateOf(previewNote().attachments)
-        }
-
-        NoteEditorScreen(
-            title = title,
-            content = content,
-            location = location,
-            attachments = attachments,
-            errorMessage = null,
-            onTitleChange = { title = it },
-            onContentChange = { content = it },
-            onLocationChange = { location = it },
-            onRemoveAttachment = { uri ->
-                attachments = attachments.filterNot { it.uri == uri }
-            },
-            onAddAttachmentsClick = {},
-            onBackClick = {},
-            onSaveClick = {},
-            isEditing = true
-        )
-    }
-}
-
-// ---------------------------------------------------------
-// PREVIEW 5: NOTE DETAILS
-// ---------------------------------------------------------
-
-@Preview(
-    name = "05 Note Details",
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-private fun NoteDetailsPreview() {
-    AndroidAppTheme {
-        NoteDetailsScreen(
-            note = previewNote(),
-            onBackClick = {},
-            onEditClick = {}
-        )
-    }
-}
-
-// ---------------------------------------------------------
-// PREVIEW 6: EMPTY NOTES
-// ---------------------------------------------------------
-
-@Preview(
-    name = "06 Empty Notes",
-    showBackground = true,
-    widthDp = 412,
-    heightDp = 892
-)
-@Composable
-private fun EmptyNotesPreview() {
-    AndroidAppTheme {
-        NotesListScreen(
-            notes = emptyList(),
-            searchQuery = "",
-            onSearchChange = {},
-            onBackClick = {},
-            onNewNoteClick = {},
-            onNoteClick = {},
-            onEditClick = {}
-        )
-    }
-}

@@ -14,8 +14,11 @@ data class AccountInformation(
 data class UserDocument(
     val id: String = "",
     val name: String = "",
-    val type: String = "",
-    val storagePath: String = ""
+    val type: String = "Identification",
+    val storagePath: String = "",
+    val onlineUrl: String? = null,
+    val uploadedAt: Long = System.currentTimeMillis(),
+    val sharedWithSupport: Boolean = false
 )
 
 data class UserSettings(

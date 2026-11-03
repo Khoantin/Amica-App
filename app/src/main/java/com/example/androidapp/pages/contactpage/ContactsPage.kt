@@ -39,7 +39,8 @@ private enum class ContactsDestination {
 @Composable
 fun ContactsPage(
     viewModel: ContactsViewModel,
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    onSupportRequestsClick: () -> Unit = {}
 ) {
     var destination by remember {
         mutableStateOf(ContactsDestination.LIST)
@@ -95,6 +96,7 @@ fun ContactsPage(
             ContactsDestination.LIST -> {
                 ContactsListScreen(
                     contacts = viewModel.visibleContacts(),
+                    onSupportRequestsClick = onSupportRequestsClick,
                     searchQuery = viewModel.searchQuery,
                     selectedTab = viewModel.selectedTab,
                     onSearchChange = viewModel::updateSearch,
@@ -287,7 +289,8 @@ fun ContactsListScreen(
     onAddClick: () -> Unit,
     onContactClick: (ContactEntry) -> Unit,
     onEditClick: (ContactEntry) -> Unit,
-    onDeleteClick: (ContactEntry) -> Unit
+    onDeleteClick: (ContactEntry) -> Unit,
+    onSupportRequestsClick: () -> Unit = {}
 ) {
     ContactsScreenLayout(
         title = "Contacts",
@@ -325,6 +328,37 @@ fun ContactsListScreen(
                         Text(title)
                     }
                 )
+            }
+        }
+
+        if (selectedTab == 3) {
+            ElevatedCard(
+                onClick = onSupportRequestsClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement =
+                        Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Support Requests",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Text(
+                        text = "Review and manage incoming " +
+                                "support connection requests.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+
+                    Text(
+                        text = "View Requests",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 

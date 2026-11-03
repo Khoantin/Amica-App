@@ -17,10 +17,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
@@ -450,7 +450,7 @@ fun DashboardPage(
                     "View locations shared with you",
 
                 icon =
-                    Icons.Outlined.LocationOn,
+                    Icons.Filled.LocationOn,
 
                 modifier =
                     Modifier.fillMaxWidth(),
@@ -460,12 +460,7 @@ fun DashboardPage(
             )
 
 
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        24.dp
-                    )
-            )
+
 
 
             // -------------------------------------------------
@@ -493,7 +488,7 @@ fun DashboardPage(
 
 
 @Composable
-private fun DashboardTile(
+internal fun DashboardTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
@@ -651,10 +646,6 @@ fun DashboardPagePreview() {
             onResourcesClick = {},
 
             onDocumentsClick = {},
-
-            onLocationSharingClick = {},
-
-            onIncomingLocationSharingClick = {},
 
             onEmergencyClick = {},
 
