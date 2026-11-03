@@ -1,51 +1,57 @@
 package com.example.androidapp.pages.messagingpage
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.utils.NoteTimestamp
 
 @Composable
-fun MessagingRoot(
-    viewModel: MessagingViewModel = viewModel(),
-    onBackClick: () -> Unit = {},
-    onQuickExit: () -> Unit = {}
-) {
+fun MessagingRoot(viewModel: MessagingViewModel = viewModel()) {
     val context = LocalContext.current
-    val inbox = viewModel.inbox
-    val openId = viewModel.openConversationId
-    val open = inbox.conversations.firstOrNull { it.id == openId }
+    val conversations by viewModel.conversations.collectAsState()
+    val messages by viewModel.messages.collectAsState()
+    var openConversation by remember { mutableStateOf<Conversation?>(null) }
+    var documents by remember { mutableStateOf<List<SharedDocument>>(emptyList()) }
 
-    // If the connection disappears while a thread is open, return to the inbox.
-    LaunchedEffect(openId, open, inbox.isLoading) {
-        if (openId != null && open == null && !inbox.isLoading) {
-            viewModel.closeConversation()
-        }
+    LaunchedEffect(Unit) {
+        documents = runCatching {
+            SettingsRepository(context).getUploadedDocuments().map { doc ->
+                SharedDocument(
+                    id = doc.id,
+                    name = doc.name,
+                    category = doc.type,
+                    uploadedDate = NoteTimestamp.format(doc.uploadedAt)
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
-    if (open == null) {
-        BackHandler(onBack = onBackClick)
+    val current = openConversation
+    if (current == null) {
         ConversationListScreen(
-            state = inbox,
-            onConversationClick = { viewModel.openConversation(it.id) },
-            onBackClick = onBackClick,
-            onQuickExit = onQuickExit
+            conversations = conversations,
+            onConversationClick = { openConversation = it },
+            onDelete = { viewModel.deleteConversation(it) },
+            onArchive = { viewModel.archiveConversation(it) },
+            onUnarchive = { viewModel.unarchiveConversation(it) }
         )
     } else {
-        BackHandler { viewModel.closeConversation() }
+        BackHandler { openConversation = null }
         MessageThreadScreen(
-            contactName = open.otherName,
-            state = viewModel.thread,
-            onBack = { viewModel.closeConversation() },
-            onQuickExit = onQuickExit,
-            onSend = { text, attachment, onAccepted ->
-                viewModel.sendMessage(text, attachment, onAccepted)
-            },
-            onOpenAttachment = { attachment, onReady ->
-                viewModel.openAttachment(attachment, context.cacheDir, onReady)
-            },
-            onDismissSendError = { viewModel.clearSendError() }
+            contactName = current.name,
+            messages = messages[current.id] ?: emptyList(),
+            documents = documents,
+            onBack = { openConversation = null },
+            onSend = { viewModel.sendMessage(current.id, it) },
+            onShareDocuments = { viewModel.shareDocuments(current.id, it) }
         )
     }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true)
+@Composable
+fun MessagingRootPreview() {
+    MessagingRoot()
 }
