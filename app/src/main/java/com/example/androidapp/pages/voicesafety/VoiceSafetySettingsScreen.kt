@@ -218,7 +218,13 @@ fun VoiceSafetySettingsScreen(
             }) { Text("Save Phrases") }
             Text("Duress sharing", style = MaterialTheme.typography.titleMedium)
             Text("Before enabling: save linked recipients in Location Sharing and grant location permission there. Then saying your duress phrase through WeatherNow's Voice button creates an emergency event and shares your location with those recipients.")
-            Text("Location updates pause when the app is backgrounded. This version does not restore the voice session after the app process is killed. It does not send push notifications or SMS.")
+            Text(
+                "Location sharing can continue while the app is in the background " +
+                        "using a foreground service. If Android stops the service, reopen " +
+                        "the app to attempt to resume an active saved session. " +
+                        "Use your cancel phrase or Cancel Session to stop sharing. " +
+                        "This version does not send push notifications or SMS."
+            )
             Text("Enable duress phrase for this app session")
             Switch(
                 checked = duressEnabled,
