@@ -1,5 +1,10 @@
 package com.example.androidapp.pages.resources
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import java.net.URI
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +28,7 @@ private val regions = linkedMapOf(
 
 private val needs = linkedMapOf(
     ALL to "All resources",
+    "GENERAL" to "Find local services",
     "HOUSING" to "Somewhere to stay",
     "CONVERSATION" to "Someone to talk to",
     "ESSENTIALS" to "Food and essentials"
@@ -42,8 +48,34 @@ private data class SupportResource(
     val summary: String,
     val contactMethods: List<String>,
     val exampleProcess: String,
-    val isDemo: Boolean
+    val isDemo: Boolean,
+    val websiteUrl: String?,
+    val phoneNumber: String?,
+    val hoursNote: String?,
+    val lastReviewed: String?
 )
+
+// Optional contact fields are validated independently: a bad contact value
+// hides that action without hiding an otherwise valid listing.
+private fun validWebsite(value: String?): String? {
+    val cleaned = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching {
+        val uri = URI(cleaned)
+        cleaned.takeIf {
+            uri.scheme.equals("https", ignoreCase = true) &&
+                    !uri.host.isNullOrBlank() &&
+                    uri.rawUserInfo == null &&
+                    (uri.port == -1 || uri.port == 443)
+        }
+    }.getOrNull()
+}
+
+private fun validPhone(value: String?): String? {
+    val cleaned = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (!cleaned.matches(Regex("[+0-9() .-]+"))) return null
+    val normalized = cleaned.filter { it in '0'..'9' || it == '+' }
+    return normalized.takeIf { it.matches(Regex("[+]?[0-9]{3,15}")) }
+}
 
 // Reject malformed records instead of displaying misleading details.
 private fun parseResource(
@@ -84,7 +116,11 @@ private fun parseResource(
         summary = summary,
         contactMethods = contactMethods,
         exampleProcess = process,
-        isDemo = isDemo
+        isDemo = isDemo,
+        websiteUrl = validWebsite(text("websiteUrl")),
+        phoneNumber = validPhone(text("phoneNumber")),
+        hoursNote = text("hoursNote"),
+        lastReviewed = text("lastReviewed")
     )
 }
 
@@ -295,6 +331,7 @@ private fun RegionResourcesContent(
                     ResourceDetails(
                         resource = selectedResource,
                         regionName = regions[regionId].orEmpty(),
+                        onQuickExit = onQuickExit,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -544,9 +581,14 @@ private fun ResourceDropdown(
 private fun ResourceDetails(
     resource: SupportResource,
     regionName: String,
+    onQuickExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val initialMessage = when (resource.need) {
+        "GENERAL" ->
+            "Hi, I'm looking for local support services. Could you help " +
+                    "me find options in my community and explain how to access them?"
+
         "HOUSING" ->
             "Hi, I'm looking for information about temporary " +
                     "accommodation. Could you explain your options " +
@@ -605,6 +647,17 @@ private fun ResourceDetails(
 
         Text(resource.exampleProcess)
 
+        if (!resource.isDemo) {
+            resource.hoursNote?.let { Text("Service hours: $it") }
+            resource.lastReviewed?.let {
+                Text("Listing checked: $it. Details can change; confirm with the provider.")
+            }
+        }
+
+        key(resource.websiteUrl, resource.phoneNumber, resource.isDemo, resource.contactMethods) {
+            ResourceContactActions(resource, onQuickExit)
+        }
+
         if (resource.isDemo) {
             Text(
                 "Real hours, costs, eligibility and availability " +
@@ -660,8 +713,119 @@ private fun ResourceDetails(
         }
 
         Text(
-            "This version does not launch calls, messages or websites.",
+            "Your opening message stays on this page. It is not passed to the website or dialler.",
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+// Confirmation stays inside the protected screen, avoiding a separate dialog
+// window that could activate the existing focus-loss privacy guard.
+@Composable
+private fun ResourceContactActions(
+    resource: SupportResource,
+    onQuickExit: () -> Unit
+) {
+    if (resource.isDemo) return
+
+    val context = LocalContext.current
+    val website = resource.websiteUrl
+    val phone = resource.phoneNumber?.takeIf { "PHONE" in resource.contactMethods }
+    var pendingAction by remember { mutableStateOf<String?>(null) }
+    var launchError by remember { mutableStateOf<String?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Contact this service", style = MaterialTheme.typography.titleMedium)
+
+        if (website == null && phone == null) {
+            Text("No usable website or phone number has been added to this listing yet.")
+        }
+
+        website?.let { url ->
+            Text(url)
+            OutlinedButton(onClick = {
+                pendingAction = "website"
+                launchError = null
+            }) {
+                Text("Open website")
+            }
+        }
+
+        phone?.let { number ->
+            OutlinedButton(onClick = {
+                pendingAction = "phone"
+                launchError = null
+            }) {
+                Text("Call $number — open dialler")
+            }
+        }
+
+        val action = pendingAction
+        if (action != null) {
+            val isWebsite = action == "website"
+            val target = if (isWebsite) website else phone
+            if (target != null) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            if (isWebsite) "Open this website?" else "Open the phone dialler?",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(target)
+                        Text(
+                            "This opens another app. D.E.A.L.S. will return to WeatherNow " +
+                                    "and clear your draft message. Its privacy protections " +
+                                    "do not cover the other app."
+                        )
+                        Text(
+                            if (isWebsite) {
+                                "The website may appear in browser history."
+                            } else {
+                                "No call is placed automatically. If you place a call, " +
+                                        "it may appear in call history or phone records."
+                            }
+                        )
+                        Button(onClick = {
+                            // Revalidate at launch, and never pass the user's draft.
+                            val destination = if (isWebsite) validWebsite(target) else validPhone(target)
+                            if (destination == null) {
+                                pendingAction = null
+                                launchError = "This contact detail is not valid."
+                            } else {
+                                val intent = if (isWebsite) {
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(destination)).apply {
+                                        addCategory(Intent.CATEGORY_BROWSABLE)
+                                    }
+                                } else {
+                                    Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", destination, null))
+                                }
+                                pendingAction = null
+                                val launched = try {
+                                    context.startActivity(intent)
+                                    true
+                                } catch (_: ActivityNotFoundException) {
+                                    launchError = "No app is available to open this contact option."
+                                    false
+                                } catch (_: SecurityException) {
+                                    launchError = "This device could not open this contact option."
+                                    false
+                                }
+                                if (launched) onQuickExit()
+                            }
+                        }) {
+                            Text(if (isWebsite) "Continue to website" else "Continue to dialler")
+                        }
+                        TextButton(onClick = { pendingAction = null }) {
+                            Text("Stay here")
+                        }
+                    }
+                }
+            }
+        }
+
+        launchError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
