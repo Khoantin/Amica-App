@@ -1,187 +1,257 @@
 package com.example.androidapp.pages.resources
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.BackHandler
 import com.example.androidapp.security.trackPrivacyInteraction
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
 
-private const val ALL_NEEDS = "All resources"
-private const val ALL_METHODS = "Any contact method"
+private const val ALL = "All"
 
-private enum class ResourceNeed(val label: String) {
-    HOUSING("Somewhere to stay"),
-    CONVERSATION("Someone to talk to"),
-    ESSENTIALS("Food and essentials")
-}
+private val regions = linkedMapOf(
+    "CA-AB" to "Alberta",
+    "CA-BC" to "British Columbia"
+)
 
-private enum class ContactMethod(val label: String) {
-    PHONE("Phone"),
-    TEXT("Text-based contact"),
-    IN_PERSON("In person")
-}
+private val needs = linkedMapOf(
+    ALL to "All resources",
+    "HOUSING" to "Somewhere to stay",
+    "CONVERSATION" to "Someone to talk to",
+    "ESSENTIALS" to "Food and essentials"
+)
+
+private val methods = linkedMapOf(
+    ALL to "Any contact method",
+    "PHONE" to "Phone",
+    "TEXT" to "Text-based contact",
+    "IN_PERSON" to "In person"
+)
 
 private data class SupportResource(
     val id: String,
     val name: String,
-    val region: String,
-    val need: ResourceNeed,
+    val need: String,
     val summary: String,
-    val contactMethods: List<ContactMethod>,
-    val exampleProcess: String
+    val contactMethods: List<String>,
+    val exampleProcess: String,
+    val isDemo: Boolean
 )
 
-// Fictional examples only. This list is not an admin publishing system.
-private val demoResources = listOf(
-    SupportResource(
-        id = "demo-ab-housing",
-        name = "Demo Alberta Housing Support",
-        region = "Alberta",
-        need = ResourceNeed.HOUSING,
-        summary = "Example support for exploring temporary accommodation.",
-        contactMethods = listOf(
-            ContactMethod.PHONE,
-            ContactMethod.TEXT
-        ),
-        exampleProcess = "In this fictional example, someone asks about " +
-                "your accommodation needs and explains possible next steps."
-    ),
-    SupportResource(
-        id = "demo-ab-conversation",
-        name = "Demo Alberta Conversation Support",
-        region = "Alberta",
-        need = ResourceNeed.CONVERSATION,
-        summary = "Example support for discussing your options.",
-        contactMethods = listOf(ContactMethod.TEXT),
-        exampleProcess = "In this fictional example, a text conversation " +
-                "starts with what you would like help understanding."
-    ),
-    SupportResource(
-        id = "demo-ab-essentials",
-        name = "Demo Alberta Community Essentials",
-        region = "Alberta",
-        need = ResourceNeed.ESSENTIALS,
-        summary = "Example support for finding food and essential supplies.",
-        contactMethods = listOf(ContactMethod.IN_PERSON),
-        exampleProcess = "In this fictional example, a visitor asks " +
-                "about available supplies and access requirements."
-    ),
-    SupportResource(
-        id = "demo-bc-housing",
-        name = "Demo BC Housing Support",
-        region = "British Columbia",
-        need = ResourceNeed.HOUSING,
-        summary = "Example support for asking about accommodation options.",
-        contactMethods = listOf(ContactMethod.PHONE),
-        exampleProcess = "In this fictional example, a phone conversation " +
-                "covers accommodation options and how to request support."
-    ),
-    SupportResource(
-        id = "demo-bc-conversation",
-        name = "Demo BC Conversation Support",
-        region = "British Columbia",
-        need = ResourceNeed.CONVERSATION,
-        summary = "Example support for talking through available services.",
-        contactMethods = listOf(
-            ContactMethod.PHONE,
-            ContactMethod.TEXT
-        ),
-        exampleProcess = "In this fictional example, someone explains " +
-                "the service and asks what you would like to discuss."
-    ),
-    SupportResource(
-        id = "demo-bc-essentials",
-        name = "Demo BC Community Essentials",
-        region = "British Columbia",
-        need = ResourceNeed.ESSENTIALS,
-        summary = "Example support for exploring food and essential supplies.",
-        contactMethods = listOf(
-            ContactMethod.PHONE,
-            ContactMethod.IN_PERSON
-        ),
-        exampleProcess = "In this fictional example, someone explains " +
-                "what supplies may be available and how to access them."
+// Reject malformed records instead of displaying misleading details.
+private fun parseResource(
+    document: DocumentSnapshot
+): SupportResource? {
+    val data = document.data ?: return null
+
+    fun text(field: String): String? =
+        (data[field] as? String)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    if (data["published"] != true) return null
+
+    val name = text("name") ?: return null
+    val need = text("need") ?: return null
+    val summary = text("summary") ?: return null
+    val process = text("exampleProcess") ?: return null
+    val isDemo = data["isDemo"] as? Boolean ?: return null
+
+    if (need == ALL || need !in needs) return null
+
+    val rawMethods = data["contactMethods"] as? List<*>
+        ?: return null
+
+    if (rawMethods.isEmpty()) return null
+
+    val contactMethods = rawMethods.map { value ->
+        val method = value as? String ?: return null
+        if (method == ALL || method !in methods) return null
+        method
+    }.distinct()
+
+    return SupportResource(
+        id = document.id,
+        name = name,
+        need = need,
+        summary = summary,
+        contactMethods = contactMethods,
+        exampleProcess = process,
+        isDemo = isDemo
     )
-)
+}
 
 @Composable
 fun ResourcesScreen(
     onBack: () -> Unit,
     onQuickExit: () -> Unit
 ) {
-    // Session-only UI state; not written to disk or Firebase.
-    var selectedRegion by remember { mutableStateOf<String?>(null) }
-    var selectedNeed by remember { mutableStateOf(ALL_NEEDS) }
-    var selectedMethod by remember { mutableStateOf(ALL_METHODS) }
-    var selectedResource by remember {
-        mutableStateOf<SupportResource?>(null)
+    val auth = remember { FirebaseAuth.getInstance() }
+
+    var uid by remember {
+        mutableStateOf(auth.currentUser?.uid)
     }
 
-    val regions = listOf("Alberta", "British Columbia")
-    val needs = listOf(ALL_NEEDS) +
-            ResourceNeed.values().map { it.label }
-    val methods = listOf(ALL_METHODS) +
-            ContactMethod.values().map { it.label }
+    var regionId by remember {
+        mutableStateOf<String?>(null)
+    }
 
-    val filteredResources = demoResources.filter { resource ->
-        resource.region == selectedRegion &&
-                (selectedNeed == ALL_NEEDS ||
-                        resource.need.label == selectedNeed) &&
-                (selectedMethod == ALL_METHODS ||
-                        resource.contactMethods.any {
-                            it.label == selectedMethod
-                        })
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener {
+            uid = it.currentUser?.uid
+        }
+
+        auth.addAuthStateListener(listener)
+
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
+
+    // Changing accounts or regions disposes the previous region's state.
+    key(uid, regionId) {
+        RegionResourcesContent(
+            uid = uid,
+            regionId = regionId,
+            onRegionSelected = { regionId = it },
+            onBack = onBack,
+            onQuickExit = {
+                regionId = null
+                onQuickExit()
+            }
+        )
+    }
+}
+
+@Composable
+private fun RegionResourcesContent(
+    uid: String?,
+    regionId: String?,
+    onRegionSelected: (String) -> Unit,
+    onBack: () -> Unit,
+    onQuickExit: () -> Unit
+) {
+    val db = remember { FirebaseFirestore.getInstance() }
+
+    var resources by remember {
+        mutableStateOf<List<SupportResource>>(emptyList())
+    }
+
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var skippedRecords by remember { mutableStateOf(0) }
+    var retry by remember { mutableStateOf(0) }
+
+    var selectedNeed by remember { mutableStateOf(ALL) }
+    var selectedMethod by remember { mutableStateOf(ALL) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(uid, regionId, retry) {
+        var disposed = false
+
+        resources = emptyList()
+        selectedId = null
+        error = null
+        skippedRecords = 0
+        loading = uid != null && regionId != null
+
+        val registration =
+            if (uid != null && regionId != null) {
+                db.collection("regionalResources")
+                    .document(regionId)
+                    .collection("resources")
+                    .whereEqualTo("published", true)
+                    .addSnapshotListener(
+                        MetadataChanges.INCLUDE
+                    ) { snapshot, exception ->
+                        if (!disposed) {
+                            when {
+                                exception != null -> {
+                                    resources = emptyList()
+                                    selectedId = null
+                                    loading = false
+                                    error =
+                                        "Could not load resources " +
+                                                "(${exception.code.name}). " +
+                                                "Check your connection and access, " +
+                                                "then retry."
+                                }
+
+                                snapshot == null -> {
+                                    resources = emptyList()
+                                    selectedId = null
+                                    loading = false
+                                    error = "No response received. Please retry."
+                                }
+
+                                snapshot.metadata.isFromCache -> {
+                                    // Avoid presenting stale publication
+                                    // information as a current server result.
+                                    resources = emptyList()
+                                    selectedId = null
+                                    loading = true
+                                    error = null
+                                }
+
+                                else -> {
+                                    val parsed = snapshot.documents
+                                        .mapNotNull { parseResource(it) }
+                                        .sortedBy { it.name.lowercase() }
+
+                                    resources = parsed
+                                    skippedRecords =
+                                        snapshot.documents.size - parsed.size
+
+                                    if (
+                                        selectedId != null &&
+                                        parsed.none { it.id == selectedId }
+                                    ) {
+                                        selectedId = null
+                                    }
+
+                                    loading = false
+                                    error = null
+                                }
+                            }
+                        }
+                    }
+            } else {
+                null
+            }
+
+        onDispose {
+            disposed = true
+            registration?.remove()
+        }
+    }
+
+    val selectedResource = resources.firstOrNull {
+        it.id == selectedId
+    }
+
+    val filteredResources = resources.filter { resource ->
+        (selectedNeed == ALL || resource.need == selectedNeed) &&
+                (selectedMethod == ALL ||
+                        selectedMethod in resource.contactMethods)
     }
 
     val resetFilters: () -> Unit = {
-        selectedNeed = ALL_NEEDS
-        selectedMethod = ALL_METHODS
-    }
-
-    val leaveResources: () -> Unit = {
-        selectedResource = null
-        selectedRegion = null
-        resetFilters()
-        onBack()
-    }
-
-    val quickExit: () -> Unit = {
-        selectedResource = null
-        selectedRegion = null
-        resetFilters()
-        onQuickExit()
+        selectedNeed = ALL
+        selectedMethod = ALL
     }
 
     val handleBack: () -> Unit = {
-        if (selectedResource != null) {
-            selectedResource = null
+        if (selectedId != null) {
+            selectedId = null
         } else {
-            leaveResources()
+            onBack()
         }
     }
 
@@ -196,7 +266,6 @@ fun ResourcesScreen(
                 .imePadding()
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
-            // Navigation stays above the scrolling content.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -211,17 +280,21 @@ fun ResourcesScreen(
                     )
                 }
 
-                TextButton(onClick = quickExit) {
+                TextButton(
+                    onClick = {
+                        selectedId = null
+                        onQuickExit()
+                    }
+                ) {
                     Text("Quick Exit")
                 }
             }
 
-            val resource = selectedResource
-
-            if (resource != null) {
-                key(resource.id) {
+            if (selectedResource != null) {
+                key(selectedResource.id) {
                     ResourceDetails(
-                        resource = resource,
+                        resource = selectedResource,
+                        regionName = regions[regionId].orEmpty(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -233,149 +306,183 @@ fun ResourcesScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = "Resources",
+                        "Resources",
                         style = MaterialTheme.typography.headlineMedium
                     )
 
                     Text(
-                        text = "Help that fits right now",
+                        "Help that fits right now",
                         style = MaterialTheme.typography.titleLarge
                     )
 
                     Text(
-                        "Choose your region, then browse all resources " +
-                                "or narrow the examples by your needs."
+                        "Choose your region, then browse resources " +
+                                "or narrow them by your needs."
                     )
 
-                    Text(
-                        text = "DEMO ONLY — all organizations and service " +
-                                "details below are fictional.",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-
-                    ResourceDropdown(
-                        label = "Choose your region",
-                        selected = selectedRegion ?: "Select a region",
-                        options = regions,
-                        onSelected = {
-                            selectedRegion = it
-                            resetFilters()
-                        }
-                    )
-
-                    if (selectedRegion == null) {
-                        Text("Select a region to see demo resources.")
+                    if (uid == null) {
+                        Text("Sign in to browse regional resources.")
                     } else {
                         ResourceDropdown(
-                            label = "What do you need?",
-                            selected = selectedNeed,
-                            options = needs,
-                            onSelected = { selectedNeed = it }
+                            label = "Choose your region",
+                            selected = regionId.orEmpty(),
+                            options = regions,
+                            placeholder = "Select a region",
+                            onSelected = onRegionSelected
                         )
 
-                        ResourceDropdown(
-                            label = "How would you like to contact them?",
-                            selected = selectedMethod,
-                            options = methods,
-                            onSelected = { selectedMethod = it }
-                        )
+                        when {
+                            regionId == null -> {
+                                Text("Select a region to begin.")
+                            }
 
-                        TextButton(onClick = resetFilters) {
-                            Text("Reset filters / Browse all")
-                        }
+                            error != null -> {
+                                Text(error.orEmpty())
 
-                        Text(
-                            text = "${filteredResources.size} demo " +
-                                    "result(s) for $selectedRegion",
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                                TextButton(onClick = { retry++ }) {
+                                    Text("Retry")
+                                }
+                            }
 
-                        if (filteredResources.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement =
-                                        Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text("No matching demo resources.")
+                            loading -> {
+                                CircularProgressIndicator()
 
+                                Text(
+                                    "Waiting for current resources. " +
+                                            "An internet connection is required."
+                                )
+
+                                TextButton(onClick = { retry++ }) {
+                                    Text("Retry")
+                                }
+                            }
+
+                            else -> {
+                                if (skippedRecords > 0) {
                                     Text(
-                                        "Try another contact method or " +
-                                                "reset your filters. This demo " +
-                                                "does not represent all real " +
-                                                "support available."
+                                        "Some listings could not be " +
+                                                "displayed because their " +
+                                                "information is incomplete."
+                                    )
+                                }
+
+                                if (resources.isEmpty()) {
+                                    Text(
+                                        "No resource listings are available " +
+                                                "here yet. This does not mean " +
+                                                "support is unavailable in " +
+                                                "your region."
+                                    )
+                                } else {
+                                    if (resources.any { it.isDemo }) {
+                                        Text(
+                                            "Listings marked DEMO are " +
+                                                    "fictional, not real services.",
+                                            style = MaterialTheme.typography
+                                                .labelLarge
+                                        )
+                                    }
+
+                                    ResourceDropdown(
+                                        label = "What do you need?",
+                                        selected = selectedNeed,
+                                        options = needs,
+                                        onSelected = { selectedNeed = it }
+                                    )
+
+                                    ResourceDropdown(
+                                        label = "How would you like to contact them?",
+                                        selected = selectedMethod,
+                                        options = methods,
+                                        onSelected = { selectedMethod = it }
                                     )
 
                                     TextButton(onClick = resetFilters) {
-                                        Text("Show all in this region")
+                                        Text("Reset filters / Browse all")
                                     }
-                                }
-                            }
-                        }
 
-                        filteredResources.forEach { item ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement =
-                                        Arrangement.spacedBy(8.dp)
-                                ) {
                                     Text(
-                                        text = item.name,
+                                        "${filteredResources.size} result(s)",
                                         style = MaterialTheme.typography
                                             .titleMedium
                                     )
 
-                                    Text(
-                                        text = item.need.label,
-                                        style = MaterialTheme.typography
-                                            .labelLarge
-                                    )
+                                    if (filteredResources.isEmpty()) {
+                                        Text(
+                                            "No listings match these filters. " +
+                                                    "Try another contact method " +
+                                                    "or browse all resources."
+                                        )
+                                    }
 
-                                    Text(item.summary)
-
-                                    Text(
-                                        "Contact options: " +
-                                                item.contactMethods.joinToString {
-                                                    it.label
-                                                }
-                                    )
-
-                                    Text(
-                                        text = "Why this matches",
-                                        style = MaterialTheme.typography
-                                            .labelLarge
-                                    )
-
-                                    Text(
-                                        buildString {
-                                            append(
-                                                "Listed in the demo for " +
-                                                        item.region + "."
-                                            )
-                                            if (selectedNeed != ALL_NEEDS) {
-                                                append(
-                                                    " Matches your selected need."
-                                                )
-                                            }
-                                            if (
-                                                selectedMethod != ALL_METHODS
+                                    filteredResources.forEach { resource ->
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(16.dp),
+                                                verticalArrangement =
+                                                    Arrangement.spacedBy(8.dp)
                                             ) {
-                                                append(
-                                                    " Offers your selected " +
-                                                            "contact method in " +
-                                                            "this example."
+                                                if (resource.isDemo) {
+                                                    Text("DEMO — fictional resource")
+                                                }
+
+                                                Text(
+                                                    resource.name,
+                                                    style = MaterialTheme.typography
+                                                        .titleMedium
                                                 )
+
+                                                Text(
+                                                    needs[resource.need].orEmpty()
+                                                )
+
+                                                Text(resource.summary)
+
+                                                Text(
+                                                    "Contact options: " +
+                                                            resource.contactMethods
+                                                                .joinToString {
+                                                                    methods[it].orEmpty()
+                                                                }
+                                                )
+
+                                                Text(
+                                                    "Why this matches",
+                                                    style = MaterialTheme.typography
+                                                        .labelLarge
+                                                )
+
+                                                Text(
+                                                    buildString {
+                                                        append(
+                                                            "Listed for " +
+                                                                    regions[regionId] + "."
+                                                        )
+                                                        if (selectedNeed != ALL) {
+                                                            append(
+                                                                " Matches your need."
+                                                            )
+                                                        }
+                                                        if (selectedMethod != ALL) {
+                                                            append(
+                                                                " Lists your selected " +
+                                                                        "contact method."
+                                                            )
+                                                        }
+                                                    }
+                                                )
+
+                                                TextButton(
+                                                    onClick = {
+                                                        selectedId = resource.id
+                                                    }
+                                                ) {
+                                                    Text("View details")
+                                                }
                                             }
                                         }
-                                    )
-
-                                    TextButton(
-                                        onClick = {
-                                            selectedResource = item
-                                        }
-                                    ) {
-                                        Text("View details")
                                     }
                                 }
                             }
@@ -391,14 +498,15 @@ fun ResourcesScreen(
 private fun ResourceDropdown(
     label: String,
     selected: String,
-    options: List<String>,
+    options: Map<String, String>,
+    placeholder: String = "Select",
     onSelected: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = label,
+            label,
             style = MaterialTheme.typography.titleMedium
         )
 
@@ -407,27 +515,23 @@ private fun ResourceDropdown(
                 onClick = { expanded = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(selected)
+                Text(options[selected] ?: placeholder)
             }
 
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false }
             ) {
-                options.forEach { option ->
+                options.forEach { (id, name) ->
                     DropdownMenuItem(
                         text = {
                             Text(
-                                if (option == selected) {
-                                    "✓ $option"
-                                } else {
-                                    option
-                                }
+                                if (id == selected) "✓ $name" else name
                             )
                         },
                         onClick = {
                             expanded = false
-                            onSelected(option)
+                            onSelected(id)
                         }
                     )
                 }
@@ -439,9 +543,24 @@ private fun ResourceDropdown(
 @Composable
 private fun ResourceDetails(
     resource: SupportResource,
+    regionName: String,
     modifier: Modifier = Modifier
 ) {
-    val initialMessage = openingMessage(resource.need)
+    val initialMessage = when (resource.need) {
+        "HOUSING" ->
+            "Hi, I'm looking for information about temporary " +
+                    "accommodation. Could you explain your options " +
+                    "and how to access them?"
+
+        "CONVERSATION" ->
+            "Hi, I'd like to speak with someone about support " +
+                    "options. Could you explain how your service works?"
+
+        else ->
+            "Hi, I'm looking for help accessing food or essential " +
+                    "supplies. Could you explain what support is " +
+                    "available and any requirements?"
+    }
 
     var contactMessage by remember(resource.id) {
         mutableStateOf(initialMessage)
@@ -454,37 +573,47 @@ private fun ResourceDetails(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = resource.name,
+            resource.name,
             style = MaterialTheme.typography.headlineSmall
         )
 
-        Text(
-            text = "FICTIONAL DEMO — not a real service.",
-            style = MaterialTheme.typography.labelLarge
-        )
+        if (resource.isDemo) {
+            Text(
+                "FICTIONAL DEMO — not a real service.",
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
 
-        Text("${resource.region} · ${resource.need.label}")
+        Text("$regionName · ${needs[resource.need]}")
         Text(resource.summary)
 
         Text(
-            "Example contact options: " +
-                    resource.contactMethods.joinToString { it.label }
+            "Listed contact options: " +
+                    resource.contactMethods.joinToString {
+                        methods[it].orEmpty()
+                    }
         )
 
         Text(
-            text = "What happens next?",
+            if (resource.isDemo) {
+                "What happens next? — example only"
+            } else {
+                "What happens next?"
+            },
             style = MaterialTheme.typography.titleMedium
         )
 
         Text(resource.exampleProcess)
 
-        Text(
-            "Real contact processes, hours, costs, eligibility and " +
-                    "availability have not been verified for these examples."
-        )
+        if (resource.isDemo) {
+            Text(
+                "Real hours, costs, eligibility and availability " +
+                        "have not been verified for this fictional example."
+            )
+        }
 
         Text(
-            text = "Questions you could ask",
+            "Questions you could ask",
             style = MaterialTheme.typography.titleMedium
         )
 
@@ -496,7 +625,7 @@ private fun ResourceDetails(
         )
 
         Text(
-            text = "Help me take the first step",
+            "Help me take the first step",
             style = MaterialTheme.typography.titleMedium
         )
 
@@ -531,27 +660,8 @@ private fun ResourceDetails(
         }
 
         Text(
-            "No calls, messages or websites are launched from " +
-                    "these fictional listings.",
+            "This version does not launch calls, messages or websites.",
             style = MaterialTheme.typography.bodySmall
         )
-    }
-}
-
-private fun openingMessage(need: ResourceNeed): String {
-    return when (need) {
-        ResourceNeed.HOUSING ->
-            "Hi, I'm looking for information about temporary " +
-                    "accommodation. Could you explain your options " +
-                    "and how to access them?"
-
-        ResourceNeed.CONVERSATION ->
-            "Hi, I'd like to speak with someone about support " +
-                    "options. Could you explain how your service works?"
-
-        ResourceNeed.ESSENTIALS ->
-            "Hi, I'm looking for help accessing food or essential " +
-                    "supplies. Could you explain what support is " +
-                    "available and any requirements?"
     }
 }
