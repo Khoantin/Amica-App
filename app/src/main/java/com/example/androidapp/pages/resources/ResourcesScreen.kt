@@ -38,7 +38,8 @@ private val methods = linkedMapOf(
     ALL to "Any contact method",
     "PHONE" to "Phone",
     "TEXT" to "Text-based contact",
-    "IN_PERSON" to "In person"
+    "IN_PERSON" to "In person",
+    "WEBSITE" to "Website / online directory"
 )
 
 private data class SupportResource(
