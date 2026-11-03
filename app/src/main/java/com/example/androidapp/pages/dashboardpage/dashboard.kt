@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
+import com.example.androidapp.pages.quickexit.QuickExitButton
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.ui.theme.EmergencyRed
 
@@ -58,6 +60,8 @@ fun DashboardPage(
     onContactsClick: () -> Unit = {},
     onResourcesClick: () -> Unit = {},
     onDocumentsClick: () -> Unit = {},
+    onLocationSharingClick: () -> Unit = {},
+    onIncomingLocationSharingClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
     onQuickExit: () -> Unit = {},
     userName: String = ""
@@ -446,7 +450,7 @@ fun DashboardPage(
                     "View locations shared with you",
 
                 icon =
-                    Icons.Outlined.LocationOn,
+                    Icons.Filled.LocationOn,
 
                 modifier =
                     Modifier.fillMaxWidth(),

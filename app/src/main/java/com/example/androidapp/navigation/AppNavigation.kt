@@ -76,13 +76,13 @@ import com.example.androidapp.weather.WeatherScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.pages.notes.NotesPage
 import com.example.androidapp.pages.notes.NotesViewModel
-import com.example.androidapp.pages.contactpage.ContactsPage
-import com.example.androidapp.pages.contactpage.ContactsViewModel
 import com.example.androidapp.pages.supportdashboard.SupportDashboardPage
 import com.example.androidapp.pages.supportlinking.SupportLinkingPage
 import com.example.androidapp.pages.supportlinking.SupportLinkingViewModel
 import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsPage
 import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsViewModel
+import com.example.androidapp.pages.documents.DocumentsPage
+import com.example.androidapp.pages.documents.DocumentsViewModel
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.zIndex
 import com.example.androidapp.pages.quickexit.QuickExitButton
@@ -528,20 +528,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     )
                 }
 
-        // ---------------------------------------------------------
-        // CONTACTS
-        // ---------------------------------------------------------
-
-        composable("contacts") {
-            val contactsViewModel: ContactsViewModel = viewModel()
-            ContactsPage(
-                viewModel = contactsViewModel,
-                onBackButtonClick = {
-                    mainNavController.popBackStack()
-                }
-            )
-        }
-
 
                 // ---------------------------------------------------------
                 // PASSCODE
@@ -907,9 +893,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         onResourcesClick = {},
 
                         onDocumentsClick = {
-                            mainNavController.navigate(
-                                "accountSettings"
-                            )
+                            mainNavController.navigate("documents")
                         },
 
                         onLocationSharingClick = {
@@ -945,6 +929,18 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     )
                 }
 
+                // DOCUMENTS PAGE
+                composable("documents") {
+                    val documentsViewModel: DocumentsViewModel = viewModel()
+
+                    DocumentsPage(
+                        viewModel = documentsViewModel,
+                        onBackClick = {
+                            mainNavController.popBackStack()
+                        }
+                    )
+                }
+
                 // CONTACTS PAGE
 
                 composable("contacts") {
@@ -954,12 +950,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     ContactsPage(
                         viewModel = contactsViewModel,
 
-                        onBackClick = {
+                        onBackButtonClick = {
                             mainNavController.popBackStack()
-                        },
-
-                        onSupportRequestsClick = {
-                            mainNavController.navigate("incomingSupportRequests")
                         }
                     )
                 }
