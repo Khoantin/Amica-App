@@ -9,11 +9,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import com.example.androidapp.navigation.AppNavigation
+import com.example.androidapp.security.PrivacyInactivityTimer
+import com.example.androidapp.security.PrivacyInteractionTracking
 import com.example.androidapp.ui.theme.AndroidAppTheme
 
 class MainActivity : ComponentActivity() {
 
     private var screenshotMonitor: ScreenshotMonitor? = null
+    private val inactivityTimer = PrivacyInactivityTimer()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,9 +25,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AndroidAppTheme {
-                AppNavigation()
+                PrivacyInteractionTracking(inactivityTimer) {
+                    AppNavigation(inactivityTimer = inactivityTimer)
+                }
             }
         }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        inactivityTimer.recordInteraction()
     }
 
     override fun onStart() {
@@ -41,11 +51,18 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        inactivityTimer.setMonitoring(false)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             screenshotMonitor?.stop()
         }
 
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        inactivityTimer.dispose()
+        super.onDestroy()
     }
 
     // Created only on Android 14 and newer.

@@ -1,4 +1,7 @@
 package com.example.androidapp.pages.accountsettings
+import com.example.androidapp.security.trackPrivacyInteraction
+import android.widget.Toast
+import com.example.androidapp.security.PrivacyDialogFocus
 
 import android.net.Uri
 import android.util.Patterns
@@ -67,7 +70,9 @@ fun AccountSettingsPage(
     onUploadedDocumentsClick: () -> Unit,
     onBackButtonClick: () -> Unit,
     onQuickExit: () -> Unit,
-    onLogoutClick: () -> Unit = {}
+    onLogoutClick: () -> Unit = {},
+    onDocumentPickerActiveChange: (Boolean) -> Unit = {},
+    onVoiceSafetyClick: () -> Unit = {}
 ) {
 
     val settings = viewModel.settings
@@ -323,6 +328,23 @@ fun AccountSettingsPage(
             )
 
 
+            SettingToggleRowItem(
+                title = "Extreme Privacy",
+                isToggled = settings.extremePrivacyEnabled,
+                switched = { enabled ->
+                    viewModel.updateExtremePrivacy(enabled)
+                }
+            )
+            androidx.compose.material3.TextButton(
+                onClick = onVoiceSafetyClick
+            ) {
+                androidx.compose.material3.Text(
+                    "Voice Safety — Configure and Test"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(48.dp))
+
             // -------------------------------------------------
             // NOTIFICATIONS
             // -------------------------------------------------
@@ -449,6 +471,7 @@ fun AccountSettingsPage(
     if (showUploadedDocumentsDialog) {
 
         UploadedDocumentsDialog(
+            onDocumentPickerActiveChange = onDocumentPickerActiveChange,
 
             documents =
                 settings.uploadedDocuments,
@@ -523,6 +546,7 @@ fun AccountInformationDialog(
 
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -534,6 +558,7 @@ fun AccountInformationDialog(
         },
 
         text = {
+            PrivacyDialogFocus()
 
             Column {
 
@@ -730,6 +755,7 @@ fun ChangePasscodeDialog(
 
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
 
         onDismissRequest = onDismiss,
 
@@ -745,6 +771,7 @@ fun ChangePasscodeDialog(
 
 
         text = {
+            PrivacyDialogFocus()
 
             Column {
 
@@ -913,13 +940,15 @@ fun ChangePasscodeDialog(
 fun UploadedDocumentsDialog(
     documents: List<UserDocument>,
     onAddDocument: (UserDocument) -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDocumentPickerActiveChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
+        onDocumentPickerActiveChange(false)
         if (uri != null) {
             val fileName = getFileNameFromUri(context, uri) ?: "Uploaded Document"
             val extension = fileName.substringAfterLast('.', "").uppercase()
@@ -936,6 +965,7 @@ fun UploadedDocumentsDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
 
         onDismissRequest = onDismiss,
 
@@ -951,6 +981,7 @@ fun UploadedDocumentsDialog(
 
 
         text = {
+            PrivacyDialogFocus()
 
             Column(
                 modifier = Modifier
@@ -963,7 +994,17 @@ fun UploadedDocumentsDialog(
 
                 Button(
                     onClick = {
-                        filePickerLauncher.launch("*/*")
+                        onDocumentPickerActiveChange(true)
+                        try {
+                            filePickerLauncher.launch("*/*")
+                        } catch (exception: RuntimeException) {
+                            onDocumentPickerActiveChange(false)
+                            Toast.makeText(
+                                context,
+                                "Unable to open the file picker. Please try again.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1099,6 +1140,7 @@ fun FailedPasscodeAttemptsDialog(
     onDismiss: () -> Unit
 ) {
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -1108,6 +1150,7 @@ fun FailedPasscodeAttemptsDialog(
             )
         },
         text = {
+            PrivacyDialogFocus()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

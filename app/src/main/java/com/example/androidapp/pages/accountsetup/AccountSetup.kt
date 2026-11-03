@@ -1,6 +1,8 @@
 package com.example.androidapp.pages.accountsetup
+import com.example.androidapp.security.trackPrivacyInteraction
 import android.widget.Toast
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.data.TrustedContact
 
 import androidx.compose.foundation.background
@@ -564,25 +566,18 @@ fun DocumentsStep(
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-
-        // Also runs when the user cancels the picker.
         onDocumentPickerActiveChange(false)
-
         try {
             if (uri != null) {
-                val fileName =
-                    getFileNameFromUri(context, uri)
-                        ?: "Selected File"
-
-                val type =
-                    pendingDocumentType ?: "Document"
-
+                val fileName = getFileNameFromUri(context, uri) ?: "Selected File"
+                val type = pendingDocumentType ?: "Document"
                 onAddDocument("$type: $fileName")
             }
         } finally {
             pendingDocumentType = null
         }
     }
+
 
     Column(
         modifier = Modifier
@@ -727,16 +722,12 @@ fun DocumentsStep(
             onAddFile = {
                 pendingDocumentType = selectedDocumentType
                 selectedDocumentType = null
-
-                // Set this before launching the external picker.
                 onDocumentPickerActiveChange(true)
-
                 try {
                     filePickerLauncher.launch("*/*")
                 } catch (exception: RuntimeException) {
                     onDocumentPickerActiveChange(false)
                     pendingDocumentType = null
-
                     Toast.makeText(
                         context,
                         "Unable to open the file picker. Please try again.",
@@ -790,6 +781,7 @@ fun DocumentUploadDialog(
 ) {
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -802,6 +794,7 @@ fun DocumentUploadDialog(
         },
 
         text = {
+            PrivacyDialogFocus()
 
             Text(
                 text = "Choose a file to add to your account.",
@@ -1082,6 +1075,7 @@ fun AddTrustedContactDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -1094,6 +1088,7 @@ fun AddTrustedContactDialog(
         },
 
         text = {
+            PrivacyDialogFocus()
 
             Column {
 
@@ -1411,5 +1406,3 @@ fun AccountCreatedStepPreview() {
         AccountCreatedStep()
     }
 }
-
-

@@ -1,5 +1,6 @@
-
 package com.example.androidapp.pages.contactpage
+import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.security.PrivacyDialogFocus
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -182,6 +183,7 @@ fun ContactsPage(
 
     if (showDiscardDialog) {
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showDiscardDialog = false
             },
@@ -189,6 +191,7 @@ fun ContactsPage(
                 Text("Discard changes?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text("Your unsaved contact changes will be lost.")
             },
             confirmButton = {
@@ -224,6 +227,7 @@ fun ContactsPage(
         )
 
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showDeleteDialog = false
             },
@@ -231,6 +235,7 @@ fun ContactsPage(
                 Text("Delete contact?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text(
                     "Are you sure you want to delete " +
                             "${contact?.name ?: "this contact"}?"
@@ -412,11 +417,13 @@ private fun ContactCard(
                     }
 
                     DropdownMenu(
+                        modifier = Modifier.trackPrivacyInteraction(),
                         expanded = expanded,
                         onDismissRequest = {
                             expanded = false
                         }
                     ) {
+                        PrivacyDialogFocus()
                         DropdownMenuItem(
                             text = {
                                 Text("View Contact")
@@ -630,11 +637,13 @@ fun ContactEditorScreen(
             )
 
             ExposedDropdownMenu(
+                modifier = Modifier.trackPrivacyInteraction(),
                 expanded = relationshipExpanded,
                 onDismissRequest = {
                     relationshipExpanded = false
                 }
             ) {
+                PrivacyDialogFocus()
                 relationshipOptions.forEach { option ->
                     DropdownMenuItem(
                         text = {
@@ -1158,6 +1167,7 @@ private fun EmptyContactsPreview() {
             selectedTab = 0,
             onSearchChange = {},
             onTabChange = {},
+
             onBackClick = {},
             onAddClick = {},
             onContactClick = {},
