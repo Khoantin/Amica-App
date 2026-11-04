@@ -54,9 +54,9 @@ import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
-import com.example.androidapp.weather.WeatherScreen
+import com.example.androidapp.pages.weather.WeatherScreen
 import kotlinx.coroutines.launch
-import com.example.androidapp.weather.WeatherScreen
+import com.example.androidapp.pages.weather.WeatherScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.pages.notes.NotesPage
 import com.example.androidapp.pages.notes.NotesViewModel

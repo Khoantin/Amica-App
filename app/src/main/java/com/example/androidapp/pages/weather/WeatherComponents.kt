@@ -1,4 +1,8 @@
-package com.example.androidapp.weather
+package com.example.androidapp.pages.weather
+
+import com.example.androidapp.repository.DailyWeather
+import com.example.androidapp.repository.HourlyWeather
+import com.example.androidapp.repository.weatherEmoji
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +46,7 @@ fun HourlyForecastCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor =
-                Color.White.copy(alpha = 0.18f)
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -84,7 +89,7 @@ fun HourlyForecastCard(
                             ),
 
                         temperature =
-                            "${hour.temperature}°"
+                            LocalWeatherPreferences.current.temperature(hour.temperature)
                     )
                 }
             }
@@ -156,7 +161,7 @@ fun SunCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor =
-                Color.White.copy(alpha = 0.18f)
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -283,7 +288,7 @@ fun WeeklyForecastCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor =
-                Color.White.copy(alpha = 0.18f)
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -323,10 +328,10 @@ fun WeeklyForecastCard(
                         ),
 
                     low =
-                        "${day.low}°",
+                        LocalWeatherPreferences.current.temperature(day.low),
 
                     high =
-                        "${day.high}°"
+                        LocalWeatherPreferences.current.temperature(day.high)
                 )
             }
         }

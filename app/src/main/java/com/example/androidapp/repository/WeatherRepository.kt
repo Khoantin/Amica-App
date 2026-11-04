@@ -1,6 +1,13 @@
-package com.example.androidapp.weather
+package com.example.androidapp.repository
+
+import com.example.androidapp.pages.weather.WeatherLocation
+import com.example.androidapp.pages.weather.WeatherCity
 
 import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -39,14 +46,16 @@ data class WeatherData(
     val sunrise: LocalDateTime,
     val sunset: LocalDateTime,
     val hourlyForecast: List<HourlyWeather>,
-    val dailyForecast: List<DailyWeather>
+    val dailyForecast: List<DailyWeather>,
+    val windSpeedKmh: Double? = null
 )
 
 
 data class WeatherResult(
     val weather: WeatherData,
     val isOffline: Boolean,
-    val lastUpdatedMillis: Long
+    val lastUpdatedMillis: Long,
+    val timeZone: String = "America/Edmonton"
 )
 
 
@@ -66,45 +75,48 @@ class WeatherRepository(
     }
 
 
-    suspend fun getEdmontonWeather(): WeatherResult =
+    suspend fun getWeather(city: WeatherLocation = WeatherCity.EDMONTON.location): WeatherResult =
         withContext(Dispatchers.IO) {
 
             try {
-                val json = downloadWeather()
+                val json = downloadWeather(city)
+                currentCoroutineContext().ensureActive()
+                val weather = parseWeather(json, city)
 
                 val now = System.currentTimeMillis()
 
                 // Save the last successful weather response.
-                preferences.edit()
-                    .putString(CACHED_JSON, json)
-                    .putLong(LAST_UPDATED, now)
-                    .apply()
+                cacheWeather(city, json, now)
 
                 WeatherResult(
-                    weather = parseWeather(json),
+                    weather = weather,
                     isOffline = false,
-                    lastUpdatedMillis = now
+                    lastUpdatedMillis = now,
+                    timeZone = JSONObject(json).optString("timezone", city.timeZone)
                 )
 
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
 
                 // Internet failed. Try the most recent saved weather.
                 val cachedJson =
                     preferences.getString(
-                        CACHED_JSON,
+                        "${CACHED_JSON}_${city.cacheKey}",
                         null
                     )
 
                 if (cachedJson != null) {
 
                     WeatherResult(
-                        weather = parseWeather(cachedJson),
+                        weather = parseWeather(cachedJson, city),
                         isOffline = true,
                         lastUpdatedMillis =
                             preferences.getLong(
-                                LAST_UPDATED,
+                                "${LAST_UPDATED}_${city.cacheKey}",
                                 0L
-                            )
+                            ),
+                        timeZone = JSONObject(cachedJson).optString("timezone", city.timeZone)
                     )
 
                 } else {
@@ -116,16 +128,32 @@ class WeatherRepository(
         }
 
 
-    private fun downloadWeather(): String {
+    private fun cacheWeather(location: WeatherLocation, json: String, updated: Long) {
+        // Map exploration must not grow SharedPreferences without a limit.
+        val previous = preferences.getString("recent_locations", "").orEmpty()
+            .split("|").filter { it.isNotBlank() }
+        val recent = (listOf(location.cacheKey) + previous).distinct().take(12)
+        preferences.edit {
+            putString("recent_locations", recent.joinToString("|"))
+            putString("${CACHED_JSON}_${location.cacheKey}", json)
+            putLong("${LAST_UPDATED}_${location.cacheKey}", updated)
+            previous.filterNot { it in recent }.forEach {
+                remove("${CACHED_JSON}_$it")
+                remove("${LAST_UPDATED}_$it")
+            }
+        }
+    }
+
+    private fun downloadWeather(city: WeatherLocation): String {
 
         val urlString =
             "https://api.open-meteo.com/v1/forecast" +
-                    "?latitude=53.5461" +
-                    "&longitude=-113.4938" +
-                    "&current=temperature_2m,apparent_temperature,weather_code" +
+                    "?latitude=${city.latitude}" +
+                    "&longitude=${city.longitude}" +
+                    "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
                     "&hourly=temperature_2m,weather_code" +
                     "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
-                    "&timezone=America%2FEdmonton" +
+                    "&timezone=auto" +
                     "&forecast_days=7"
 
         val connection =
@@ -157,7 +185,8 @@ class WeatherRepository(
 
 
     private fun parseWeather(
-        jsonString: String
+        jsonString: String,
+        city: WeatherLocation
     ): WeatherData {
 
         val json =
@@ -295,7 +324,7 @@ class WeatherRepository(
             ZonedDateTime
                 .now(
                     ZoneId.of(
-                        "America/Edmonton"
+                        json.optString("timezone", city.timeZone)
                     )
                 )
                 .toLocalDateTime()
@@ -342,7 +371,10 @@ class WeatherRepository(
                 nextHours,
 
             dailyForecast =
-                dailyForecast
+                dailyForecast,
+            windSpeedKmh = if (current.has("wind_speed_10m") && !current.isNull("wind_speed_10m")) {
+                current.getDouble("wind_speed_10m")
+            } else null
         )
     }
 }
