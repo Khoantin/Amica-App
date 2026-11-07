@@ -68,4 +68,26 @@ class NotesSystemTest {
         assertNotNull(formatted)
         assertTrue(formatted.isNotEmpty())
     }
+
+    @Test
+    fun testImportantDocumentChecklistCreationAndToggle() {
+        val viewModel = NotesViewModel()
+        viewModel.startDocumentChecklist()
+
+        assertEquals("Important Document Checklist", viewModel.draftTitle)
+        assertTrue(viewModel.draftContent.contains("Driver's License"))
+        assertTrue(viewModel.draftContent.contains("Passport"))
+        assertTrue(viewModel.draftContent.contains("[ ]"))
+    }
+
+    @Test
+    fun testSafetyPlanningInformationPageCreation() {
+        val viewModel = NotesViewModel()
+        viewModel.startSafetyPlan()
+
+        assertEquals("Safety Plan", viewModel.draftTitle)
+        assertTrue(viewModel.draftContent.contains("SAFE PLACES"))
+        assertTrue(viewModel.draftContent.contains("EMERGENCY CONTACTS"))
+        assertTrue(viewModel.draftContent.contains("SAFETY PLAN"))
+    }
 }

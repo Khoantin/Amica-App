@@ -1691,6 +1691,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         "accountSetup/contacts"
                     ) { backStackEntry ->
 
+                        val context = LocalContext.current
+
                         val parentEntry =
                             remember(backStackEntry) {
 
@@ -1733,7 +1735,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             onFinishClick = {
 
                                 setupViewModel
-                                    .submitAccount {
+                                    .submitAccount(context) {
 
                                         mainNavController.navigate(
                                             "accountSetup/created"

@@ -128,6 +128,18 @@ fun NotesPage(
                         viewModel.startNewNote()
                         destination = NotesDestination.EDITOR
                     },
+                    onDocumentChecklistClick = {
+                        editorReturn = NotesDestination.LIST
+                        editingExisting = viewModel.notes.any { it.title.contains("Document Checklist", ignoreCase = true) }
+                        viewModel.startDocumentChecklist()
+                        destination = NotesDestination.EDITOR
+                    },
+                    onSafetyPlanClick = {
+                        editorReturn = NotesDestination.LIST
+                        editingExisting = viewModel.notes.any { it.title.contains("Safety Plan", ignoreCase = true) }
+                        viewModel.startSafetyPlan()
+                        destination = NotesDestination.EDITOR
+                    },
                     onNoteClick = { note ->
                         selectedNoteId = note.id
                         destination = NotesDestination.DETAILS
@@ -185,6 +197,11 @@ fun NotesPage(
                 NoteDetailsScreen(
                     note = note,
                     onBackClick = back,
+                    onChecklistToggle = { lineIndex ->
+                        selectedNoteId?.let { id ->
+                            viewModel.toggleNoteChecklistItem(id, lineIndex)
+                        }
+                    },
                     onEditClick = {
                         if (note != null) {
                             editorReturn = NotesDestination.DETAILS
@@ -271,10 +288,11 @@ fun NotesListScreen(
     onSearchChange: (String) -> Unit,
     onBackClick: () -> Unit,
     onNewNoteClick: () -> Unit,
+    onDocumentChecklistClick: () -> Unit = {},
+    onSafetyPlanClick: () -> Unit = {},
     onNoteClick: (NoteEntry) -> Unit,
     onEditClick: (NoteEntry) -> Unit,
     onDeleteClick: (NoteEntry) -> Unit = {}
-
 ) {
     val query = searchQuery.trim()
 
@@ -299,6 +317,25 @@ fun NotesListScreen(
             text = "+ New Note",
             onClick = onNewNoteClick
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onDocumentChecklistClick,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Document Checklist", fontSize = 13.sp)
+            }
+
+            OutlinedButton(
+                onClick = onSafetyPlanClick,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Safety Plan", fontSize = 13.sp)
+            }
+        }
 
         if (visibleNotes.isEmpty()) {
             EmptyNotesCard(
@@ -482,6 +519,21 @@ fun NoteEditorScreen(
                 .heightIn(min = 160.dp)
         )
 
+        OutlinedButton(
+            onClick = {
+                val newItem = if (content.isBlank()) "[ ] " else "\n[ ] "
+                onContentChange(content + newItem)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("+ Add Checklist Item")
+        }
+
+        ChecklistEditor(
+            content = content,
+            onContentChange = onContentChange
+        )
+
         NotesSectionTitle("Attachments (optional)")
 
         NotesSecondaryButton(
@@ -536,6 +588,7 @@ fun NoteEditorScreen(
 fun NoteDetailsScreen(
     note: NoteEntry?,
     onBackClick: () -> Unit,
+    onChecklistToggle: (Int) -> Unit = {},
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit = {}
 ) {
@@ -569,6 +622,21 @@ fun NoteDetailsScreen(
                 text = note.content,
                 fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.onSurface
+            )
+
+            ChecklistEditor(
+                content = note.content,
+                onContentChange = { updatedContent ->
+                    // Find the changed line index
+                    val oldLines = note.content.lines()
+                    val newLines = updatedContent.lines()
+                    for (i in oldLines.indices) {
+                        if (i < newLines.size && oldLines[i] != newLines[i]) {
+                            onChecklistToggle(i)
+                            break
+                        }
+                    }
+                }
             )
 
             NotesSectionTitle("Attachments")
@@ -960,6 +1028,83 @@ private fun NotesSecondaryButton(
 
 private fun formatTimestamp(value: Long): String {
     return NoteTimestamp.format(value)
+}
+
+private fun toggleChecklistItemText(content: String, lineIndex: Int): String {
+    val lines = content.lines().toMutableList()
+    if (lineIndex in lines.indices) {
+        val line = lines[lineIndex]
+        lines[lineIndex] = when {
+            line.startsWith("[ ] ") -> line.replaceFirst("[ ] ", "[x] ")
+            line.startsWith("[x] ") || line.startsWith("[X] ") -> line.replaceFirst(Regex("\\[[xX]] "), "[ ] ")
+            else -> line
+        }
+    }
+    return lines.joinToString("\n")
+}
+
+@Composable
+private fun ChecklistEditor(
+    content: String,
+    onContentChange: (String) -> Unit
+) {
+    val lines = content.lines()
+    val hasChecklist = lines.any { it.startsWith("[ ] ") || it.startsWith("[x] ") || it.startsWith("[X] ") }
+
+    if (hasChecklist) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Interactive Checklist",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            lines.forEachIndexed { index, line ->
+                when {
+                    line.startsWith("[ ] ") || line.startsWith("[x] ") || line.startsWith("[X] ") -> {
+                        val isChecked = line.startsWith("[x] ") || line.startsWith("[X] ")
+                        val text = line.substring(4)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onContentChange(toggleChecklistItemText(content, index))
+                                }
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = {
+                                    onContentChange(toggleChecklistItemText(content, index))
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = text,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    line.isNotBlank() -> {
+                        Text(
+                            text = line,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------

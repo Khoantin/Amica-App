@@ -41,9 +41,12 @@ data class NoteEntry(
 // ---------------------------------------------------------
 
 class NotesViewModel(
-    private val storageRepository: FirebaseStorageRepository = FirebaseStorageRepository(),
-    private val authRepository: AuthRepository = AuthRepository()
+    private val storageRepository: FirebaseStorageRepository? = null,
+    private val authRepository: AuthRepository? = null
 ) : ViewModel() {
+
+    private val storageRepo get() = storageRepository ?: FirebaseStorageRepository()
+    private val authRepo get() = authRepository ?: AuthRepository()
 
     var notes by mutableStateOf<List<NoteEntry>>(emptyList())
         private set
@@ -132,6 +135,76 @@ class NotesViewModel(
         clearDraft()
     }
 
+    fun startDocumentChecklist() {
+        val existing = notes.firstOrNull { it.title.contains("Document Checklist", ignoreCase = true) }
+        if (existing != null) {
+            startEditing(existing)
+        } else {
+            clearDraft()
+            draftTitle = "Important Document Checklist"
+            draftContent = """
+GUIDE: HOW TO BUILD YOUR IMPORTANT DOCUMENT CHECKLIST
+Gathering key personal, financial, and legal records in advance helps protect your rights, identity, and independence. Store originals or clear digital/physical copies in a secure, accessible place or with a trusted contact.
+
+PERSONAL & IDENTIFICATION RECORDS
+[ ] Driver's License or Government Photo ID (Essential for identification, travel, and accessing services)
+[ ] Passport or Birth Certificate (Establishes identity, citizenship, and legal rights)
+[ ] Health / Care Cards & Medical Records (Required for medical care, prescriptions, and insurance claims)
+[ ] Social Insurance Number (SIN) / Social Security Card (Needed for employment, government support, and taxes)
+
+FINANCIAL & HOUSING DOCUMENTS
+[ ] Bank Cards, Credit Cards & Account Details (Enables independent access to personal funds)
+[ ] Lease Agreement, Property Deed, or House Keys (Proves residency and housing rights)
+[ ] Tax Returns, Pay Stubs & Income Statements (Supports financial applications and assistance)
+
+LEGAL & FAMILY PROTECTION PAPERS
+[ ] Protection Orders, Restraining Orders & Court Papers (Crucial for law enforcement enforcement and personal safety)
+[ ] Custody Documents & Marriage/Divorce Certificates (Establishes parental and legal rights)
+[ ] Vehicle Title, Registration & Auto Insurance (Ensures independent transportation)
+            """.trimIndent()
+        }
+    }
+
+    fun startSafetyPlan() {
+        val existing = notes.firstOrNull { it.title.contains("Safety Plan", ignoreCase = true) }
+        if (existing != null) {
+            startEditing(existing)
+        } else {
+            clearDraft()
+            draftTitle = "Safety Plan"
+            draftContent = """
+GUIDE: HOW TO CREATE YOUR PERSONAL SAFETY PLAN
+A safety plan is a practical, step-by-step guide designed to lower risk and help you respond safely during a crisis, prepare to leave quickly, or maintain safety at home. Review and update this plan whenever your circumstances change.
+
+STEP 1: IDENTIFY SAFE PLACES & ESCAPE ROUTES
+- Identify 2 or 3 safe locations you can reach quickly (e.g., a trusted friend's house, community shelter, or public building).
+- Plan safe exit routes out of your home (doors, windows, stairwells).
+- Keep your vehicle fueled and parked facing outward if possible.
+
+STEP 2: SET UP EMERGENCY CONTACTS & CODE WORDS
+- Agree on a safe code word or phrase with trusted contacts and neighbors that means "Call 911 immediately" or "Come help me."
+- Save key emergency numbers on speed dial or keep them written in a hidden place.
+- Emergency / Police: 911
+- Crisis Helpline: 1-800-799-SAFE (7233)
+- Trusted Contact Name & Phone:
+
+STEP 3: PREPARE AN EMERGENCY "GO BAG"
+Keep these essential items in an easily accessible location or with a trusted contact:
+[ ] Spare keys (House, Vehicle)
+[ ] Phone, charger, and portable power bank
+[ ] Wallet, cash, credit/debit cards
+[ ] Important document folder (ID, health cards, legal records)
+[ ] Essential medications, prescriptions, and first-aid supplies
+[ ] Change of clothes and basic personal hygiene items
+
+STEP 4: SAFETY IN YOUR DAILY ENVIRONMENT
+- Keep a charged phone accessible at all times.
+- Avoid rooms with potential weapons or limited exit routes (like kitchens or small bathrooms) during arguments.
+- Teach children how to dial 911 safely without putting themselves in danger.
+            """.trimIndent()
+        }
+    }
+
     fun startEditing(note: NoteEntry) {
         editingId = note.id
         draftTitle = note.title
@@ -139,6 +212,23 @@ class NotesViewModel(
         draftAttachments = note.attachments.toList()
         editorError = null
         hasUnsavedChanges = false
+    }
+
+    fun toggleNoteChecklistItem(noteId: Long, lineIndex: Int) {
+        val note = findNote(noteId) ?: return
+        val lines = note.content.lines().toMutableList()
+        if (lineIndex in lines.indices) {
+            val line = lines[lineIndex]
+            lines[lineIndex] = when {
+                line.startsWith("[ ] ") -> line.replaceFirst("[ ] ", "[x] ")
+                line.startsWith("[x] ") || line.startsWith("[X] ") -> line.replaceFirst(Regex("\\[[xX]\\] "), "[ ] ")
+                else -> line
+            }
+            val updatedContent = lines.joinToString("\n")
+            val updatedNote = note.copy(content = updatedContent, updatedAt = NoteTimestamp.now())
+            notes = notes.map { if (it.id == noteId) updatedNote else it }
+            saveLocalNotes()
+        }
     }
 
     fun updateTitle(value: String) {
@@ -188,7 +278,7 @@ class NotesViewModel(
 
         viewModelScope.launch {
             try {
-                val uid = authRepository.currentUser?.uid ?: "anonymous"
+                val uid = authRepo.currentUser?.uid ?: "anonymous"
 
                 // Upload attachments to Firebase Storage ONLY when saving the note
                 val finalizedAttachments = mutableListOf<NoteAttachment>()
@@ -200,7 +290,7 @@ class NotesViewModel(
                                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             }
                             if (bytes != null) {
-                                val result = storageRepository.uploadDocument(uid, att.name, bytes)
+                                val result = storageRepo.uploadDocument(uid, att.name, bytes)
                                 val url = result.getOrNull()
                                 finalizedAttachments.add(att.copy(onlineUrl = url, isUploading = false))
                             } else {
@@ -237,7 +327,7 @@ class NotesViewModel(
 
                 // Sync note content to Firebase Storage cloud storage (notes bucket)
                 val json = "{\"id\":${entry.id},\"title\":\"${entry.title.replace("\"", "\\\"")}\",\"content\":\"${entry.content.replace("\"", "\\\"")}\",\"createdAt\":${entry.createdAt},\"updatedAt\":${entry.updatedAt}}"
-                val syncResult = storageRepository.uploadNoteContent(uid, entry.id, json)
+                val syncResult = storageRepo.uploadNoteContent(uid, entry.id, json)
                 syncResult.onFailure {
                     editorError = "Note saved locally, but online sync failed: ${it.localizedMessage}"
                     isSaving = false

@@ -22,7 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -51,6 +53,7 @@ fun DocumentsPage(
 
     var selectedType by remember { mutableStateOf(DOCUMENT_TYPES[0]) }
     var expandedTypeDropdown by remember { mutableStateOf(false) }
+    var imagePreviewDoc by remember { mutableStateOf<UserDocument?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -238,25 +241,37 @@ fun DocumentsPage(
             viewModel.documents.forEach { doc ->
                 DocumentCard(
                     document = doc,
-                    onToggleShare = {
-                        viewModel.toggleShareWithSupport(context, doc.id)
-                    },
                     onDelete = {
                         viewModel.deleteDocument(context, doc.id)
                     },
                     onOpen = {
-                        openDocumentFile(context, doc)
+                        if (isImageDocument(doc)) {
+                            imagePreviewDoc = doc
+                        } else {
+                            openDocumentFile(context, doc, onExternalInteractionChanged)
+                        }
                     }
                 )
             }
         }
+    }
+
+    if (imagePreviewDoc != null) {
+        ImagePreviewDialog(
+            document = imagePreviewDoc!!,
+            onDismiss = { imagePreviewDoc = null },
+            onOpenExternal = {
+                val docToOpen = imagePreviewDoc!!
+                imagePreviewDoc = null
+                openDocumentFile(context, docToOpen, onExternalInteractionChanged)
+            }
+        )
     }
 }
 
 @Composable
 private fun DocumentCard(
     document: UserDocument,
-    onToggleShare: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit
 ) {
@@ -310,76 +325,168 @@ private fun DocumentCard(
                 }
             }
 
-            // Sync Status & Share Toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!document.onlineUrl.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CloudDone,
-                            contentDescription = "Cloud Saved",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Synced to Cloud",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
+            // Sync Status
+            if (!document.onlineUrl.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudDone,
+                        contentDescription = "Cloud Saved",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Synced to Cloud",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
-
-                Text(
-                    text = "Share with Support:",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = document.sharedWithSupport,
-                    onCheckedChange = { onToggleShare() }
-                )
             }
 
             OutlinedButton(
                 onClick = onOpen,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("View / Open Document")
+                Text(if (isImageDocument(document)) "View Image Preview" else "View / Open Document")
             }
         }
     }
 }
 
-private fun openDocumentFile(context: Context, document: UserDocument) {
-    try {
-        val file = File(document.storagePath)
-        if (file.exists()) {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
+@Composable
+private fun ImagePreviewDialog(
+    document: UserDocument,
+    onDismiss: () -> Unit,
+    onOpenExternal: () -> Unit
+) {
+    val imageModel: Any = when {
+        document.storagePath.isNotBlank() && File(document.storagePath).exists() -> File(document.storagePath)
+        !document.onlineUrl.isNullOrBlank() -> document.onlineUrl
+        else -> document.storagePath
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = document.name,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.primary
             )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = document.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 350.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Text(
+                    text = "Category: ${document.type}",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            context.startActivity(intent)
-        } else if (!document.onlineUrl.isNullOrBlank()) {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(document.onlineUrl))
-            context.startActivity(intent)
-        } else {
-            Toast.makeText(context, "Document file not found locally or online.", Toast.LENGTH_SHORT).show()
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpenExternal) {
+                Text("External App")
+            }
+        }
+    )
+}
+
+private fun isImageDocument(document: UserDocument): Boolean {
+    val name = document.name.lowercase()
+    val path = document.storagePath.lowercase()
+    val imageExtensions = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+    return imageExtensions.any { name.endsWith(it) || path.endsWith(it) }
+}
+
+private fun openDocumentFile(
+    context: Context,
+    document: UserDocument,
+    onExternalInteractionChanged: (Boolean) -> Unit = {}
+) {
+    onExternalInteractionChanged(true)
+    val path = document.storagePath
+    val onlineUrl = document.onlineUrl
+
+    try {
+        when {
+            path.startsWith("content://") || path.startsWith("file://") -> {
+                val uri = Uri.parse(path)
+                val mimeType = context.contentResolver.getType(uri) ?: "*/*"
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mimeType)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(intent, "Open Document"))
+            }
+            path.isNotBlank() && File(path).exists() -> {
+                val file = File(path)
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+                val mimeType = context.contentResolver.getType(uri) ?: "*/*"
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mimeType)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(intent, "Open Document"))
+            }
+            !onlineUrl.isNullOrBlank() -> {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(onlineUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(intent, "Open Link"))
+            }
+            else -> {
+                onExternalInteractionChanged(false)
+                Toast.makeText(
+                    context,
+                    "Document file not stored locally or online. Upload the document file above to enable viewing.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     } catch (_: Exception) {
-        Toast.makeText(context, "No app available to view this file type.", Toast.LENGTH_SHORT).show()
+        if (!onlineUrl.isNullOrBlank()) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(onlineUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(intent, "Open Link"))
+                return
+            } catch (_: Exception) {}
+        }
+        onExternalInteractionChanged(false)
+        Toast.makeText(
+            context,
+            "No app available on this device to open this document type.",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 }

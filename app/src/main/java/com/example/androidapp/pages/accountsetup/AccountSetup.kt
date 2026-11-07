@@ -4,6 +4,10 @@ import android.widget.Toast
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.data.TrustedContact
+import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.repository.UserDocument
+import java.io.File
+import java.util.UUID
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -576,7 +580,32 @@ fun DocumentsStep(
             if (uri != null) {
                 val fileName = getFileNameFromUri(context, uri) ?: "Selected File"
                 val type = pendingDocumentType ?: "Document"
-                onAddDocument("$type: $fileName")
+
+                try {
+                    val destFile = File(context.filesDir, "doc_${System.currentTimeMillis()}_$fileName")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        destFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (destFile.exists()) {
+                        val userDoc = UserDocument(
+                            id = UUID.randomUUID().toString(),
+                            name = fileName,
+                            type = type,
+                            storagePath = destFile.absolutePath,
+                            onlineUrl = null,
+                            uploadedAt = System.currentTimeMillis(),
+                            sharedWithSupport = false
+                        )
+                        SettingsRepository(context).addUploadedDocument(userDoc)
+                        onAddDocument("$type|$fileName|${destFile.absolutePath}")
+                    } else {
+                        onAddDocument("$type: $fileName")
+                    }
+                } catch (_: Exception) {
+                    onAddDocument("$type: $fileName")
+                }
             }
         } finally {
             pendingDocumentType = null

@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.data.FirebaseStorageRepository
+import com.example.androidapp.data.UserRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.utils.NoteTimestamp
@@ -22,7 +23,8 @@ import java.util.UUID
 class DocumentsViewModel(
     private val settingsRepository: SettingsRepository = SettingsRepository(),
     private val storageRepository: FirebaseStorageRepository = FirebaseStorageRepository(),
-    private val authRepository: AuthRepository = AuthRepository()
+    private val authRepository: AuthRepository = AuthRepository(),
+    private val userRepository: UserRepository = UserRepository()
 ) : ViewModel() {
 
     var documents by mutableStateOf<List<UserDocument>>(emptyList())
@@ -39,7 +41,104 @@ class DocumentsViewModel(
 
     fun loadDocuments(context: Context) {
         val repo = SettingsRepository(context)
-        documents = repo.getUploadedDocuments()
+        val localDocs = repo.getUploadedDocuments().toMutableList()
+        documents = localDocs
+
+        val uid = authRepository.currentUser?.uid ?: return
+
+        userRepository.getProfile(uid) { result ->
+            result.onSuccess { profile ->
+                if (profile != null && profile.uploadedDocuments.isNotEmpty()) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val currentList = repo.getUploadedDocuments().toMutableList()
+                        var hasChanges = false
+
+                        for (docString in profile.uploadedDocuments) {
+                            val parts = docString.split("|")
+                            val category: String
+                            val name: String
+                            val onlineUrl: String?
+
+                            if (parts.size >= 3) {
+                                category = parts[0].trim()
+                                name = parts[1].trim()
+                                onlineUrl = parts[2].trim()
+                            } else {
+                                val colonParts = docString.split(":", limit = 2)
+                                category = colonParts.getOrNull(0)?.trim() ?: "Document"
+                                name = if (colonParts.size > 1) colonParts[1].trim() else docString
+                                onlineUrl = null
+                            }
+
+                            val existing = currentList.find { it.name == name || (!onlineUrl.isNullOrBlank() && it.onlineUrl == onlineUrl) }
+                            val hasLocalFile = existing != null && existing.storagePath.isNotBlank() && File(existing.storagePath).exists()
+
+                            if (!hasLocalFile && !onlineUrl.isNullOrBlank()) {
+                                try {
+                                    val bytes = java.net.URL(onlineUrl).readBytes()
+                                    val destFile = File(context.filesDir, "doc_downloaded_${System.currentTimeMillis()}_$name")
+                                    destFile.writeBytes(bytes)
+
+                                    val updatedDoc = existing?.copy(
+                                        storagePath = destFile.absolutePath,
+                                        onlineUrl = onlineUrl
+                                    ) ?: UserDocument(
+                                        id = UUID.nameUUIDFromBytes(docString.toByteArray()).toString(),
+                                        name = name,
+                                        type = category,
+                                        storagePath = destFile.absolutePath,
+                                        onlineUrl = onlineUrl,
+                                        uploadedAt = System.currentTimeMillis(),
+                                        sharedWithSupport = false
+                                    )
+
+                                    if (existing != null) {
+                                        val idx = currentList.indexOf(existing)
+                                        if (idx >= 0) currentList[idx] = updatedDoc
+                                    } else {
+                                        currentList.add(updatedDoc)
+                                    }
+                                    hasChanges = true
+                                } catch (_: Exception) {
+                                    if (existing == null) {
+                                        val newDoc = UserDocument(
+                                            id = UUID.nameUUIDFromBytes(docString.toByteArray()).toString(),
+                                            name = name,
+                                            type = category,
+                                            storagePath = "",
+                                            onlineUrl = onlineUrl,
+                                            uploadedAt = System.currentTimeMillis(),
+                                            sharedWithSupport = false
+                                        )
+                                        currentList.add(newDoc)
+                                        hasChanges = true
+                                    }
+                                }
+                            } else if (existing == null) {
+                                val newDoc = UserDocument(
+                                    id = UUID.nameUUIDFromBytes(docString.toByteArray()).toString(),
+                                    name = name,
+                                    type = category,
+                                    storagePath = "",
+                                    onlineUrl = onlineUrl,
+                                    uploadedAt = System.currentTimeMillis(),
+                                    sharedWithSupport = false
+                                )
+                                currentList.add(newDoc)
+                                hasChanges = true
+                            }
+                        }
+
+                        if (hasChanges) {
+                            repo.setUploadedDocuments(currentList)
+                            withContext(Dispatchers.Main) {
+                                documents = currentList
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun uploadDocument(
@@ -94,6 +193,18 @@ class DocumentsViewModel(
                 val repo = SettingsRepository(context)
                 repo.addUploadedDocument(userDoc)
                 documents = repo.getUploadedDocuments()
+
+                // 5. Sync profile in Firestore
+                if (uid != "anonymous" && !onlineUrl.isNullOrBlank()) {
+                    userRepository.getProfile(uid) { profileResult ->
+                        val currentProfile = profileResult.getOrNull()
+                        if (currentProfile != null) {
+                            val newEntry = "$documentType|$name|$onlineUrl"
+                            val updatedList = currentProfile.uploadedDocuments + newEntry
+                            userRepository.updateFields(uid, mapOf("uploadedDocuments" to updatedList)) {}
+                        }
+                    }
+                }
 
                 isUploading = false
                 successMessage = "Document \"$name\" uploaded successfully!"
