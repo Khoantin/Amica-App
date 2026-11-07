@@ -89,6 +89,19 @@ class AccountSetupViewModel(
     }
 
 
+    fun removeDocument(
+        document: String
+    ) {
+
+        state =
+            state.copy(
+                uploadedDocuments =
+                    state.uploadedDocuments -
+                            document
+            )
+    }
+
+
     fun addTrustedContact(
         contact: TrustedContact
     ) {
@@ -144,7 +157,10 @@ class AccountSetupViewModel(
                     currentState.address.trim(),
 
                 role =
-                    accountRole
+                    accountRole,
+
+                uploadedDocuments =
+                    currentState.uploadedDocuments
             )
 
 

@@ -74,6 +74,10 @@ dependencies {
         libs.firebase.firestore
     )
 
+    implementation(
+        libs.firebase.storage
+    )
+
 
     // ---------------------------------------------------------
     // LOCATION
@@ -166,13 +170,6 @@ dependencies {
     implementation(
         libs.kotlinx.serialization.json
     )
-
-    // ---------------------------------------------------------
-    // SUPABASE STORAGE
-    // ---------------------------------------------------------
-    implementation(platform("io.github.jan-tennert.supabase:bom:3.0.2"))
-    implementation("io.github.jan-tennert.supabase:storage-kt")
-    implementation("io.ktor:ktor-client-android:3.0.0")
 
     // ---------------------------------------------------------
     // COIL IMAGE LOADING

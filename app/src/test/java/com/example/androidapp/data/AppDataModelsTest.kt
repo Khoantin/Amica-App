@@ -16,18 +16,21 @@ class AppDataModelsTest {
         assertEquals("", profile.email)
         assertEquals("user", profile.role)
         assertEquals("active", profile.accountStatus)
+        assertTrue(profile.uploadedDocuments.isEmpty())
 
         val customProfile = UserProfile(
             displayName = "Alice",
             legalName = "Alice Smith",
             email = "alice@example.com",
             role = "support",
-            accountStatus = "active"
+            accountStatus = "active",
+            uploadedDocuments = listOf("ID: passport.pdf")
         )
         assertEquals("Alice", customProfile.displayName)
         assertEquals("Alice Smith", customProfile.legalName)
         assertEquals("alice@example.com", customProfile.email)
         assertEquals("support", customProfile.role)
+        assertEquals(listOf("ID: passport.pdf"), customProfile.uploadedDocuments)
     }
 
     @Test

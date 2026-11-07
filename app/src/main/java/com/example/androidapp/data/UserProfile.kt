@@ -14,5 +14,6 @@ data class UserProfile(
     val role: String = "user",
     val accountStatus: String = "active",
     val regionId: String = "",
+    val uploadedDocuments: List<String> = emptyList(),
     val createdAt: Timestamp? = null
 )

@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidapp.data.AuthRepository
-import com.example.androidapp.data.SupabaseStorageRepository
+import com.example.androidapp.data.FirebaseStorageRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.utils.NoteTimestamp
@@ -21,7 +21,7 @@ import java.util.UUID
 
 class DocumentsViewModel(
     private val settingsRepository: SettingsRepository = SettingsRepository(),
-    private val storageRepository: SupabaseStorageRepository = SupabaseStorageRepository(),
+    private val storageRepository: FirebaseStorageRepository = FirebaseStorageRepository(),
     private val authRepository: AuthRepository = AuthRepository()
 ) : ViewModel() {
 
@@ -76,7 +76,7 @@ class DocumentsViewModel(
                     return@launch
                 }
 
-                // 3. Upload to Supabase Storage
+                // 3. Upload to Firebase Storage
                 val uploadResult = storageRepository.uploadDocument(uid, name, bytes)
                 val onlineUrl = uploadResult.getOrNull()
 

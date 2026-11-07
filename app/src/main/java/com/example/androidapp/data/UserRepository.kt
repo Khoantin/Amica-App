@@ -26,6 +26,7 @@ class UserRepository(
             "regionId" to profile.regionId,
             "role" to profile.role,
             "accountStatus" to "active",
+            "uploadedDocuments" to profile.uploadedDocuments,
             "createdAt" to FieldValue.serverTimestamp()
         )
         users.document(uid).set(data)

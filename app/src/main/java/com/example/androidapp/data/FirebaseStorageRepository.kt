@@ -1,19 +1,23 @@
 package com.example.androidapp.data
 
+import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
-class SupabaseStorageRepository {
-    private val storage = SupabaseClient.storage
-
-    suspend fun uploadFile(uid: String, bucketName: String, fileName: String, bytes: ByteArray): Result<String> {
+class FirebaseStorageRepository(
+    private val storage: FirebaseStorage = FirebaseStorage.getInstance()
+) {
+    suspend fun uploadFile(
+        uid: String,
+        bucketName: String,
+        fileName: String,
+        bytes: ByteArray
+    ): Result<String> {
         return try {
-            val bucket = storage.from(bucketName)
-            val path = "users/$uid/${UUID.randomUUID()}_$fileName"
-            bucket.upload(path, bytes) {
-                upsert = true
-            }
-            val publicUrl = bucket.publicUrl(path)
-            Result.success(publicUrl)
+            val ref = storage.reference.child("users/$uid/$bucketName/${UUID.randomUUID()}_$fileName")
+            ref.putBytes(bytes).await()
+            val downloadUrl = ref.downloadUrl.await().toString()
+            Result.success(downloadUrl)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -24,7 +28,6 @@ class SupabaseStorageRepository {
     }
 
     suspend fun uploadImage(uid: String, fileName: String, bytes: ByteArray): Result<String> {
-        // Fall back to "documents" bucket if images bucket isn't created yet
         return uploadFile(uid, "documents", fileName, bytes)
     }
 

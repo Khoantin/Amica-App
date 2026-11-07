@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidapp.data.AuthRepository
-import com.example.androidapp.data.SupabaseStorageRepository
+import com.example.androidapp.data.FirebaseStorageRepository
 import com.example.androidapp.utils.NoteTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,7 +41,7 @@ data class NoteEntry(
 // ---------------------------------------------------------
 
 class NotesViewModel(
-    private val storageRepository: SupabaseStorageRepository = SupabaseStorageRepository(),
+    private val storageRepository: FirebaseStorageRepository = FirebaseStorageRepository(),
     private val authRepository: AuthRepository = AuthRepository()
 ) : ViewModel() {
 
@@ -172,7 +172,7 @@ class NotesViewModel(
     }
 
     // -----------------------------------------------------
-    // SAVE DRAFT & UPLOAD TO SUPABASE ON SAVE
+    // SAVE DRAFT & UPLOAD TO FIREBASE STORAGE ON SAVE
     // -----------------------------------------------------
 
     fun saveDraft(context: Context, onComplete: (Boolean) -> Unit) {
@@ -190,7 +190,7 @@ class NotesViewModel(
             try {
                 val uid = authRepository.currentUser?.uid ?: "anonymous"
 
-                // Upload attachments to Supabase ONLY when saving the note
+                // Upload attachments to Firebase Storage ONLY when saving the note
                 val finalizedAttachments = mutableListOf<NoteAttachment>()
                 for (att in draftAttachments) {
                     if (att.onlineUrl.isNullOrBlank()) {
@@ -235,7 +235,7 @@ class NotesViewModel(
                 // Save copy to local storage cache
                 saveLocalNotes()
 
-                // Sync note content to Supabase cloud storage (notes bucket)
+                // Sync note content to Firebase Storage cloud storage (notes bucket)
                 val json = "{\"id\":${entry.id},\"title\":\"${entry.title.replace("\"", "\\\"")}\",\"content\":\"${entry.content.replace("\"", "\\\"")}\",\"createdAt\":${entry.createdAt},\"updatedAt\":${entry.updatedAt}}"
                 val syncResult = storageRepository.uploadNoteContent(uid, entry.id, json)
                 syncResult.onFailure {

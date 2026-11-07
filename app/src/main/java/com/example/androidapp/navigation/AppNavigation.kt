@@ -1664,6 +1664,10 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                 setupViewModel.addDocument(it)
                             },
 
+                            onRemoveDocument = {
+                                setupViewModel.removeDocument(it)
+                            },
+
                             onBackClick = {
                                 mainNavController.popBackStack()
                             },

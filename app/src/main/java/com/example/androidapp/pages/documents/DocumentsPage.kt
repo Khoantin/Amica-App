@@ -178,7 +178,7 @@ fun DocumentsPage(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Uploading to Supabase...")
+                        Text("Uploading to Cloud Storage...")
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.Description,

@@ -14,7 +14,7 @@ class NotesSystemTest {
         val attachment = NoteAttachment(
             uri = "content://media/external/images/123",
             name = "security_plan.png",
-            onlineUrl = "https://ulccxanbjwydxazvwocj.supabase.co/storage/v1/object/documents/users/123/security_plan.png",
+            onlineUrl = "https://firebasestorage.googleapis.com/v0/b/dealsapp-40972.firebasestorage.app/o/users%2F123%2Fsecurity_plan.png",
             isUploading = false
         )
         assertEquals("content://media/external/images/123", attachment.uri)

@@ -15,6 +15,14 @@ class AuthAndSetupTest {
         assertTrue(state.lastName.isEmpty())
         assertTrue(state.email.isEmpty())
         assertTrue(state.trustedContacts.isEmpty())
+        assertTrue(state.uploadedDocuments.isEmpty())
+    }
+
+    @Test
+    fun testAccountSetupStateUploadedDocuments() {
+        val state = AccountSetupState(uploadedDocuments = listOf("ID: driver_license.pdf"))
+        assertEquals(1, state.uploadedDocuments.size)
+        assertEquals("ID: driver_license.pdf", state.uploadedDocuments[0])
     }
 
     @Test
