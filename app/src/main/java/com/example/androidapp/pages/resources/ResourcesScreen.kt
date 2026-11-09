@@ -361,7 +361,10 @@ private fun RegionResourcesContent(
                     if (uid == null) {
                         Text("Sign in to browse regional resources.")
                     } else {
-                        MySupportHotlinesSection(uid = uid)
+                        MySupportHotlinesSection(
+                            uid = uid,
+                            onQuickExit = onQuickExit
+                        )
 
                         ResourceDropdown(
                             label = "Choose your region",

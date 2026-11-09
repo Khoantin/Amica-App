@@ -107,6 +107,84 @@ class SupportHotlineRepository(
             }
     }
 
+    fun updateHotline(
+        uid: String,
+        hotlineId: String,
+        name: String,
+        phoneNumber: String,
+        notes: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        val cleanName = name.trim()
+        val cleanNotes = notes.trim()
+        val cleanPhone = normalizePhone(phoneNumber)
+
+        val validationError = when {
+            uid.isBlank() -> "Please sign in again."
+            hotlineId.isBlank() -> "This hotline could not be found."
+            cleanName.isBlank() -> "Enter a hotline name."
+            cleanName.length > 100 ->
+                "Keep the name within 100 characters."
+            cleanPhone == null ->
+                "Enter a valid phone number with 3–15 digits."
+            cleanNotes.length > 1000 ->
+                "Keep notes within 1,000 characters."
+            else -> null
+        }
+
+        if (validationError != null) {
+            onResult(
+                Result.failure(
+                    IllegalArgumentException(validationError)
+                )
+            )
+            return
+        }
+
+        // Preserve createdAt and update only the editable fields.
+        val updates = mapOf<String, Any>(
+            "name" to cleanName,
+            "phoneNumber" to requireNotNull(cleanPhone),
+            "notes" to cleanNotes,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+
+        collection(uid).document(hotlineId)
+            .update(updates)
+            .addOnSuccessListener {
+                onResult(Result.success(Unit))
+            }
+            .addOnFailureListener {
+                onResult(Result.failure(it))
+            }
+    }
+
+    fun deleteHotline(
+        uid: String,
+        hotlineId: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        if (uid.isBlank() || hotlineId.isBlank()) {
+            onResult(
+                Result.failure(
+                    IllegalArgumentException(
+                        "This hotline could not be deleted."
+                    )
+                )
+            )
+            return
+        }
+
+        collection(uid).document(hotlineId)
+            .delete()
+            .addOnSuccessListener {
+                onResult(Result.success(Unit))
+            }
+            .addOnFailureListener {
+                onResult(Result.failure(it))
+            }
+    }
+
     private fun normalizePhone(value: String): String? {
         val trimmed = value.trim()
 
