@@ -15,10 +15,21 @@ data class UserDocument(
     val id: String = "",
     val name: String = "",
     val type: String = "Identification",
+
+    // Local file path used for viewing on this device.
     val storagePath: String = "",
+
+    // Retained for compatibility with previously uploaded documents.
     val onlineUrl: String? = null,
+
     val uploadedAt: Long = System.currentTimeMillis(),
-    val sharedWithSupport: Boolean = false
+    val sharedWithSupport: Boolean = false,
+
+    // Account that owns this document.
+    val ownerUid: String = "",
+
+    // Firebase Storage object path, separate from the local path.
+    val cloudStoragePath: String = ""
 )
 
 data class UserSettings(

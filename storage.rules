@@ -1,0 +1,57 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isOwner(uid) {
+      return request.auth != null
+      && request.auth.uid == uid;
+    }
+
+    function hasDocumentAccess(ownerUid, documentId) {
+      let shareId = documentId + '_' + request.auth.uid;
+
+      let share = firestore.get(
+        /databases/(default)/documents/documentShares/$(shareId)
+      ).data;
+
+      let contact = firestore.get(
+        /databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(share.contactId)
+      ).data;
+
+      return share.ownerUid == ownerUid
+      && share.documentId == documentId
+      && share.recipientUid == request.auth.uid
+      && contact.linkedUserId == request.auth.uid;
+    }
+
+    // Preserve the existing owner-only uploads.
+    match /users/{uid}/{allPaths=**} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // New files that support document-level sharing.
+    match /protectedDocuments/{ownerUid}/{documentId}/content {
+
+      allow get: if request.auth != null
+      && (
+        isOwner(ownerUid)
+        || hasDocumentAccess(ownerUid, documentId)
+      );
+
+      allow create: if isOwner(ownerUid)
+      && documentId.matches('^[a-zA-Z0-9-]{1,128}$')
+      && request.resource.size > 0
+      && request.resource.size <= 20 * 1024 * 1024;
+
+      // File contents cannot be overwritten after upload.
+      allow update: if false;
+
+      allow delete: if isOwner(ownerUid);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

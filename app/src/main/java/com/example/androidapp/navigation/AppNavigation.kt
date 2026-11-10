@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.documents.DocumentSharingPage
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import com.example.androidapp.security.voice.VoiceSafetyViewModel
 import androidx.compose.ui.Modifier
@@ -931,6 +932,20 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                 // DOCUMENTS PAGE
                 composable("documents") {
+                    DocumentSharingPage(
+                        onBackClick = {
+                            mainNavController.popBackStack()
+                        },
+                        onQuickExit = {
+                            performQuickExit()
+                        },
+                        onEarlierUploadsClick = {
+                            mainNavController.navigate("earlierDocuments")
+                        }
+                    )
+                }
+
+                composable("earlierDocuments") {
                     val documentsViewModel: DocumentsViewModel = viewModel()
 
                     DocumentsPage(

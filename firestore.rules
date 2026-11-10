@@ -1,0 +1,697 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Messaging helpers: a conversation is only usable while its
+    // supportLinks document (same id) exists and is accepted.
+    function activeLink(convId) {
+      return exists(/databases/$(database)/documents/supportLinks/$(convId))
+      && get(/databases/$(database)/documents/supportLinks/$(convId)).data.status == 'accepted';
+    }
+
+    function linkData(convId) {
+      return get(/databases/$(database)/documents/supportLinks/$(convId)).data;
+    }
+
+    // ---------------------------------------------------------
+    // USER PROFILE
+    // ---------------------------------------------------------
+
+    match /users/{uid} {
+
+      // Only the owner can read their own profile.
+      allow read: if isOwner(uid);
+
+      // On creation: must be your own document,
+      // role must be "user" or "support", and only expected fields are allowed.
+      allow create: if isOwner(uid)
+      && request.resource.data.role in ['user', 'support']
+      && request.resource.data.accountStatus == 'active'
+      && request.resource.data.email == request.auth.token.email
+      && request.resource.data.keys().hasOnly([
+        'displayName',
+        'legalName',
+        'email',
+        'phoneNumber',
+        'address',
+        'role',
+        'accountStatus',
+        'regionId',
+        'createdAt',
+        'uploadedDocuments'
+      ]);
+
+      // Owner can update normal profile fields,
+      // but cannot change protected fields.
+      allow update: if isOwner(uid)
+      && !request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasAny([
+        'role',
+        'accountStatus',
+        'createdAt'
+      ]);
+
+      allow delete: if isOwner(uid);
+
+
+      // -------------------------------------------------------
+      // TRUSTED CONTACTS
+      // -------------------------------------------------------
+
+
+      match /trustedContacts/{contactId} {
+
+        function validEmergencyContact(data) {
+          return data.get('emergencyContact', false) is bool
+          && data.get('emergencyEmailOptIn', false) is bool
+          && data.get('emergencyInAppOptIn', false) is bool
+          && data.get('emergencySmsRecipient', false) is bool
+
+          && data.get('email', '') is string
+          && data.get('email', '').size() <= 254
+
+          // Notification opt-ins require emergency designation.
+          && (
+            data.get('emergencyContact', false) == true
+            || (
+              data.get('emergencyEmailOptIn', false) == false
+              && data.get('emergencyInAppOptIn', false) == false
+            )
+          )
+
+          // Email opt-in requires a basic valid email format.
+          && (
+            data.get('emergencyEmailOptIn', false) == false
+            || data.get('email', '').matches(
+              '^[^@ ]+@[^@ ]+[.][^@ .]+$'
+            )
+          )
+
+          // Retain compatibility with legacy SMS data.
+          && (
+            data.get('emergencySmsRecipient', false) == false
+            || (
+              data.phoneNumber is string
+              && data.phoneNumber.matches(
+                '^[+][1-9][0-9]{7,14}$'
+              )
+            )
+          );
+        }
+
+
+        function allowedContactFields(data) {
+          return data.keys().hasOnly([
+            'name',
+            'phoneNumber',
+            'relationship',
+            'accessGiven',
+            'linkedUserId',
+            'privateNotes',
+            'safeToStay',
+            'email',
+            'categories',
+            'createdAt',
+            'updatedAt',
+            'contactCreatedAtMillis',
+            'contactUpdatedAtMillis',
+            'emergencySmsRecipient',
+            'emergencyContact',
+            'emergencyEmailOptIn',
+            'emergencyInAppOptIn'
+          ]);
+        }
+
+
+        allow read, delete: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+        && allowedContactFields(request.resource.data)
+        && validEmergencyContact(request.resource.data);
+
+        allow update: if isOwner(uid)
+        && allowedContactFields(request.resource.data)
+        && validEmergencyContact(request.resource.data);
+      }
+      // PERSONAL SUPPORT HOTLINES
+      match /supportHotlines/{hotlineId} {
+
+        function validHotline(data) {
+          return data.keys().hasAll([
+            'name', 'phoneNumber', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'name', 'phoneNumber', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && data.name is string
+          && data.name.size() > 0
+          && data.name.size() <= 100
+          && data.phoneNumber is string
+          && data.phoneNumber.matches('^[+]?[0-9]{3,15}$')
+          && data.notes is string
+          && data.notes.size() <= 1000
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+        }
+
+        allow read, delete: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+        && validHotline(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+        allow update: if isOwner(uid)
+        && validHotline(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      }
+
+
+      // EMERGENCY ALERT SETTINGS
+      match /emergencySettings/{settingsId} {
+        allow read: if isOwner(uid)
+        && settingsId == 'preset';
+
+        allow create, update: if isOwner(uid)
+        && settingsId == 'preset'
+        && request.resource.data.keys().hasAll([
+          'message', 'receiveInApp'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'message', 'receiveInApp'
+        ])
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 1000
+        && request.resource.data.receiveInApp is bool;
+
+        allow delete: if isOwner(uid)
+        && settingsId == 'preset';
+      }
+
+      // IN-APP EMERGENCY NOTIFICATIONS
+      match /emergencyNotifications/{notificationId} {
+        allow read: if isOwner(uid);
+
+        // Notifications are created by the trusted backend.
+        allow create: if false;
+
+        // Recipient may only mark an existing unread alert as read.
+        allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['read'])
+        && resource.data.get('read', null) == false
+        && request.resource.data.read == true;
+
+        allow delete: if false;
+      }
+      // -------------------------------------------------------
+      // LOCATION SHARING SETTINGS
+      // -------------------------------------------------------
+
+      match /locationSharing/{documentId} {
+
+        // Private user preferences.
+        allow read, create, update, delete:
+        if isOwner(uid);
+      }
+    }
+
+
+    // ---------------------------------------------------------
+    // LIVE LOCATION SHARES
+    // ---------------------------------------------------------
+
+    match /locationShares/{ownerUid} {
+
+      // Sender OR an explicitly linked recipient can read.
+      allow read:
+      if signedIn()
+      && (
+        request.auth.uid == ownerUid
+        ||
+        request.auth.uid in resource.data.recipientIds
+      );
+
+      // Only the sender can create their own share.
+      allow create:
+      if signedIn()
+      && request.auth.uid == ownerUid
+      && request.resource.data.ownerId == ownerUid
+      && request.resource.data.keys().hasOnly([
+        'ownerId',
+        'ownerDisplayName',
+        'selectedContactIds',
+        'recipientIds',
+        'latitude',
+        'longitude',
+        'active',
+        'startedAt',
+        'updatedAt'
+      ]);
+
+      // Only the sender can update.
+      // ownerId must never be changed.
+      allow update:
+      if signedIn()
+      && request.auth.uid == ownerUid
+      && request.resource.data.ownerId == ownerUid
+      && resource.data.ownerId == ownerUid
+      && !request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasAny([
+        'ownerId'
+      ]);
+
+      // Only the sender can delete.
+      allow delete:
+      if signedIn()
+      && request.auth.uid == ownerUid;
+    }
+
+    // ---------------------------------------------------------
+    // SUPPORT LINKING
+    // ---------------------------------------------------------
+
+    match /supportLinks/{linkId} {
+
+      // Verify that an account exists, is active,
+      // and has the expected role.
+      function hasActiveRole(uid, expectedRole) {
+        return exists(
+          /databases/$(database)/documents/users/$(uid)
+        )
+        && get(
+          /databases/$(database)/documents/users/$(uid)
+        ).data.role == expectedRole
+        && get(
+          /databases/$(database)/documents/users/$(uid)
+        ).data.accountStatus == 'active';
+      }
+
+      // Only participants can read their connection.
+      allow read: if signedIn()
+      && (
+        request.auth.uid == resource.data.userId
+        || request.auth.uid == resource.data.supportId
+      );
+
+      // Only an active support account can send a request
+      // to an existing active normal user.
+      allow create: if signedIn()
+      && request.resource.data.keys().hasAll([
+        'userId',
+        'supportId',
+        'status',
+        'createdAt'
+      ])
+      && request.resource.data.keys().hasOnly([
+        'userId',
+        'supportId',
+        'status',
+        'createdAt'
+      ])
+      && request.resource.data.userId is string
+      && request.resource.data.supportId is string
+      && request.resource.data.userId.size() > 0
+      && request.resource.data.supportId.size() > 0
+      && request.auth.uid == request.resource.data.supportId
+      && request.resource.data.userId
+      != request.resource.data.supportId
+      && linkId == (
+        request.resource.data.userId + "_"
+        + request.resource.data.supportId
+      )
+      && hasActiveRole(
+        request.resource.data.supportId, 'support'
+      )
+      && hasActiveRole(
+        request.resource.data.userId, 'user'
+      )
+      && request.resource.data.status == 'pending'
+      && request.resource.data.createdAt == request.time;
+
+      // Only the normal user can approve or reject
+      // a pending request.
+      allow update: if signedIn()
+      && request.auth.uid == resource.data.userId
+      && resource.data.status == 'pending'
+      && request.resource.data.status
+      in ['accepted', 'rejected']
+      && request.resource.data.userId
+      == resource.data.userId
+      && request.resource.data.supportId
+      == resource.data.supportId
+      && hasActiveRole(
+        resource.data.userId, 'user'
+      )
+      && hasActiveRole(
+        resource.data.supportId, 'support'
+      )
+      && request.resource.data
+        .diff(resource.data)
+        .affectedKeys().hasOnly(['status']);
+
+      // Either participant can disconnect or remove
+      // an existing request.
+      allow delete: if signedIn()
+      && (
+        request.auth.uid == resource.data.userId
+        || request.auth.uid == resource.data.supportId
+      );
+    }
+
+    // ---------------------------------------------------------
+    // MESSAGING
+    // Conversation id == supportLinks document id.
+    // Nothing here references the admin role, so admins get no access.
+    // ---------------------------------------------------------
+
+    match /conversations/{convId} {
+
+      // Inbox query: whereArrayContains("participants", uid)
+      allow read: if signedIn()
+      && request.auth.uid in resource.data.participants;
+
+      // Only the two people on an ACCEPTED link can create the conversation,
+      // and its participants must match that link exactly.
+      allow create: if signedIn()
+      && activeLink(convId)
+      && request.auth.uid in [linkData(convId).userId, linkData(convId).supportId]
+      && request.resource.data.userId == linkData(convId).userId
+      && request.resource.data.supportId == linkData(convId).supportId
+      && request.resource.data.participants
+      == [linkData(convId).userId, linkData(convId).supportId]
+      && request.resource.data.keys().hasOnly([
+        'participants',
+        'userId',
+        'supportId',
+        'participantNames',
+        'lastMessage',
+        'lastMessageAt',
+        'lastSenderId',
+        'unreadCounts'
+      ]);
+
+      // Participants may update only summary fields,
+      // never who is in the conversation.
+      allow update: if signedIn()
+      && activeLink(convId)
+      && request.auth.uid in resource.data.participants
+      && request.resource.data.participants == resource.data.participants
+      && request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly([
+        'participantNames',
+        'lastMessage',
+        'lastMessageAt',
+        'lastSenderId',
+        'unreadCounts'
+      ])
+      && (
+        !('lastSenderId' in request.resource.data
+          .diff(resource.data).affectedKeys())
+        || request.resource.data.lastSenderId == request.auth.uid
+      );
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+
+        // Reading requires an active approved link. If a connection is
+        // removed, the former contact loses access to the messages.
+        allow read: if signedIn()
+        && activeLink(convId)
+        && request.auth.uid in [linkData(convId).userId, linkData(convId).supportId];
+
+        allow create: if signedIn()
+        && activeLink(convId)
+        && request.auth.uid in [linkData(convId).userId, linkData(convId).supportId]
+        && request.resource.data.keys().hasOnly([
+          'senderId',
+          'text',
+          'createdAt'
+        ])
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt == request.time;
+
+        // Messages are immutable.
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // VOICE DURESS EVENTS
+    // ---------------------------------------------------------
+
+    match /emergencyEvents/{eventId} {
+
+      function matchesLiveShare(data) {
+        let share = getAfter(
+          /databases/$(database)/documents/locationShares/$(request.auth.uid)
+        ).data;
+
+        return share.ownerId == request.auth.uid
+        && share.active == true
+        && data.recipientIds == share.recipientIds;
+      }
+
+      // Only the owner and the event's recipients can read.
+      allow read: if signedIn()
+      && (
+        request.auth.uid == resource.data.ownerId
+        || request.auth.uid in resource.data.recipientIds
+      );
+
+      // Create an event for the owner's active location share.
+      allow create: if signedIn()
+      && request.resource.data.keys().hasAll([
+        'ownerId',
+        'recipientIds',
+        'triggerType',
+        'status',
+        'startedAt',
+        'updatedAt'
+      ])
+      && request.resource.data.keys().hasOnly([
+        'ownerId',
+        'recipientIds',
+        'triggerType',
+        'status',
+        'startedAt',
+        'updatedAt'
+      ])
+      && request.resource.data.ownerId == request.auth.uid
+      && request.resource.data.recipientIds is list
+      && request.resource.data.recipientIds.size() > 0
+      && request.resource.data.triggerType == 'voice_duress'
+      && request.resource.data.status == 'active'
+      && request.resource.data.startedAt == request.time
+      && request.resource.data.updatedAt == request.time
+      && matchesLiveShare(request.resource.data);
+
+      // The owner can cancel an active event.
+      // Recipients and other event details cannot be changed.
+      allow update: if signedIn()
+      && resource.data.ownerId == request.auth.uid
+      && resource.data.status == 'active'
+      && request.resource.data.status == 'cancelled'
+      && request.resource.data.updatedAt == request.time
+      && request.resource.data
+        .diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // REGIONAL RESOURCES
+    // ---------------------------------------------------------
+
+    match /regionalResources/{regionId}/resources/{resourceId} {
+
+      // Signed-in users can browse published resources.
+      allow read: if signedIn()
+      && resource.data.published == true;
+
+      // App-based editing stays disabled until admin access is built.
+      allow create, update, delete: if false;
+    }
+    // ---------------------------------------------------------
+    // DOCUMENT FILES AND TRUSTED-CONTACT SHARING
+    // ---------------------------------------------------------
+
+    function activeDocumentContact(ownerUid, contactId, recipientUid) {
+      let contact = get(
+        /databases/$(database)/documents/users/$(ownerUid)/trustedContacts/$(contactId)
+      ).data;
+
+      return contact.linkedUserId == recipientUid;
+    }
+
+    function canReadSharedDocument(documentId, ownerUid) {
+      let shareId = documentId + '_' + request.auth.uid;
+      let share = get(
+        /databases/$(database)/documents/documentShares/$(shareId)
+      ).data;
+
+      return share.documentId == documentId
+      && share.ownerUid == ownerUid
+      && share.recipientUid == request.auth.uid
+      && activeDocumentContact(
+        ownerUid,
+        share.contactId,
+        request.auth.uid
+      );
+    }
+
+    match /documentFiles/{documentId} {
+
+      function validDocument(data) {
+        return data.keys().hasAll([
+          'ownerUid',
+          'name',
+          'type',
+          'cloudStoragePath',
+          'contentType',
+          'sizeBytes',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'name',
+          'type',
+          'cloudStoragePath',
+          'contentType',
+          'sizeBytes',
+          'createdAt'
+        ])
+        && documentId.matches('^[a-zA-Z0-9-]{1,128}$')
+        && data.ownerUid == request.auth.uid
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 255
+        && data.type is string
+        && data.type.size() > 0
+        && data.type.size() <= 150
+        && data.contentType is string
+        && data.contentType.size() > 0
+        && data.contentType.size() <= 150
+        && data.sizeBytes is int
+        && data.sizeBytes > 0
+        && data.sizeBytes <= 20 * 1024 * 1024
+        && data.cloudStoragePath ==
+        'protectedDocuments/' + request.auth.uid
+        + '/' + documentId + '/content'
+        && data.createdAt == request.time;
+      }
+
+      // Owners can fetch their documents.
+      // Selected recipients can fetch a specific shared document.
+      allow get: if signedIn()
+      && (
+        resource.data.ownerUid == request.auth.uid
+        || canReadSharedDocument(
+          documentId,
+          resource.data.ownerUid
+        )
+      );
+
+      // The owner's list must query by ownerUid.
+      // Recipients discover documents through documentShares.
+      allow list: if signedIn()
+      && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if signedIn()
+      && validDocument(request.resource.data);
+
+      // Sharing permissions are managed separately.
+      allow update: if false;
+
+      allow delete: if signedIn()
+      && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /documentShares/{shareId} {
+
+      function validShare(data) {
+        return data.keys().hasAll([
+          'documentId',
+          'ownerUid',
+          'recipientUid',
+          'contactId',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'documentId',
+          'ownerUid',
+          'recipientUid',
+          'contactId',
+          'createdAt'
+        ])
+        && data.documentId is string
+        && data.documentId.matches('^[a-zA-Z0-9-]{1,128}$')
+        && data.ownerUid == request.auth.uid
+        && data.recipientUid is string
+        && data.recipientUid.size() > 0
+        && data.recipientUid.size() <= 128
+        && data.recipientUid != request.auth.uid
+        && data.contactId is string
+        && data.contactId.matches('^[^/]{1,128}$')
+        && shareId == data.documentId + '_' + data.recipientUid
+        && data.createdAt == request.time
+        && get(
+          /databases/$(database)/documents/documentFiles/$(data.documentId)
+        ).data.ownerUid == request.auth.uid
+        && activeDocumentContact(
+          data.ownerUid,
+          data.contactId,
+          data.recipientUid
+        );
+      }
+
+      allow read: if signedIn()
+      && (
+        resource.data.ownerUid == request.auth.uid
+        || resource.data.recipientUid == request.auth.uid
+      );
+
+      // Only the document owner can grant access.
+      allow create: if signedIn()
+      && validShare(request.resource.data);
+
+      allow update: if false;
+
+      // Only the document owner can revoke this grant.
+      allow delete: if signedIn()
+      && resource.data.ownerUid == request.auth.uid;
+    }
+
+
+    // ---------------------------------------------------------
+    // EVERYTHING ELSE DENIED
+    // ---------------------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
