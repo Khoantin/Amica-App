@@ -1,7 +1,13 @@
 package com.example.androidapp.pages.accountsetup
+import com.example.androidapp.security.trackPrivacyInteraction
 import android.widget.Toast
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.data.TrustedContact
+import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.repository.UserDocument
+import java.io.File
+import java.util.UUID
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,6 +35,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -546,6 +556,7 @@ fun PersonalInformationStep(
 fun DocumentsStep(
     uploadedDocuments: List<String> = emptyList(),
     onAddDocument: (String) -> Unit = {},
+    onRemoveDocument: (String) -> Unit = {},
     onBackClick: () -> Unit = {},
     onNextClick: () -> Unit = {},
     onDocumentPickerActiveChange: (Boolean) -> Unit = {}
@@ -564,25 +575,43 @@ fun DocumentsStep(
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-
-        // Also runs when the user cancels the picker.
         onDocumentPickerActiveChange(false)
-
         try {
             if (uri != null) {
-                val fileName =
-                    getFileNameFromUri(context, uri)
-                        ?: "Selected File"
+                val fileName = getFileNameFromUri(context, uri) ?: "Selected File"
+                val type = pendingDocumentType ?: "Document"
 
-                val type =
-                    pendingDocumentType ?: "Document"
-
-                onAddDocument("$type: $fileName")
+                try {
+                    val destFile = File(context.filesDir, "doc_${System.currentTimeMillis()}_$fileName")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        destFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (destFile.exists()) {
+                        val userDoc = UserDocument(
+                            id = UUID.randomUUID().toString(),
+                            name = fileName,
+                            type = type,
+                            storagePath = destFile.absolutePath,
+                            onlineUrl = null,
+                            uploadedAt = System.currentTimeMillis(),
+                            sharedWithSupport = false
+                        )
+                        SettingsRepository(context).addUploadedDocument(userDoc)
+                        onAddDocument("$type|$fileName|${destFile.absolutePath}")
+                    } else {
+                        onAddDocument("$type: $fileName")
+                    }
+                } catch (_: Exception) {
+                    onAddDocument("$type: $fileName")
+                }
             }
         } finally {
             pendingDocumentType = null
         }
     }
+
 
     Column(
         modifier = Modifier
@@ -682,12 +711,29 @@ fun DocumentsStep(
 
             uploadedDocuments.forEach { document ->
 
-                Text(
-                    text = "✓ $document",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.padding(vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "✓ $document",
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { onRemoveDocument(document) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Remove Document",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
         }
 
@@ -727,16 +773,12 @@ fun DocumentsStep(
             onAddFile = {
                 pendingDocumentType = selectedDocumentType
                 selectedDocumentType = null
-
-                // Set this before launching the external picker.
                 onDocumentPickerActiveChange(true)
-
                 try {
                     filePickerLauncher.launch("*/*")
                 } catch (exception: RuntimeException) {
                     onDocumentPickerActiveChange(false)
                     pendingDocumentType = null
-
                     Toast.makeText(
                         context,
                         "Unable to open the file picker. Please try again.",
@@ -790,6 +832,7 @@ fun DocumentUploadDialog(
 ) {
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -802,6 +845,7 @@ fun DocumentUploadDialog(
         },
 
         text = {
+            PrivacyDialogFocus()
 
             Text(
                 text = "Choose a file to add to your account.",
@@ -1082,6 +1126,7 @@ fun AddTrustedContactDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -1094,6 +1139,7 @@ fun AddTrustedContactDialog(
         },
 
         text = {
+            PrivacyDialogFocus()
 
             Column {
 
@@ -1411,5 +1457,3 @@ fun AccountCreatedStepPreview() {
         AccountCreatedStep()
     }
 }
-
-

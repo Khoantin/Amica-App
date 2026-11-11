@@ -1,5 +1,6 @@
-
 package com.example.androidapp.pages.contactpage
+import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.security.PrivacyDialogFocus
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -38,7 +39,8 @@ private enum class ContactsDestination {
 @Composable
 fun ContactsPage(
     viewModel: ContactsViewModel,
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    onSupportRequestsClick: () -> Unit = {}
 ) {
     var destination by remember {
         mutableStateOf(ContactsDestination.LIST)
@@ -94,6 +96,7 @@ fun ContactsPage(
             ContactsDestination.LIST -> {
                 ContactsListScreen(
                     contacts = viewModel.visibleContacts(),
+                    onSupportRequestsClick = onSupportRequestsClick,
                     searchQuery = viewModel.searchQuery,
                     selectedTab = viewModel.selectedTab,
                     onSearchChange = viewModel::updateSearch,
@@ -182,6 +185,7 @@ fun ContactsPage(
 
     if (showDiscardDialog) {
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showDiscardDialog = false
             },
@@ -189,6 +193,7 @@ fun ContactsPage(
                 Text("Discard changes?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text("Your unsaved contact changes will be lost.")
             },
             confirmButton = {
@@ -224,6 +229,7 @@ fun ContactsPage(
         )
 
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showDeleteDialog = false
             },
@@ -231,6 +237,7 @@ fun ContactsPage(
                 Text("Delete contact?")
             },
             text = {
+                PrivacyDialogFocus()
                 Text(
                     "Are you sure you want to delete " +
                             "${contact?.name ?: "this contact"}?"
@@ -282,7 +289,8 @@ fun ContactsListScreen(
     onAddClick: () -> Unit,
     onContactClick: (ContactEntry) -> Unit,
     onEditClick: (ContactEntry) -> Unit,
-    onDeleteClick: (ContactEntry) -> Unit
+    onDeleteClick: (ContactEntry) -> Unit,
+    onSupportRequestsClick: () -> Unit = {}
 ) {
     ContactsScreenLayout(
         title = "Contacts",
@@ -320,6 +328,37 @@ fun ContactsListScreen(
                         Text(title)
                     }
                 )
+            }
+        }
+
+        if (selectedTab == 3) {
+            ElevatedCard(
+                onClick = onSupportRequestsClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement =
+                        Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Support Requests",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Text(
+                        text = "Review and manage incoming " +
+                                "support connection requests.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+
+                    Text(
+                        text = "View Requests",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 
@@ -412,11 +451,13 @@ private fun ContactCard(
                     }
 
                     DropdownMenu(
+                        modifier = Modifier.trackPrivacyInteraction(),
                         expanded = expanded,
                         onDismissRequest = {
                             expanded = false
                         }
                     ) {
+                        PrivacyDialogFocus()
                         DropdownMenuItem(
                             text = {
                                 Text("View Contact")
@@ -630,11 +671,13 @@ fun ContactEditorScreen(
             )
 
             ExposedDropdownMenu(
+                modifier = Modifier.trackPrivacyInteraction(),
                 expanded = relationshipExpanded,
                 onDismissRequest = {
                     relationshipExpanded = false
                 }
             ) {
+                PrivacyDialogFocus()
                 relationshipOptions.forEach { option ->
                     DropdownMenuItem(
                         text = {
@@ -1158,6 +1201,7 @@ private fun EmptyContactsPreview() {
             selectedTab = 0,
             onSearchChange = {},
             onTabChange = {},
+
             onBackClick = {},
             onAddClick = {},
             onContactClick = {},

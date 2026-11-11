@@ -74,6 +74,10 @@ dependencies {
         libs.firebase.firestore
     )
 
+    implementation(
+        libs.firebase.storage
+    )
+
 
     // ---------------------------------------------------------
     // LOCATION
@@ -166,6 +170,11 @@ dependencies {
     implementation(
         libs.kotlinx.serialization.json
     )
+
+    // ---------------------------------------------------------
+    // COIL IMAGE LOADING
+    // ---------------------------------------------------------
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
 
     // ---------------------------------------------------------

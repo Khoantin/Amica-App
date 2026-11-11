@@ -4,31 +4,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import com.example.androidapp.repository.AccountInformation
-import com.example.androidapp.repository.SettingsRepository
-import com.example.androidapp.repository.UserDocument
 import androidx.lifecycle.viewModelScope
-import com.example.androidapp.repository.PasswordRepository
-import kotlinx.coroutines.launch
 import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.toFriendlyFirestoreMessage
+import com.example.androidapp.repository.AccountInformation
+import com.example.androidapp.repository.PasswordRepository
+import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.repository.UserDocument
+import kotlinx.coroutines.launch
 
 data class AccountSettingsState(
-
     val accountInformation: AccountInformation = AccountInformation(),
-
     val locationSharingEnabled: Boolean = false,
-
     val disguiseEnabled: Boolean = true,
-
     val emailNotificationsEnabled: Boolean = true,
-
     val uploadedDocuments: List<UserDocument> = emptyList(),
-
-    val failedPasscodeAttempts: List<String> = emptyList()
+    val failedPasscodeAttempts: List<String> = emptyList(),
+    val extremePrivacyEnabled: Boolean = false
 )
-
 
 class AccountSettingsViewModel(
     private val settingsRepository: SettingsRepository = SettingsRepository(),
@@ -46,11 +40,10 @@ class AccountSettingsViewModel(
     var profileError by mutableStateOf<String?>(null)
         private set
 
-
     init {
         loadSettings()
     }
-    // Pulls the signed-in user's profile from Firestore into the settings state.
+
     fun loadProfile() {
         val auth = authRepository ?: return
         val users = userRepository ?: return
@@ -64,7 +57,6 @@ class AccountSettingsViewModel(
             result
                 .onSuccess { profile ->
                     if (profile != null) {
-                        // legalName is stored as "First Last"; split on the first space.
                         val nameParts = profile.legalName.trim().split(" ", limit = 2)
                         val info = settings.accountInformation.copy(
                             firstName = nameParts.getOrElse(0) { "" },
@@ -73,7 +65,6 @@ class AccountSettingsViewModel(
                             phoneNumber = profile.phoneNumber,
                             address = profile.address
                         )
-                        // Cache locally so the dashboard etc. see the same data.
                         settingsRepository.updateAccountInformation(info)
                         settings = settings.copy(accountInformation = info)
                     }
@@ -82,43 +73,22 @@ class AccountSettingsViewModel(
         }
     }
 
-    // ---------------------------------------------------------
-    // LOAD SETTINGS
-    // ---------------------------------------------------------
-
     private fun loadSettings() {
-
-        val repositorySettings =
-            settingsRepository.getSettings()
-
+        val repositorySettings = settingsRepository.getSettings()
         settings = AccountSettingsState(
-
-            accountInformation =
-                repositorySettings.accountInformation,
-
-            locationSharingEnabled =
-                repositorySettings.locationSharingEnabled,
-
-            disguiseEnabled =
-                repositorySettings.disguiseEnabled,
-
-            emailNotificationsEnabled =
-                repositorySettings.emailNotificationsEnabled,
-
-            uploadedDocuments =
-                repositorySettings.uploadedDocuments
+            accountInformation = repositorySettings.accountInformation,
+            locationSharingEnabled = repositorySettings.locationSharingEnabled,
+            disguiseEnabled = repositorySettings.disguiseEnabled,
+            emailNotificationsEnabled = repositorySettings.emailNotificationsEnabled,
+            uploadedDocuments = repositorySettings.uploadedDocuments,
+            extremePrivacyEnabled = repositorySettings.extremePrivacyEnabled
         )
     }
-
-
-    // ---------------------------------------------------------
-    // ACCOUNT INFORMATION
-    // ---------------------------------------------------------
 
     fun updateAccountInformation(
         firstName: String,
         lastName: String,
-        email: String,       // ignored: email is read-only here
+        email: String, // Email remains read-only.
         phoneNumber: String,
         address: String
     ) {
@@ -128,7 +98,6 @@ class AccountSettingsViewModel(
             phoneNumber = phoneNumber,
             address = address
         )
-
         settingsRepository.updateAccountInformation(updated)
         settings = settings.copy(accountInformation = updated)
 
@@ -147,67 +116,25 @@ class AccountSettingsViewModel(
         }
     }
 
-
-    // ---------------------------------------------------------
-    // LOCATION SHARING
-    // ---------------------------------------------------------
-
-    fun updateLocationSharing(
-        enabled: Boolean
-    ) {
-
-        settingsRepository.updateLocationSharing(
-            enabled
-        )
-
-        settings =
-            settings.copy(
-                locationSharingEnabled = enabled
-            )
+    fun updateLocationSharing(enabled: Boolean) {
+        settingsRepository.updateLocationSharing(enabled)
+        settings = settings.copy(locationSharingEnabled = enabled)
     }
 
-
-    // ---------------------------------------------------------
-    // DISGUISE MODE
-    // ---------------------------------------------------------
-
-    fun updateDisguiseMode(
-        enabled: Boolean
-    ) {
-
-        settingsRepository.updateDisguiseMode(
-            enabled
-        )
-
-        settings =
-            settings.copy(
-                disguiseEnabled = enabled
-            )
+    fun updateDisguiseMode(enabled: Boolean) {
+        settingsRepository.updateDisguiseMode(enabled)
+        settings = settings.copy(disguiseEnabled = enabled)
     }
 
-
-    // ---------------------------------------------------------
-    // EMAIL NOTIFICATIONS
-    // ---------------------------------------------------------
-
-    fun updateEmailNotifications(
-        enabled: Boolean
-    ) {
-
-        settingsRepository.updateEmailNotifications(
-            enabled
-        )
-
-        settings =
-            settings.copy(
-                emailNotificationsEnabled = enabled
-            )
+    fun updateExtremePrivacy(enabled: Boolean) {
+        settingsRepository.updateExtremePrivacy(enabled)
+        settings = settings.copy(extremePrivacyEnabled = enabled)
     }
 
-
-    // ---------------------------------------------------------
-// CHANGE DISGUISE PASSCODE
-// ---------------------------------------------------------
+    fun updateEmailNotifications(enabled: Boolean) {
+        settingsRepository.updateEmailNotifications(enabled)
+        settings = settings.copy(emailNotificationsEnabled = enabled)
+    }
 
     fun changeDisguisePasscode(newPasscode: String) {
         settingsRepository.updateDisguisePasscode(newPasscode)
@@ -216,18 +143,10 @@ class AccountSettingsViewModel(
         }
     }
 
-
-    // ---------------------------------------------------------
-    // DOCUMENTS
-    // ---------------------------------------------------------
-
     fun refreshUploadedDocuments() {
-
-        settings =
-            settings.copy(
-                uploadedDocuments =
-                    settingsRepository.getUploadedDocuments()
-            )
+        settings = settings.copy(
+            uploadedDocuments = settingsRepository.getUploadedDocuments()
+        )
     }
 
     fun refreshFailedAttempts() {
@@ -237,27 +156,13 @@ class AccountSettingsViewModel(
         }
     }
 
-
-    fun addUploadedDocument(
-        document: UserDocument
-    ) {
-
-        settingsRepository.addUploadedDocument(
-            document
-        )
-
+    fun addUploadedDocument(document: UserDocument) {
+        settingsRepository.addUploadedDocument(document)
         refreshUploadedDocuments()
     }
 
-
-    fun setUploadedDocuments(
-        documents: List<UserDocument>
-    ) {
-
-        settingsRepository.setUploadedDocuments(
-            documents
-        )
-
+    fun setUploadedDocuments(documents: List<UserDocument>) {
+        settingsRepository.setUploadedDocuments(documents)
         refreshUploadedDocuments()
     }
 }

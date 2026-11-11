@@ -1,22 +1,31 @@
 package com.example.androidapp.pages.accountsetup
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.androidapp.data.AuthRepository
+import com.example.androidapp.data.FirebaseStorageRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.UserProfile
 import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.toFriendlyAuthMessage
 import com.example.androidapp.data.toFriendlyFirestoreMessage
+import com.example.androidapp.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.io.File
 
 class AccountSetupViewModel(
     private val authRepository: AuthRepository = AuthRepository(),
     private val userRepository: UserRepository = UserRepository(),
     private val trustedContactRepository: TrustedContactRepository =
-        TrustedContactRepository()
+        TrustedContactRepository(),
+    private val storageRepository: FirebaseStorageRepository =
+        FirebaseStorageRepository()
 ) : ViewModel() {
 
     var state by mutableStateOf(AccountSetupState())
@@ -76,16 +85,47 @@ class AccountSetupViewModel(
     }
 
 
+    private data class PendingDocumentFile(
+        val type: String,
+        val fileName: String,
+        val localPath: String
+    )
+
+    private val pendingDocumentFiles = mutableListOf<PendingDocumentFile>()
+
     fun addDocument(
         document: String
     ) {
+        val parts = document.split("|")
+        val displayName: String
+        if (parts.size >= 3) {
+            val type = parts[0].trim()
+            val fileName = parts[1].trim()
+            val localPath = parts[2].trim()
+            displayName = "$type: $fileName"
+            pendingDocumentFiles.add(PendingDocumentFile(type, fileName, localPath))
+        } else {
+            displayName = document
+        }
 
-        state =
-            state.copy(
-                uploadedDocuments =
-                    state.uploadedDocuments +
-                            document
+        if (!state.uploadedDocuments.contains(displayName)) {
+            state = state.copy(
+                uploadedDocuments = state.uploadedDocuments + displayName
             )
+        }
+    }
+
+
+    fun removeDocument(
+        document: String
+    ) {
+        pendingDocumentFiles.removeAll {
+            "${it.type}: ${it.fileName}" == document ||
+                    "${it.type}|${it.fileName}|${it.localPath}" == document
+        }
+        state = state.copy(
+            uploadedDocuments = state.uploadedDocuments - document
+        )
     }
 
 
@@ -103,6 +143,7 @@ class AccountSetupViewModel(
 
 
     fun submitAccount(
+        context: Context? = null,
         onSuccess: () -> Unit
     ) {
 
@@ -115,6 +156,16 @@ class AccountSetupViewModel(
 
         val currentState =
             state
+
+        val accountRole = when (currentState.accountType) {
+            "Normal User" -> "user"
+            "Support User" -> "support"
+            else -> {
+                isSubmitting = false
+                errorMessage = "Please select a valid account type."
+                return
+            }
+        }
 
         val profile =
             UserProfile(
@@ -131,7 +182,13 @@ class AccountSetupViewModel(
                     currentState.phoneNumber.trim(),
 
                 address =
-                    currentState.address.trim()
+                    currentState.address.trim(),
+
+                role =
+                    accountRole,
+
+                uploadedDocuments =
+                    currentState.uploadedDocuments
             )
 
 
@@ -141,6 +198,7 @@ class AccountSetupViewModel(
         if (existingUid != null) {
 
             saveProfile(
+                context,
                 existingUid,
                 profile,
                 onSuccess
@@ -168,6 +226,7 @@ class AccountSetupViewModel(
                         )
 
                     saveProfile(
+                        context,
                         user.uid,
                         profile,
                         onSuccess
@@ -185,32 +244,87 @@ class AccountSetupViewModel(
 
 
     private fun saveProfile(
+        context: Context?,
         uid: String,
         profile: UserProfile,
         onSuccess: () -> Unit
     ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val repo = if (context != null) SettingsRepository(context) else null
+            val formattedDocStrings = mutableListOf<String>()
 
-        userRepository.createProfile(
-            uid,
-            profile
-        ) { profileResult ->
+            // 1. Upload all pending document files to Firebase Storage
+            for (pending in pendingDocumentFiles) {
+                var onlineUrl: String? = null
+                val file = File(pending.localPath)
+                if (file.exists()) {
+                    val bytes = file.readBytes()
+                    val uploadResult = storageRepository.uploadDocument(uid, pending.fileName, bytes)
+                    onlineUrl = uploadResult.getOrNull()
+                }
 
-            profileResult
-                .onSuccess {
+                val docString = if (!onlineUrl.isNullOrBlank()) {
+                    "${pending.type}|${pending.fileName}|$onlineUrl"
+                } else {
+                    "${pending.type}: ${pending.fileName}"
+                }
+                formattedDocStrings.add(docString)
 
-                    saveTrustedContacts(
-                        uid,
-                        onSuccess
+                if (repo != null && pending.localPath.isNotBlank()) {
+                    val userDoc = com.example.androidapp.repository.UserDocument(
+                        id = java.util.UUID.randomUUID().toString(),
+                        name = pending.fileName,
+                        type = pending.type,
+                        storagePath = pending.localPath,
+                        onlineUrl = onlineUrl,
+                        uploadedAt = System.currentTimeMillis(),
+                        sharedWithSupport = false
                     )
+                    repo.addUploadedDocument(userDoc)
                 }
-                .onFailure {
+            }
 
-                    isSubmitting = false
-
-                    errorMessage =
-                        "Your account was created, but saving your profile failed. " +
-                                it.toFriendlyFirestoreMessage()
+            // 2. Also check any existing local documents in SettingsRepository and upload if missing onlineUrl
+            if (repo != null) {
+                val localDocs = repo.getUploadedDocuments()
+                val updatedLocalDocs = localDocs.map { doc ->
+                    if (doc.onlineUrl.isNullOrBlank() && doc.storagePath.isNotBlank()) {
+                        val file = File(doc.storagePath)
+                        if (file.exists()) {
+                            val bytes = file.readBytes()
+                            val uploadResult = storageRepository.uploadDocument(uid, doc.name, bytes)
+                            val url = uploadResult.getOrNull()
+                            if (!url.isNullOrBlank()) {
+                                doc.copy(onlineUrl = url)
+                            } else doc
+                        } else doc
+                    } else doc
                 }
+                repo.setUploadedDocuments(updatedLocalDocs)
+            }
+
+            val finalDocList = if (formattedDocStrings.isNotEmpty()) {
+                formattedDocStrings
+            } else {
+                profile.uploadedDocuments
+            }
+
+            val finalProfile = profile.copy(uploadedDocuments = finalDocList)
+
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                userRepository.createProfile(uid, finalProfile) { profileResult ->
+                    profileResult
+                        .onSuccess {
+                            saveTrustedContacts(uid, onSuccess)
+                        }
+                        .onFailure {
+                            isSubmitting = false
+                            errorMessage =
+                                "Your account was created, but saving your profile failed. " +
+                                        it.toFriendlyFirestoreMessage()
+                        }
+                }
+            }
         }
     }
 
