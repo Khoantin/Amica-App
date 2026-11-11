@@ -1,4 +1,8 @@
-package com.example.androidapp.weather
+package com.example.androidapp.pages.weather
+
+import com.example.androidapp.repository.DailyWeather
+import com.example.androidapp.repository.HourlyWeather
+import com.example.androidapp.repository.weatherEmoji
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,10 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,7 +45,7 @@ fun HourlyForecastCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor =
-                Color.White.copy(alpha = 0.18f)
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -51,7 +55,7 @@ fun HourlyForecastCard(
 
             Text(
                 text = "Hourly Forecast",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -84,7 +88,7 @@ fun HourlyForecastCard(
                             ),
 
                         temperature =
-                            "${hour.temperature}°"
+                            LocalWeatherPreferences.current.temperature(hour.temperature)
                     )
                 }
             }
@@ -108,7 +112,7 @@ fun HourWeather(
 
         Text(
             text = time,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp
         )
 
@@ -127,7 +131,7 @@ fun HourWeather(
 
         Text(
             text = temperature,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium
         )
@@ -156,7 +160,7 @@ fun SunCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor =
-                Color.White.copy(alpha = 0.18f)
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -177,7 +181,7 @@ fun SunCard(
 
             Text(
                 text = "Sunset $sunsetText",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -203,7 +207,7 @@ fun SunCard(
                         .padding(horizontal = 10.dp)
                         .height(2.dp)
                         .background(
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = 0.65f
                             )
                         )
@@ -230,7 +234,7 @@ fun SunCard(
                     Text(
                         text = "Sunrise",
                         color =
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = 0.75f
                             ),
                         fontSize = 13.sp
@@ -238,7 +242,7 @@ fun SunCard(
 
                     Text(
                         text = sunriseText,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp
                     )
                 }
@@ -251,7 +255,7 @@ fun SunCard(
                     Text(
                         text = "Sunset",
                         color =
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = 0.75f
                             ),
                         fontSize = 13.sp
@@ -259,7 +263,7 @@ fun SunCard(
 
                     Text(
                         text = sunsetText,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp
                     )
                 }
@@ -283,7 +287,7 @@ fun WeeklyForecastCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor =
-                Color.White.copy(alpha = 0.18f)
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -293,7 +297,7 @@ fun WeeklyForecastCard(
 
             Text(
                 text = "7-Day Forecast",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -323,10 +327,10 @@ fun WeeklyForecastCard(
                         ),
 
                     low =
-                        "${day.low}°",
+                        LocalWeatherPreferences.current.temperature(day.low),
 
                     high =
-                        "${day.high}°"
+                        LocalWeatherPreferences.current.temperature(day.high)
                 )
             }
         }
@@ -353,7 +357,7 @@ fun ForecastRow(
 
         Text(
             text = day,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 15.sp,
             modifier = Modifier.weight(1f)
         )
@@ -367,7 +371,7 @@ fun ForecastRow(
         Text(
             text = low,
             color =
-                Color.White.copy(
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(
                     alpha = 0.65f
                 ),
             fontSize = 15.sp,
@@ -376,7 +380,7 @@ fun ForecastRow(
 
         Text(
             text = high,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(45.dp)

@@ -1,4 +1,5 @@
 package com.example.androidapp.pages.weather
+import androidx.compose.ui.graphics.Color
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,15 +35,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -60,12 +62,37 @@ private val WeatherDivider = Color.White.copy(alpha = 0.22f)
 @Composable
 fun WeatherContactSupportScreen(
     onBackClick: () -> Unit,
+    onSecretAccess: () -> Unit,
+    weatherModel: WeatherDataViewModel = viewModel()
+) {
+    val preferences by weatherModel.preferences.collectAsState()
+    val state by weatherModel.uiState.collectAsState()
+    val night = rememberWeatherNight(preferences, state)
+    WeatherPageTheme(preferences, night) {
+        WeatherContactSupportContent(onBackClick, onSecretAccess)
+    }
+}
+
+@Composable
+private fun WeatherContactSupportContent(
+    onBackClick: () -> Unit,
     onSecretAccess: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
+    var name by remember {
+        mutableStateOf("")
+    }
+
+    var email by remember {
+        mutableStateOf("")
+    }
+
+    var subject by remember {
+        mutableStateOf("")
+    }
+
+    var message by remember {
+        mutableStateOf("")
+    }
 
     var selectedCategory by remember {
         mutableStateOf("Weather data")
@@ -524,5 +551,21 @@ fun WeatherContactSupportScreenPreview() {
             onBackClick = {},
             onSecretAccess = {}
         )
+    }
+}
+
+@Preview(name = "Contact us — day", widthDp = 400, heightDp = 1000)
+@Composable
+private fun WeatherContactDayPreview() {
+    WeatherPageTheme(WeatherPreferences(theme = WeatherTheme.DAY), night = false) {
+        WeatherContactSupportContent(onBackClick = {}, onSecretAccess = {})
+    }
+}
+
+@Preview(name = "Contact us — night", widthDp = 400, heightDp = 1000)
+@Composable
+private fun WeatherContactNightPreview() {
+    WeatherPageTheme(WeatherPreferences(theme = WeatherTheme.NIGHT), night = true) {
+        WeatherContactSupportContent(onBackClick = {}, onSecretAccess = {})
     }
 }

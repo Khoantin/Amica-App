@@ -74,7 +74,7 @@ import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
-import com.example.androidapp.weather.WeatherScreen
+import com.example.androidapp.pages.weather.WeatherScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.pages.notes.NotesPage
 import com.example.androidapp.pages.notes.NotesViewModel
@@ -479,13 +479,18 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 // WEATHER CONTACT SUPPORT
 // ---------------------------------------------------------
 
-                composable(
-                    "weatherContact"
-                ) {
+        composable(
+            "weatherContact"
+        ) { contactEntry ->
+            val weatherEntry = remember(contactEntry, mainNavController) {
+                mainNavController.getBackStackEntry("weather")
+            }
+            val weatherModel: com.example.androidapp.pages.weather.WeatherDataViewModel =
+                viewModel(viewModelStoreOwner = weatherEntry)
 
-                    WeatherContactSupportScreen(
-
-                        onBackClick = {
+            WeatherContactSupportScreen(
+                weatherModel = weatherModel,
+                onBackClick = {
 
                             mainNavController
                                 .popBackStack()

@@ -1,4 +1,7 @@
-package com.example.androidapp.weather
+package com.example.androidapp.pages.weather
+
+import com.example.androidapp.repository.weatherDescription
+import com.example.androidapp.repository.weatherEmoji
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,20 +23,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -43,30 +46,32 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun WeatherHomeScreen(
-    viewModel: WeatherDataViewModel =
-        viewModel()
+    state: WeatherUiState,
+    onRefresh: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    night: Boolean = false,
+    onChangeLocation: () -> Unit = {}
 ) {
+    val uiState = state
+    val preferences = LocalWeatherPreferences.current
 
-    val uiState by
-    viewModel.uiState.collectAsState()
-
-    var edmontonTime by remember {
+    var localTime by remember(preferences.city) {
         mutableStateOf(
-            getEdmontonTime()
+            getWeatherTime(preferences.city.timeZone)
         )
     }
 
 
-    // Keep the displayed Edmonton clock live,
+    // Keep the selected city's clock live,
     // even without internet.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(preferences.city) {
 
         while (true) {
 
-            edmontonTime =
-                getEdmontonTime()
+            localTime =
+                getWeatherTime(preferences.city.timeZone)
 
-            delay(1000)
+            delay(1.seconds)
         }
     }
 
@@ -98,7 +103,7 @@ fun WeatherHomeScreen(
                 modifier =
                     Modifier.align(
                         Alignment.Center
-                    ),
+                    ).padding(horizontal = 48.dp),
 
                 horizontalAlignment =
                     Alignment.CenterHorizontally
@@ -117,7 +122,7 @@ fun WeatherHomeScreen(
                             "Location",
 
                         tint =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         modifier =
                             Modifier.size(22.dp)
@@ -131,10 +136,11 @@ fun WeatherHomeScreen(
 
 
                     Text(
-                        text = "Edmonton",
+                        text = preferences.city.label,
+                        maxLines = 2,
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             22.sp,
@@ -153,10 +159,10 @@ fun WeatherHomeScreen(
 
                 Text(
                     text =
-                        edmontonTime,
+                        localTime,
 
                     color =
-                        Color.White.copy(
+                        MaterialTheme.colorScheme.onBackground.copy(
                             alpha = 0.85f
                         ),
 
@@ -167,8 +173,9 @@ fun WeatherHomeScreen(
 
 
             IconButton(
+                enabled = !isRefreshing,
                 onClick = {
-                    viewModel.refreshWeather()
+                    onRefresh()
                 },
 
                 modifier =
@@ -182,10 +189,10 @@ fun WeatherHomeScreen(
                         Icons.Default.Refresh,
 
                     contentDescription =
-                        "Refresh weather",
+                        if (isRefreshing) "Refreshing weather" else "Refresh weather",
 
                     tint =
-                        Color.White
+                        MaterialTheme.colorScheme.onBackground
                 )
             }
         }
@@ -196,6 +203,13 @@ fun WeatherHomeScreen(
                 Modifier.height(12.dp)
         )
 
+
+        TextButton(
+            onClick = onChangeLocation,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        ) {
+            Text("Change location", color = MaterialTheme.colorScheme.onBackground)
+        }
 
         // OFFLINE NOTICE
         val currentState = uiState
@@ -212,12 +226,13 @@ fun WeatherHomeScreen(
                         formatLastUpdated(
                             currentState
                                 .result
-                                .lastUpdatedMillis
+                                .lastUpdatedMillis,
+                            preferences.city.timeZone
                         )
                     }",
 
                 color =
-                    Color.White.copy(
+                    MaterialTheme.colorScheme.onBackground.copy(
                         alpha = 0.9f
                     ),
 
@@ -256,7 +271,7 @@ fun WeatherHomeScreen(
 
                     CircularProgressIndicator(
                         color =
-                            Color.White
+                            MaterialTheme.colorScheme.onBackground
                     )
                 }
             }
@@ -279,7 +294,7 @@ fun WeatherHomeScreen(
                             "Weather unavailable",
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             20.sp,
@@ -300,7 +315,7 @@ fun WeatherHomeScreen(
                             state.message,
 
                         color =
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onBackground.copy(
                                 alpha = 0.8f
                             )
                     )
@@ -324,10 +339,7 @@ fun WeatherHomeScreen(
 
                     Text(
                         text =
-                            weatherEmoji(
-                                weather
-                                    .currentWeatherCode
-                            ),
+                            if (night && weather.currentWeatherCode in 0..1) "🌙" else weatherEmoji(weather.currentWeatherCode),
 
                         fontSize =
                             58.sp
@@ -336,10 +348,10 @@ fun WeatherHomeScreen(
 
                     Text(
                         text =
-                            "${weather.currentTemperature}°",
+                            preferences.temperature(weather.currentTemperature),
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             72.sp,
@@ -357,7 +369,7 @@ fun WeatherHomeScreen(
                             ),
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             22.sp,
@@ -382,10 +394,10 @@ fun WeatherHomeScreen(
 
                         Text(
                             text =
-                                "↑ ${weather.todayHigh}°",
+                                "↑ ${preferences.temperature(weather.todayHigh)}",
 
                             color =
-                                Color.White,
+                                MaterialTheme.colorScheme.onBackground,
 
                             fontSize =
                                 18.sp
@@ -394,10 +406,10 @@ fun WeatherHomeScreen(
 
                         Text(
                             text =
-                                "↓ ${weather.todayLow}°",
+                                "↓ ${preferences.temperature(weather.todayLow)}",
 
                             color =
-                                Color.White,
+                                MaterialTheme.colorScheme.onBackground,
 
                             fontSize =
                                 18.sp
@@ -413,10 +425,10 @@ fun WeatherHomeScreen(
 
                     Text(
                         text =
-                            "Feels like ${weather.feelsLike}°",
+                            "Feels like ${preferences.temperature(weather.feelsLike)}",
 
                         color =
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onBackground.copy(
                                 alpha = 0.85f
                             ),
 
@@ -431,6 +443,15 @@ fun WeatherHomeScreen(
                         Modifier.height(32.dp)
                 )
 
+
+                weather.windSpeedKmh?.let { wind ->
+                    Text(
+                        text = "Wind ${preferences.windSpeed(wind)}",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
 
                 HourlyForecastCard(
                     hourlyForecast =
@@ -475,12 +496,12 @@ fun WeatherHomeScreen(
 }
 
 
-private fun getEdmontonTime(): String {
+private fun getWeatherTime(timeZone: String): String {
 
     return ZonedDateTime
         .now(
             ZoneId.of(
-                "America/Edmonton"
+                timeZone
             )
         )
         .format(
@@ -492,7 +513,8 @@ private fun getEdmontonTime(): String {
 
 
 private fun formatLastUpdated(
-    millis: Long
+    millis: Long,
+    timeZone: String
 ): String {
 
     if (millis == 0L) {
@@ -503,7 +525,7 @@ private fun formatLastUpdated(
         .ofEpochMilli(millis)
         .atZone(
             ZoneId.of(
-                "America/Edmonton"
+                timeZone
             )
         )
         .format(
