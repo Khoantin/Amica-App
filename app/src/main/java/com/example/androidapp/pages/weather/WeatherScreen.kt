@@ -44,7 +44,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 // Kept for existing weather components that reference this colour.
-val WeatherBlue = Color(0xFF4A90E2)
 
 @Composable
 fun WeatherScreen(
