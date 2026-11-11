@@ -77,6 +77,9 @@ dependencies {
     implementation(
         libs.firebase.storage
     )
+    implementation(
+        libs.firebase.functions
+    )
 
 
     // ---------------------------------------------------------

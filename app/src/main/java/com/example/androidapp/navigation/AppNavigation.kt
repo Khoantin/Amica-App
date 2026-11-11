@@ -1,4 +1,6 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.admin.AdminDashboardPage
+import com.example.androidapp.pages.admin.AdminDashboardViewModel
 import com.example.androidapp.pages.resources.ResourcesScreen
 import com.example.androidapp.pages.documents.DocumentSharingPage
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
@@ -706,6 +708,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         val loadedProfile = profile ?: return@LaunchedEffect
 
                         val destination = when (loadedProfile.role) {
+                            "admin" -> "adminDashboard"
                             "support" -> "supportDashboard"
                             "user" -> "dashboard"
                             else -> {
@@ -793,6 +796,51 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         },
                         onQuickExit = {
                             performQuickExit()
+                        }
+                    )
+                }
+
+                composable("adminDashboard") {
+                    val adminViewModel: AdminDashboardViewModel = viewModel()
+                    val adminScope = rememberCoroutineScope()
+                    val appContext = LocalContext.current.applicationContext
+
+                    var signingOut by remember {
+                        mutableStateOf(false)
+                    }
+
+                    AdminDashboardPage(
+                        state = adminViewModel.state,
+                        onRefresh = {
+                            if (!signingOut) {
+                                adminViewModel.refresh()
+                            }
+                        },
+                        onLogout = {
+                            if (!signingOut) {
+                                signingOut = true
+
+                                adminScope.launch {
+                                    try {
+                                        // Match the existing account-settings sign-out.
+                                        LocalPasswordRepository(appContext).clearPassword()
+
+                                        appContext
+                                            .getSharedPreferences(
+                                                "app_settings",
+                                                Context.MODE_PRIVATE
+                                            )
+                                            .edit()
+                                            .clear()
+                                            .apply()
+                                    } finally {
+                                        AuthRepository().logout()
+
+                                        // Return to WeatherNow and clear navigation history.
+                                        performQuickExit()
+                                    }
+                                }
+                            }
                         }
                     )
                 }
