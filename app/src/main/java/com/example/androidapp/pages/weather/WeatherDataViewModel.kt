@@ -62,9 +62,16 @@ class WeatherDataViewModel(application: Application) : AndroidViewModel(applicat
     private var refreshJob: Job? = null
     private var searchJob: Job? = null
     private var requestVersion = 0
+    private var placeNameJob: Job? = null
+    private var selectionVersion = 0
+    private val placeNames = linkedMapOf<String, String>()
 
     init {
         refreshWeather()
+        val saved = _preferences.value.city
+        if (saved.label == WeatherLocation.fromCoordinates(saved.latitude, saved.longitude).label) {
+            resolvePlaceName(saved)
+        }
         viewModelScope.launch {
             while (true) {
                 delay(30.minutes)
@@ -93,7 +100,38 @@ class WeatherDataViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectLocation(location: WeatherLocation) {
+        placeNameJob?.cancel()
+        selectionVersion++
         updatePreferences(_preferences.value.copy(city = location))
+    }
+
+    fun selectMapLocation(location: WeatherLocation) {
+        selectLocation(location)
+        resolvePlaceName(location)
+    }
+
+    private fun resolvePlaceName(location: WeatherLocation) {
+        val version = selectionVersion
+        placeNameJob = viewModelScope.launch {
+            // Rapid taps should resolve only the final point.
+            delay(400.milliseconds)
+            val label = try {
+                placeNames[location.cacheKey] ?: locationRepository.reverse(getApplication(), location)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (label != null && version == selectionVersion &&
+                _preferences.value.city.cacheKey == location.cacheKey
+            ) {
+                placeNames[location.cacheKey] = label
+                if (placeNames.size > 32) placeNames.remove(placeNames.keys.first())
+                // Keep the exact tapped coordinates and the timezone returned by the forecast.
+                val current = _preferences.value
+                updatePreferences(current.copy(city = current.city.copy(label = label)))
+            }
+        }
     }
 
     fun searchLocations(query: String) {

@@ -24,10 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 @Composable
 fun WeatherScreen(onContactUsClick: () -> Unit = {}) {
@@ -36,27 +32,19 @@ fun WeatherScreen(onContactUsClick: () -> Unit = {}) {
     val state by model.uiState.collectAsState()
     val refreshing by model.isRefreshing.collectAsState()
     val searchState by model.locationSearch.collectAsState()
-    var now by remember(preferences.city) {
-        mutableStateOf(LocalDateTime.now(ZoneId.of(preferences.city.timeZone)))
-    }
-    LaunchedEffect(preferences.city) {
-        while (true) {
-            now = LocalDateTime.now(ZoneId.of(preferences.city.timeZone))
-            delay(30.seconds)
-        }
-    }
-    val forecast = (state as? WeatherUiState.Success)?.result?.weather?.dailyForecast.orEmpty()
+    val night = rememberWeatherNight(preferences, state)
     WeatherContent(
         preferences = preferences,
         state = state,
-        night = isWeatherNight(preferences.theme, now, forecast),
+        night = night,
         isRefreshing = refreshing,
         onPreferencesChange = model::updatePreferences,
         onRefresh = model::refreshWeather,
         onContactUsClick = onContactUsClick,
         searchState = searchState,
         onSearchQueryChange = model::searchLocations,
-        onLocationSelected = model::selectLocation
+        onLocationSelected = model::selectLocation,
+        onMapPointSelected = model::selectMapLocation
     )
 }
 
@@ -72,6 +60,7 @@ private fun WeatherContent(
     searchState: LocationSearchState = LocationSearchState(),
     onSearchQueryChange: (String) -> Unit = {},
     onLocationSelected: (WeatherLocation) -> Unit = {},
+    onMapPointSelected: (WeatherLocation) -> Unit = onLocationSelected,
     initialTab: Int = 0
 ) {
     val activity = LocalActivity.current as? ComponentActivity
@@ -89,8 +78,7 @@ private fun WeatherContent(
     var showLocationPicker by rememberSaveable { mutableStateOf(false) }
     val tabState = rememberSaveableStateHolder()
     val colors = weatherColorScheme(night)
-    CompositionLocalProvider(LocalWeatherPreferences provides preferences) {
-        MaterialTheme(colorScheme = colors) {
+    WeatherPageTheme(preferences, night) {
             Scaffold(
                 containerColor = colors.background,
                 bottomBar = {
@@ -124,7 +112,7 @@ private fun WeatherContent(
                             state = state,
                             night = night,
                             isRefreshing = isRefreshing,
-                            onPointSelected = onLocationSelected,
+                            onPointSelected = onMapPointSelected,
                             onSearch = { showLocationPicker = true },
                             onViewForecast = { selectedTab = 0 },
                             onRefresh = onRefresh
@@ -144,7 +132,6 @@ private fun WeatherContent(
                     onDismiss = { showLocationPicker = false }
                 )
             }
-        }
     }
 }
 

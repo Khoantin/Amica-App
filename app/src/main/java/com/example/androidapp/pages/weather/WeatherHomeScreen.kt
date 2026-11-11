@@ -32,7 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,7 +122,7 @@ fun WeatherHomeScreen(
                             "Location",
 
                         tint =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         modifier =
                             Modifier.size(22.dp)
@@ -140,7 +140,7 @@ fun WeatherHomeScreen(
                         maxLines = 2,
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             22.sp,
@@ -162,7 +162,7 @@ fun WeatherHomeScreen(
                         localTime,
 
                     color =
-                        Color.White.copy(
+                        MaterialTheme.colorScheme.onBackground.copy(
                             alpha = 0.85f
                         ),
 
@@ -192,7 +192,7 @@ fun WeatherHomeScreen(
                         if (isRefreshing) "Refreshing weather" else "Refresh weather",
 
                     tint =
-                        Color.White
+                        MaterialTheme.colorScheme.onBackground
                 )
             }
         }
@@ -208,7 +208,7 @@ fun WeatherHomeScreen(
             onClick = onChangeLocation,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text("Change location", color = Color.White)
+            Text("Change location", color = MaterialTheme.colorScheme.onBackground)
         }
 
         // OFFLINE NOTICE
@@ -232,7 +232,7 @@ fun WeatherHomeScreen(
                     }",
 
                 color =
-                    Color.White.copy(
+                    MaterialTheme.colorScheme.onBackground.copy(
                         alpha = 0.9f
                     ),
 
@@ -271,7 +271,7 @@ fun WeatherHomeScreen(
 
                     CircularProgressIndicator(
                         color =
-                            Color.White
+                            MaterialTheme.colorScheme.onBackground
                     )
                 }
             }
@@ -294,7 +294,7 @@ fun WeatherHomeScreen(
                             "Weather unavailable",
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             20.sp,
@@ -315,7 +315,7 @@ fun WeatherHomeScreen(
                             state.message,
 
                         color =
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onBackground.copy(
                                 alpha = 0.8f
                             )
                     )
@@ -351,7 +351,7 @@ fun WeatherHomeScreen(
                             preferences.temperature(weather.currentTemperature),
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             72.sp,
@@ -369,7 +369,7 @@ fun WeatherHomeScreen(
                             ),
 
                         color =
-                            Color.White,
+                            MaterialTheme.colorScheme.onBackground,
 
                         fontSize =
                             22.sp,
@@ -397,7 +397,7 @@ fun WeatherHomeScreen(
                                 "↑ ${preferences.temperature(weather.todayHigh)}",
 
                             color =
-                                Color.White,
+                                MaterialTheme.colorScheme.onBackground,
 
                             fontSize =
                                 18.sp
@@ -409,7 +409,7 @@ fun WeatherHomeScreen(
                                 "↓ ${preferences.temperature(weather.todayLow)}",
 
                             color =
-                                Color.White,
+                                MaterialTheme.colorScheme.onBackground,
 
                             fontSize =
                                 18.sp
@@ -428,7 +428,7 @@ fun WeatherHomeScreen(
                             "Feels like ${preferences.temperature(weather.feelsLike)}",
 
                         color =
-                            Color.White.copy(
+                            MaterialTheme.colorScheme.onBackground.copy(
                                 alpha = 0.85f
                             ),
 
@@ -447,7 +447,7 @@ fun WeatherHomeScreen(
                 weather.windSpeedKmh?.let { wind ->
                     Text(
                         text = "Wind ${preferences.windSpeed(wind)}",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
                     Spacer(Modifier.height(16.dp))

@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,7 +30,7 @@ fun WeatherSettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 30.dp)
     ) {
-        Text("Settings", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("Settings", color = MaterialTheme.colorScheme.onBackground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(30.dp))
         SettingsSectionTitle("UNITS")
         SettingsRow("Temperature", if (preferences.fahrenheit) "°F" else "°C") {
@@ -46,7 +45,7 @@ fun WeatherSettingsScreen(
         SettingsRow("Refresh weather", if (isRefreshing) "Refreshing…" else "↻",
             onClick = if (isRefreshing) null else onRefresh)
         refreshMessage?.let {
-            Text(it, color = Color.White.copy(alpha = 0.85f),
+            Text(it, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp))
         }
@@ -120,7 +119,7 @@ fun WeatherSettingsScreen(
 
 @Composable
 fun SettingsSectionTitle(title: String) {
-    Text(title, color = Color.White.copy(alpha = 0.60f),
+    Text(title, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.60f),
         fontSize = 13.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(5.dp))
 }
@@ -137,12 +136,12 @@ fun SettingsRow(title: String, value: String, onClick: (() -> Unit)? = null) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            Text(value, color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp,
+            Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text(value, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f), fontSize = 16.sp,
                 maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 190.dp).padding(start = 12.dp))
         }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f))
     }
 }

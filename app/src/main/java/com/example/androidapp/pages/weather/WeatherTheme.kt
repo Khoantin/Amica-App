@@ -1,10 +1,53 @@
 package com.example.androidapp.pages.weather
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
+import java.time.LocalDateTime
+import java.time.ZoneId
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 val WeatherBlue = Color(0xFF4A90E2)
+
+// Resolve Auto from the same selected location and forecast on every Weather route.
+@Composable
+internal fun rememberWeatherNight(preferences: WeatherPreferences, state: WeatherUiState): Boolean {
+    var now by remember(preferences.city) {
+        mutableStateOf(LocalDateTime.now(ZoneId.of(preferences.city.timeZone)))
+    }
+    LaunchedEffect(preferences.city) {
+        while (true) {
+            now = LocalDateTime.now(ZoneId.of(preferences.city.timeZone))
+            delay(30.seconds)
+        }
+    }
+    val forecast = (state as? WeatherUiState.Success)?.result?.weather?.dailyForecast.orEmpty()
+    return isWeatherNight(preferences.theme, now, forecast)
+}
+
+@Composable
+internal fun WeatherPageTheme(
+    preferences: WeatherPreferences,
+    night: Boolean,
+    content: @Composable () -> Unit
+) {
+    CompositionLocalProvider(LocalWeatherPreferences provides preferences) {
+        MaterialTheme(colorScheme = weatherColorScheme(night)) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                content = content
+            )
+        }
+    }
+}
 
 // Every weather tab and dialog uses the same blue/white or black/blue palette.
 fun weatherColorScheme(night: Boolean) = if (night) {
@@ -33,6 +76,11 @@ fun weatherColorScheme(night: Boolean) = if (night) {
         surfaceContainerHigh = Color(0xFF242424),
         surfaceContainerHighest = Color(0xFF303030),
         surfaceTint = Color.Transparent,
+        surfaceDim = Color(0xFF121212),
+        surfaceBright = Color(0xFF303030),
+        inverseSurface = Color(0xFFDDDDDD),
+        inverseOnSurface = Color(0xFF181818),
+        inversePrimary = Color(0xFF174F87),
         outline = Color(0xFF909090),
         outlineVariant = Color(0xFF444444)
     )

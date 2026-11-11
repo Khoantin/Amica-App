@@ -298,10 +298,15 @@ fun AppNavigation() {
 
         composable(
             "weatherContact"
-        ) {
+        ) { contactEntry ->
+            val weatherEntry = remember(contactEntry, mainNavController) {
+                mainNavController.getBackStackEntry("weather")
+            }
+            val weatherModel: com.example.androidapp.pages.weather.WeatherDataViewModel =
+                viewModel(viewModelStoreOwner = weatherEntry)
 
             WeatherContactSupportScreen(
-
+                weatherModel = weatherModel,
                 onBackClick = {
 
                     mainNavController

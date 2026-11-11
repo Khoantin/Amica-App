@@ -32,13 +32,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,9 +49,22 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun WeatherContactSupportScreen(
     onBackClick: () -> Unit,
+    onSecretAccess: () -> Unit,
+    weatherModel: WeatherDataViewModel = viewModel()
+) {
+    val preferences by weatherModel.preferences.collectAsState()
+    val state by weatherModel.uiState.collectAsState()
+    val night = rememberWeatherNight(preferences, state)
+    WeatherPageTheme(preferences, night) {
+        WeatherContactSupportContent(onBackClick, onSecretAccess)
+    }
+}
+
+@Composable
+private fun WeatherContactSupportContent(
+    onBackClick: () -> Unit,
     onSecretAccess: () -> Unit
 ) {
-
     var name by remember {
         mutableStateOf("")
     }
@@ -262,7 +277,7 @@ fun WeatherContactSupportScreen(
                     shape = CircleShape,
 
                     color =
-                        Color(0xFFE7F6EC)
+                        MaterialTheme.colorScheme.primaryContainer
                 ) {
 
                     Icon(
@@ -276,7 +291,7 @@ fun WeatherContactSupportScreen(
                             Modifier.padding(9.dp),
 
                         tint =
-                            Color(0xFF18864B)
+                            MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
 
@@ -458,7 +473,7 @@ fun WeatherContactSupportScreen(
                     containerColor =
                         MaterialTheme
                             .colorScheme
-                            .surface
+                            .surfaceVariant
                 )
         ) {
 
@@ -701,7 +716,7 @@ fun WeatherContactSupportScreen(
                     colors =
                         CardDefaults.cardColors(
                             containerColor =
-                                Color(0xFFEAF7EE)
+                                MaterialTheme.colorScheme.primaryContainer
                         )
                 ) {
 
@@ -722,7 +737,7 @@ fun WeatherContactSupportScreen(
                                 null,
 
                             tint =
-                                Color(0xFF18864B)
+                                MaterialTheme.colorScheme.primary
                         )
 
 
@@ -738,7 +753,7 @@ fun WeatherContactSupportScreen(
                             fontSize = 14.sp,
 
                             color =
-                                Color(0xFF17653B)
+                                MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -820,5 +835,21 @@ private fun SupportCategoryChip(
                         .onSurfaceVariant
                 }
         )
+    }
+}
+
+@Preview(name = "Contact us — day", widthDp = 400, heightDp = 1000)
+@Composable
+private fun WeatherContactDayPreview() {
+    WeatherPageTheme(WeatherPreferences(theme = WeatherTheme.DAY), night = false) {
+        WeatherContactSupportContent(onBackClick = {}, onSecretAccess = {})
+    }
+}
+
+@Preview(name = "Contact us — night", widthDp = 400, heightDp = 1000)
+@Composable
+private fun WeatherContactNightPreview() {
+    WeatherPageTheme(WeatherPreferences(theme = WeatherTheme.NIGHT), night = true) {
+        WeatherContactSupportContent(onBackClick = {}, onSecretAccess = {})
     }
 }
