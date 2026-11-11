@@ -5,14 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
-import com.example.androidapp.data.DeviceLocation
 import com.example.androidapp.data.DeviceLocationRepository
 import com.example.androidapp.data.LocationSharingRepository
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.VoiceEmergencyRepository
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
 /** Foreground-only location session. Scope this ViewModel to the Activity. */
@@ -63,8 +61,8 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
     private var foreground = false
     private var committing = false
     private var cancelRequested = false
-    private var writingLocation = false
-    private var updatesRunning = false
+
+
     private var cleared = false
     private var observedUid = auth.currentUser?.uid
 
@@ -185,9 +183,9 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
             } else {
                 resumeUpdates()
             }
-        } else {
-            stopUpdates()
         }
+
+        // The service continues when the app goes into the background.
     }
 
     fun startDuress() {
@@ -211,7 +209,6 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
         }
         generation++
         val operation = generation
-        writingLocation = false
         ownerUid = uid
         isBusy = true
         cancelRequested = false
@@ -341,76 +338,60 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun resumeUpdates() {
-        if (!foreground || isBusy || cancelRequested || updatesRunning || cleared) return
+        if (!foreground || isBusy || cancelRequested || cleared) return
+
         val id = eventId ?: return
         val uid = ownerUid ?: return
-        if (auth.currentUser?.uid != uid) return
-        val operation = generation
-        updatesRunning = true
-        locations.startLocationUpdates(
-            onLocationUpdate = { location ->
-                if (foreground && updatesRunning && generation == operation &&
-                    eventId == id && !isBusy && !cancelRequested && !writingLocation) {
-                    writeLocation(uid, id, operation, location)
-                }
-            },
-            onError = {
-                if (generation == operation) {
-                    stopUpdates()
-                    status = "Location updates failed. Check location permission and settings."
-                }
-            }
-        )
-    }
 
-    private fun writeLocation(uid: String, id: String, operation: Int, location: DeviceLocation) {
-        writingLocation = true
-        val eventRef = db.collection("emergencyEvents").document(id)
-        val shareRef = db.collection("locationShares").document(uid)
-        // A delayed GPS callback must not update a cancelled or replacement session.
-        db.runTransaction { transaction ->
-            val event = transaction.get(eventRef)
-            val share = transaction.get(shareRef)
-            val started = event.getTimestamp("startedAt")
-            val active = event.getString("ownerId") == uid &&
-                    event.getString("status") == "active" &&
-                    share.getString("ownerId") == uid &&
-                    share.getBoolean("active") == true && started != null &&
-                    share.getTimestamp("startedAt") == started
-            if (active) {
-                transaction.update(shareRef, mapOf(
-                    "latitude" to location.latitude,
-                    "longitude" to location.longitude,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ))
-            }
-            active
-        }.addOnSuccessListener { active ->
-            if (generation == operation && !cleared) {
-                writingLocation = false
-                if (active) status = "Live location updated."
-                else {
-                    stopUpdates()
-                    status = "This location session is no longer active. Cancel to close its event."
-                }
-            }
-        }.addOnFailureListener {
-            if (generation == operation && !cleared) {
-                writingLocation = false
-                status = "Location update not confirmed. Check connectivity."
-            }
+        if (auth.currentUser?.uid != uid) return
+
+        val app = getApplication<Application>()
+
+        val intent = android.content.Intent(
+            app,
+            VoiceLocationService::class.java
+        ).apply {
+            putExtra(VoiceLocationService.EXTRA_UID, uid)
+            putExtra(VoiceLocationService.EXTRA_EVENT_ID, id)
+        }
+
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                app,
+                intent
+            )
+
+            status =
+                "Location service requested. Check the recipient for updates."
+        } catch (exception: Exception) {
+            status =
+                "Could not start the location service. " +
+                        "Keep the app open, check location permission, and retry."
         }
     }
 
+
     private fun stopUpdates() {
-        updatesRunning = false
         locations.stopLocationUpdates()
+
+        val app = getApplication<Application>()
+
+        app.stopService(
+            android.content.Intent(
+                app,
+                VoiceLocationService::class.java
+            )
+        )
     }
 
     override fun onCleared() {
         cleared = true
         generation++
-        stopUpdates()
+
+        // Release this ViewModel's location callbacks.
+        // Do not stop the independently running service here.
+        locations.stopLocationUpdates()
+
         auth.removeAuthStateListener(authListener)
         super.onCleared()
     }
