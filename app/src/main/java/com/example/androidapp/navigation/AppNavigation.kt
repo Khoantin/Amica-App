@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.resources.ResourcesScreen
 import com.example.androidapp.pages.documents.DocumentSharingPage
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import com.example.androidapp.security.voice.VoiceSafetyViewModel
@@ -836,51 +837,38 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 }
 
                 composable("dashboard") {
-
                     var userName by remember {
                         mutableStateOf("")
                     }
 
                     LaunchedEffect(Unit) {
+                        val uid = AuthRepository()
+                            .currentUser
+                            ?.uid
+                            ?: return@LaunchedEffect
 
-                        val uid =
-                            AuthRepository()
-                                .currentUser
-                                ?.uid
-                                ?: return@LaunchedEffect
-
-                        UserRepository()
-                            .getProfile(uid) { result ->
-
-                                result.onSuccess { profile ->
-
-                                    if (
-                                        profile != null &&
-                                        profile.displayName.isNotBlank()
-                                    ) {
-
-                                        userName =
-                                            profile.displayName
-                                    }
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { profile ->
+                                if (
+                                    profile != null &&
+                                    profile.displayName.isNotBlank()
+                                ) {
+                                    userName = profile.displayName
                                 }
                             }
+                        }
                     }
 
-                    val exitButtonViewModel:
-                            ExitButtonViewModel =
-                        viewModel()
+                    val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
                     DashboardPage(
                         userName = userName,
-
-                        exitButtonViewModel =
-                            exitButtonViewModel,
+                        exitButtonViewModel = exitButtonViewModel,
 
                         onSettingsClick = {
-                            mainNavController.navigate(
-                                "accountSettings"
-                            )
+                            mainNavController.navigate("accountSettings")
                         },
+
                         onNotesClick = {
                             mainNavController.navigate("notes")
                         },
@@ -891,34 +879,45 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("contacts")
                         },
 
-                        onResourcesClick = {},
+                        onResourcesClick = {
+                            mainNavController.navigate("resources") {
+                                launchSingleTop = true
+                            }
+                        },
 
                         onDocumentsClick = {
                             mainNavController.navigate("documents")
                         },
 
                         onLocationSharingClick = {
-                            mainNavController.navigate(
-                                "locationSharing"
-                            )
+                            mainNavController.navigate("locationSharing")
                         },
 
                         onIncomingLocationSharingClick = {
-                            mainNavController.navigate(
-                                "incomingLocationSharing"
-                            )
+                            mainNavController.navigate("incomingLocationSharing")
                         },
 
                         onEmergencyClick = {},
 
                         onQuickExit = {
-
                             performQuickExit()
                         }
                     )
                 }
 
-                // NOTES PAGE
+// RESOURCES PAGE
+                composable("resources") {
+                    ResourcesScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        },
+                        onQuickExit = {
+                            performQuickExit()
+                        }
+                    )
+                }
+
+// NOTES PAGE
                 composable("notes") {
                     val notesViewModel: NotesViewModel = viewModel()
 
@@ -929,7 +928,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         }
                     )
                 }
-
                 // DOCUMENTS PAGE
                 composable("documents") {
                     DocumentSharingPage(
