@@ -19,18 +19,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
+enum class ContactType { ADMIN, TRUSTED }
+
 data class Conversation(
     val id: Int,
     val name: String,
     val lastMessage: String,
     val time: String,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val contactType: ContactType = ContactType.TRUSTED
 )
 
 val sampleConversations = listOf(
-    Conversation(1, "Alex Chen", "See you tomorrow!", "2:30 PM"),
-    Conversation(2, "Sam Patel", "Thanks for the update", "Yesterday"),
-    Conversation(3, "Jordan Lee", "Can you send the document?", "Mon", isArchived = true)
+    Conversation(1, "Alex Chen", "See you tomorrow!", "2:30 PM", contactType = ContactType.TRUSTED),
+    Conversation(2, "Sam Patel", "Thanks for the update", "Yesterday", contactType = ContactType.ADMIN),
+    Conversation(3, "Jordan Lee", "Can you send the document?", "Mon", isArchived = true, contactType = ContactType.TRUSTED)
 )
 
 @Composable
@@ -40,10 +43,12 @@ fun ConversationListScreen(
     onNewConversationClick: () -> Unit = {},
     onDelete: (Conversation) -> Unit = {},
     onArchive: (Conversation) -> Unit = {},
-    onUnarchive: (Conversation) -> Unit = {}
+    onUnarchive: (Conversation) -> Unit = {},
+    startOnArchived: Boolean = false,
+    onTabChange: (Boolean) -> Unit = {}
 ) {
     var searchText by remember { mutableStateOf("") }
-    var showArchived by remember { mutableStateOf(false) }
+    var showArchived by remember { mutableStateOf(startOnArchived) }
 
     val filtered = conversations.filter {
         it.isArchived == showArchived && it.name.contains(searchText, ignoreCase = true)
@@ -72,8 +77,16 @@ fun ConversationListScreen(
         Spacer(Modifier.height(12.dp))
 
         PrimaryTabRow(selectedTabIndex = if (showArchived) 1 else 0) {
-            Tab(selected = !showArchived, onClick = { showArchived = false }, text = { Text("Chats") })
-            Tab(selected = showArchived, onClick = { showArchived = true }, text = { Text("Archived") })
+            Tab(
+                selected = !showArchived,
+                onClick = { showArchived = false; onTabChange(false) },
+                text = { Text("Chats") }
+            )
+            Tab(
+                selected = showArchived,
+                onClick = { showArchived = true; onTabChange(true) },
+                text = { Text("Archived") }
+            )
         }
         Spacer(Modifier.height(12.dp))
 
@@ -100,6 +113,22 @@ fun ConversationListScreen(
 }
 
 @Composable
+fun AccountBadge(type: ContactType) {
+    val isAdmin = type == ContactType.ADMIN
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (isAdmin) MaterialTheme.colorScheme.tertiaryContainer
+        else MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Text(
+            text = if (isAdmin) "Admin" else "Trusted",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
 fun ConversationRow(
     conversation: Conversation,
     onClick: () -> Unit,
@@ -122,7 +151,11 @@ fun ConversationRow(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(conversation.name, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(conversation.name, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    AccountBadge(conversation.contactType)
+                }
                 Text(
                     conversation.lastMessage,
                     maxLines = 1,

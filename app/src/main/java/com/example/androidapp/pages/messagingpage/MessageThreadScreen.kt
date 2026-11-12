@@ -65,7 +65,11 @@ fun MessageThreadScreen(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { onSend(draft); draft = "" }) {
+                IconButton(onClick = {
+                    val text = draft
+                    draft = ""
+                    onSend(text)
+                }) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
                 }
             }

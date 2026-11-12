@@ -13,6 +13,7 @@ fun MessagingRoot(viewModel: MessagingViewModel = viewModel()) {
     val conversations by viewModel.conversations.collectAsState()
     val messages by viewModel.messages.collectAsState()
     var openConversation by remember { mutableStateOf<Conversation?>(null) }
+    var archivedTabSelected by remember { mutableStateOf(false) }
     var documents by remember { mutableStateOf<List<SharedDocument>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -35,7 +36,9 @@ fun MessagingRoot(viewModel: MessagingViewModel = viewModel()) {
             onConversationClick = { openConversation = it },
             onDelete = { viewModel.deleteConversation(it) },
             onArchive = { viewModel.archiveConversation(it) },
-            onUnarchive = { viewModel.unarchiveConversation(it) }
+            onUnarchive = { viewModel.unarchiveConversation(it) },
+            startOnArchived = archivedTabSelected,
+            onTabChange = { archivedTabSelected = it }
         )
     } else {
         BackHandler { openConversation = null }
