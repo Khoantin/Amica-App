@@ -107,3 +107,10 @@ exports.getAdminDashboardStats = onCall(
     }
   }
 );
+const adminResources = require("./adminResources");
+
+  exports.listAdminRegionalResources =
+    adminResources.listAdminRegionalResources;
+
+  exports.updateAdminRegionalResource =
+    adminResources.updateAdminRegionalResource;

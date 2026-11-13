@@ -27,8 +27,9 @@ import java.util.Date
 fun AdminDashboardPage(
     state: AdminDashboardUiState,
     onRefresh: () -> Unit,
-    onLogout: () -> Unit
-) {
+    onLogout: () -> Unit,
+    onManageResources: () -> Unit
+){
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -55,6 +56,13 @@ fun AdminDashboardPage(
             text = "Account overview",
             style = MaterialTheme.typography.titleLarge
         )
+
+        Button(
+            onClick = onManageResources,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Manage regional resources")
+        }
 
         Button(
             enabled = !state.isLoading,
