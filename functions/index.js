@@ -114,3 +114,8 @@ const adminResources = require("./adminResources");
 
   exports.updateAdminRegionalResource =
     adminResources.updateAdminRegionalResource;
+
+const emergencyAlerts = require("./emergencyAlerts");
+
+exports.sendEmergencyInAppAlert =
+  emergencyAlerts.sendEmergencyInAppAlert;

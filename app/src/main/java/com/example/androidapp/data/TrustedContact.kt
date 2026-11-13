@@ -8,5 +8,10 @@ data class TrustedContact(
     val accessGiven: Boolean = false,
     val linkedUserId: String? = null,
     val privateNotes: String = "",
-    val safeToStay: Boolean = false
+    val safeToStay: Boolean = false,
+    val email: String = "",
+    val emergencyContact: Boolean = false,
+    val emergencyEmailOptIn: Boolean = false,
+    val emergencyInAppOptIn: Boolean = false,
+    val emergencySmsRecipient: Boolean = false
 )
