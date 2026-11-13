@@ -19,7 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
-enum class ContactType { ADMIN, TRUSTED }
+enum class ContactType { SUPPORT, TRUSTED }
 
 data class Conversation(
     val id: Int,
@@ -32,7 +32,7 @@ data class Conversation(
 
 val sampleConversations = listOf(
     Conversation(1, "Alex Chen", "See you tomorrow!", "2:30 PM", contactType = ContactType.TRUSTED),
-    Conversation(2, "Sam Patel", "Thanks for the update", "Yesterday", contactType = ContactType.ADMIN),
+    Conversation(2, "Sam Patel", "Thanks for the update", "Yesterday", contactType = ContactType.SUPPORT),
     Conversation(3, "Jordan Lee", "Can you send the document?", "Mon", isArchived = true, contactType = ContactType.TRUSTED)
 )
 
@@ -45,13 +45,18 @@ fun ConversationListScreen(
     onArchive: (Conversation) -> Unit = {},
     onUnarchive: (Conversation) -> Unit = {},
     startOnArchived: Boolean = false,
-    onTabChange: (Boolean) -> Unit = {}
+    onTabChange: (Boolean) -> Unit = {},
+    startFilter: ContactType? = null,
+    onFilterChange: (ContactType?) -> Unit = {}
 ) {
     var searchText by remember { mutableStateOf("") }
     var showArchived by remember { mutableStateOf(startOnArchived) }
+    var typeFilter by remember { mutableStateOf(startFilter) }
 
     val filtered = conversations.filter {
-        it.isArchived == showArchived && it.name.contains(searchText, ignoreCase = true)
+        it.isArchived == showArchived &&
+                (typeFilter == null || it.contactType == typeFilter) &&
+                it.name.contains(searchText, ignoreCase = true)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -67,6 +72,24 @@ fun ConversationListScreen(
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = typeFilter == null,
+                onClick = { typeFilter = null; onFilterChange(null) },
+                label = { Text("All") }
+            )
+            FilterChip(
+                selected = typeFilter == ContactType.SUPPORT,
+                onClick = { typeFilter = ContactType.SUPPORT; onFilterChange(ContactType.SUPPORT) },
+                label = { Text("Support") }
+            )
+            FilterChip(
+                selected = typeFilter == ContactType.TRUSTED,
+                onClick = { typeFilter = ContactType.TRUSTED; onFilterChange(ContactType.TRUSTED) },
+                label = { Text("Trusted") }
+            )
+        }
         Spacer(Modifier.height(12.dp))
 
         Button(
@@ -114,14 +137,14 @@ fun ConversationListScreen(
 
 @Composable
 fun AccountBadge(type: ContactType) {
-    val isAdmin = type == ContactType.ADMIN
+    val isSupport = type == ContactType.SUPPORT
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (isAdmin) MaterialTheme.colorScheme.tertiaryContainer
+        color = if (isSupport) MaterialTheme.colorScheme.tertiaryContainer
         else MaterialTheme.colorScheme.secondaryContainer
     ) {
         Text(
-            text = if (isAdmin) "Admin" else "Trusted",
+            text = if (isSupport) "Support" else "Trusted",
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )

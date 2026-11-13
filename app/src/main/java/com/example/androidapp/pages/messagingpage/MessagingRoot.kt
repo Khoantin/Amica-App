@@ -14,6 +14,8 @@ fun MessagingRoot(viewModel: MessagingViewModel = viewModel()) {
     val messages by viewModel.messages.collectAsState()
     var openConversation by remember { mutableStateOf<Conversation?>(null) }
     var archivedTabSelected by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf<ContactType?>(null) }
+    var showNewConversation by remember { mutableStateOf(false) }
     var documents by remember { mutableStateOf<List<SharedDocument>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -30,26 +32,43 @@ fun MessagingRoot(viewModel: MessagingViewModel = viewModel()) {
     }
 
     val current = openConversation
-    if (current == null) {
-        ConversationListScreen(
-            conversations = conversations,
-            onConversationClick = { openConversation = it },
-            onDelete = { viewModel.deleteConversation(it) },
-            onArchive = { viewModel.archiveConversation(it) },
-            onUnarchive = { viewModel.unarchiveConversation(it) },
-            startOnArchived = archivedTabSelected,
-            onTabChange = { archivedTabSelected = it }
-        )
-    } else {
-        BackHandler { openConversation = null }
-        MessageThreadScreen(
-            contactName = current.name,
-            messages = messages[current.id] ?: emptyList(),
-            documents = documents,
-            onBack = { openConversation = null },
-            onSend = { viewModel.sendMessage(current.id, it) },
-            onShareDocuments = { viewModel.shareDocuments(current.id, it) }
-        )
+    when {
+        current != null -> {
+            BackHandler { openConversation = null }
+            MessageThreadScreen(
+                contactName = current.name,
+                messages = messages[current.id] ?: emptyList(),
+                documents = documents,
+                onBack = { openConversation = null },
+                onSend = { viewModel.sendMessage(current.id, it) },
+                onShareDocuments = { viewModel.shareDocuments(current.id, it) }
+            )
+        }
+        showNewConversation -> {
+            BackHandler { showNewConversation = false }
+            NewConversationScreen(
+                onBack = { showNewConversation = false },
+                onContactSelected = { contact ->
+                    archivedTabSelected = false
+                    openConversation = viewModel.startConversation(contact)
+                    showNewConversation = false
+                }
+            )
+        }
+        else -> {
+            ConversationListScreen(
+                conversations = conversations,
+                onConversationClick = { openConversation = it },
+                onNewConversationClick = { showNewConversation = true },
+                onDelete = { viewModel.deleteConversation(it) },
+                onArchive = { viewModel.archiveConversation(it) },
+                onUnarchive = { viewModel.unarchiveConversation(it) },
+                startOnArchived = archivedTabSelected,
+                onTabChange = { archivedTabSelected = it },
+                startFilter = selectedFilter,
+                onFilterChange = { selectedFilter = it }
+            )
+        }
     }
 }
 
