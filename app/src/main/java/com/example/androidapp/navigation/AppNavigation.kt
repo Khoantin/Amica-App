@@ -1,4 +1,7 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.emergency.EmergencySendScreen
+import com.example.androidapp.pages.emergency.EmergencyInboxScreen
+import com.example.androidapp.pages.emergency.EmergencySetupScreen
 import com.example.androidapp.pages.admin.AdminRegionalResourcesPage
 import com.example.androidapp.pages.admin.AdminRegionalResourcesViewModel
 import com.example.androidapp.pages.admin.AdminDashboardPage
@@ -968,7 +971,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("incomingLocationSharing")
                         },
 
-                        onEmergencyClick = {},
+                        onEmergencyClick = {
+                            mainNavController.navigate("emergencySetup") {
+                                launchSingleTop = true
+                            }
+                        },
 
                         onQuickExit = {
                             performQuickExit()
@@ -976,6 +983,39 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     )
                 }
 
+                composable("emergencySetup") {
+                    EmergencySetupScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        },
+                        onOpenInbox = {
+                            mainNavController.navigate("emergencyInbox") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenSend = {
+                            mainNavController.navigate("emergencySend") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable("emergencySend") {
+                    EmergencySendScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        }
+                    )
+                }
+
+                composable("emergencyInbox") {
+                    EmergencyInboxScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        }
+                    )
+                }
 // RESOURCES PAGE
                 composable("resources") {
                     ResourcesScreen(
