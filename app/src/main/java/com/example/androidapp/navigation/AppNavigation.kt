@@ -1,4 +1,6 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.admin.AdminRegionalResourcesPage
+import com.example.androidapp.pages.admin.AdminRegionalResourcesViewModel
 import com.example.androidapp.pages.admin.AdminDashboardPage
 import com.example.androidapp.pages.admin.AdminDashboardViewModel
 import com.example.androidapp.pages.resources.ResourcesScreen
@@ -800,6 +802,17 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     )
                 }
 
+                composable("adminRegionalResources") {
+                    val resourcesViewModel: AdminRegionalResourcesViewModel = viewModel()
+
+                    AdminRegionalResourcesPage(
+                        viewModel = resourcesViewModel,
+                        onBack = {
+                            mainNavController.popBackStack()
+                        }
+                    )
+                }
+
                 composable("adminDashboard") {
                     val adminViewModel: AdminDashboardViewModel = viewModel()
                     val adminScope = rememberCoroutineScope()
@@ -811,6 +824,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     AdminDashboardPage(
                         state = adminViewModel.state,
+                        onManageResources = {
+                            mainNavController.navigate("adminRegionalResources") {
+                                launchSingleTop = true
+                            }
+                        },
                         onRefresh = {
                             if (!signingOut) {
                                 adminViewModel.refresh()
