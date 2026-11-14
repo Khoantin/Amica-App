@@ -13,5 +13,8 @@ data class TrustedContact(
     val emergencyContact: Boolean = false,
     val emergencyEmailOptIn: Boolean = false,
     val emergencyInAppOptIn: Boolean = false,
-    val emergencySmsRecipient: Boolean = false
+    val emergencySmsRecipient: Boolean = false,
+    val categories: List<String> = listOf("TRUSTED"),
+    val contactCreatedAtMillis: Long = 0L,
+    val contactUpdatedAtMillis: Long = 0L
 )
