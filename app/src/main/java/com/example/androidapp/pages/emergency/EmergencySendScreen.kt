@@ -30,6 +30,7 @@ import com.example.androidapp.data.EmergencyAlertRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.toEmergencyAlertMessage
+import com.example.androidapp.data.toEmergencyCancellationMessage
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -68,6 +69,9 @@ fun EmergencySendScreen(
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showConfirm by remember { mutableStateOf(false) }
+    var showCancelConfirm by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
+    var cancelPending by remember { mutableStateOf(false) }
 
     var requestId by remember { mutableStateOf<String?>(null) }
     var requestContactIds by remember {
@@ -158,7 +162,8 @@ fun EmergencySendScreen(
         count: Int = 0,
         state: String = "",
         encryptedLocation: String? = null,
-        hadLocation: Boolean = false
+        hadLocation: Boolean = false,
+        cancellationPending: Boolean = false
     ): String = JSONObject().apply {
         put("requestId", id)
         put("contactIds", JSONArray(ids))
@@ -166,6 +171,7 @@ fun EmergencySendScreen(
         put("count", count)
         put("state", state)
         put("hadLocation", hadLocation)
+        put("cancellationPending", cancellationPending)
         if (!done && encryptedLocation != null) put("encryptedLocation", encryptedLocation)
     }.toString()
 
@@ -194,6 +200,9 @@ fun EmergencySendScreen(
             sending = false
             error = null
             showConfirm = false
+            showCancelConfirm = false
+            cancelling = false
+            cancelPending = false
             requestId = null
             requestContactIds = emptyList()
             completed = false
@@ -236,6 +245,12 @@ fun EmergencySendScreen(
                         completed = data.getBoolean("completed")
                         confirmedCount = data.optInt("count", 0)
                         confirmedState = data.optString("state", "")
+                        cancelPending = data.optBoolean("cancellationPending", false)
+                        check(!cancelPending || completed)
+                        if (completed) {
+                            check(confirmedState == "active" || confirmedState == "cancelled")
+                            check(confirmedCount in 1..ids.distinct().size)
+                        }
                         requestHadLocation = data.optBoolean("hadLocation", false)
                         if (!completed && requestHadLocation) {
                             pendingLocation = EmergencyPendingLocationCipher.decrypt(uid, id, data.getString("encryptedLocation"))
@@ -249,6 +264,7 @@ fun EmergencySendScreen(
                         requestContactIds = emptyList()
                         pendingLocation = null
                         completed = false
+                        cancelPending = false
                         error =
                             "The saved alert request could not be read. Do not clear app data yet; check the existing alert before starting another."
                     }
@@ -372,6 +388,71 @@ fun EmergencySendScreen(
         }
     }
 
+    fun cancelConfirmedAlert() {
+        val uid = activeUid
+        val id = requestId
+        if (uid == null || auth.currentUser?.uid != uid || id == null || !completed) {
+            error = "Sign in as the sender and confirm this alert before cancelling."
+            return
+        }
+        if (sending || cancelling) return
+        // Save intent before the call. Reopening offers an explicit safe retry.
+        val stored = preferences.edit().putString(uid, requestJson(
+            id = id, ids = requestContactIds, done = true,
+            count = confirmedCount, state = confirmedState,
+            hadLocation = requestHadLocation, cancellationPending = true
+        )).commit()
+        if (!stored) {
+            error = "Could not save the cancellation request. No cancellation was submitted."
+            return
+        }
+        cancelPending = true
+        cancelling = true
+        error = null
+        val version = generation
+        alertRepository.cancelInAppAlert(uid, "${uid}_${id.lowercase()}") { result ->
+            if (version == generation && auth.currentUser?.uid == uid) {
+                cancelling = false
+                result.onSuccess { response ->
+                    confirmedState = response.state
+                    confirmedCount = response.inAppRecordCount
+                    val saved = preferences.edit().putString(uid, requestJson(
+                        id = id, ids = requestContactIds, done = true,
+                        count = response.inAppRecordCount, state = response.state,
+                        hadLocation = requestHadLocation, cancellationPending = false
+                    )).commit()
+                    cancelPending = !saved
+                    if (!saved) {
+                        error = "Cancellation was confirmed, but its local confirmation could not be saved. Retry cancellation to save it again."
+                    }
+                }.onFailure { error = it.toEmergencyCancellationMessage() }
+            }
+        }
+    }
+
+    if (showCancelConfirm) {
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { showCancelConfirm = false },
+            title = { Text("Cancel this emergency alert?") },
+            text = {
+                PrivacyDialogFocus()
+                Text("The alert will be marked Cancelled in recipient inboxes after they refresh. " +
+                        "This does not erase its message or location, undo what anyone already saw, " +
+                        "or confirm that you are safe. It does not stop a separate live location-sharing session.")
+            },
+            confirmButton = {
+                TextButton(enabled = !cancelling && !sending, onClick = {
+                    showCancelConfirm = false
+                    cancelConfirmedAlert()
+                }) { Text("Cancel alert") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelConfirm = false }) { Text("Keep alert active") }
+            }
+        )
+    }
+
     if (showConfirm) {
         AlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
@@ -474,9 +555,9 @@ fun EmergencySendScreen(
                     "and refresh. Location is optional. No phone push notification, SMS, or email is sent."
         )
 
-        if (sending) {
+        if (sending || cancelling) {
             CircularProgressIndicator()
-            Text("Waiting for server confirmation…")
+            Text(if (cancelling) "Waiting for cancellation confirmation…" else "Waiting for server confirmation…")
         }
 
         error?.let {
@@ -499,8 +580,22 @@ fun EmergencySendScreen(
                 Text(if (requestHadLocation) "This alert included a location snapshot. It is not live tracking." else "This alert did not include location.")
                 Text("This does not confirm that anyone has read it or will respond.")
 
+                if (cancelPending) {
+                    Text("A cancellation request is saved. Retry to confirm its outcome; reopening does not submit it automatically.")
+                    OutlinedButton(enabled = !cancelling && !sending, onClick = { cancelConfirmedAlert() }) {
+                        Text("Retry cancellation")
+                    }
+                } else if (confirmedState == "active") {
+                    OutlinedButton(enabled = !cancelling && !sending, onClick = { showCancelConfirm = true }) {
+                        Text("Cancel alert")
+                    }
+                }
+                if (confirmedState == "cancelled") {
+                    Text("Recipients see Cancelled after refreshing. This does not confirm that you are safe or recall the original information.")
+                }
+
                 OutlinedButton(
-                    enabled = !sending,
+                    enabled = !sending && !cancelling && !cancelPending,
                     onClick = {
                         val uid = activeUid
                         if (
@@ -517,6 +612,7 @@ fun EmergencySendScreen(
                 ) {
                     Text("Prepare another alert")
                 }
+                Text("Preparing another alert does not cancel an active earlier alert. This screen keeps only the latest alert reference; cancel first if needed.")
             }
 
             requestId != null -> {

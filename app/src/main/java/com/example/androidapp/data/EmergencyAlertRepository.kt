@@ -88,6 +88,40 @@ class EmergencyAlertRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance("us-central1")
 ) {
+    fun cancelInAppAlert(
+        uid: String,
+        eventId: String,
+        onResult: (Result<EmergencyCancellationResult>) -> Unit
+    ) {
+        if (uid.isBlank() || auth.currentUser?.uid != uid) {
+            onResult(Result.failure(IllegalStateException("Please sign in again.")))
+            return
+        }
+        if (eventId.isBlank() || eventId.contains("/") || eventId == "." ||
+            eventId == ".." || eventId.toByteArray(Charsets.UTF_8).size > 1500) {
+            onResult(Result.failure(IllegalArgumentException("Invalid event ID.")))
+            return
+        }
+        functions.getHttpsCallable("cancelEmergencyInAppAlert")
+            .call(mapOf("eventId" to eventId))
+            .addOnSuccessListener { response ->
+                if (auth.currentUser?.uid != uid) {
+                    onResult(Result.failure(IllegalStateException("Your account changed. Check cancellation after signing back in.")))
+                    return@addOnSuccessListener
+                }
+                onResult(runCatching {
+                    val data = response.data as? Map<*, *> ?: error("Invalid cancellation response.")
+                    val returnedId = data["eventId"] as? String ?: error("Missing event ID.")
+                    val state = data["state"] as? String ?: error("Missing state.")
+                    val count = (data["inAppRecordCount"] as? Number)?.toDouble() ?: error("Missing count.")
+                    val repeated = data["alreadyCancelled"] as? Boolean ?: error("Missing retry status.")
+                    check(returnedId == eventId && state == "cancelled")
+                    check(count.isFinite() && count in 1.0..10.0 && count == count.toInt().toDouble())
+                    EmergencyCancellationResult(returnedId, state, count.toInt(), repeated)
+                })
+            }.addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun sendInAppAlert(
         uid: String,
         requestId: String,
@@ -142,4 +176,23 @@ fun Throwable.toEmergencyAlertMessage(): String = when (this) {
         else -> "Could not confirm the alert. Retry the same alert to avoid duplicates."
     }
     else -> "Could not confirm the alert. Retry the same alert to avoid duplicates."
+}
+
+data class EmergencyCancellationResult(
+    val eventId: String,
+    val state: String,
+    val inAppRecordCount: Int,
+    val alreadyCancelled: Boolean
+)
+
+fun Throwable.toEmergencyCancellationMessage(): String = when (this) {
+    is FirebaseFunctionsException -> when (code) {
+        FirebaseFunctionsException.Code.UNAUTHENTICATED -> "Please sign in again to retry cancellation."
+        FirebaseFunctionsException.Code.PERMISSION_DENIED -> "Only the sender can cancel this alert."
+        FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "Cancellation could not be completed. The alert or notification records need review."
+        FirebaseFunctionsException.Code.NOT_FOUND -> "The cancellation service is unavailable. Check its deployment, then retry."
+        FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "The cancellation request is invalid. Keep the saved alert until its status is checked."
+        else -> "Could not confirm cancellation. Retry cancelling this same alert."
+    }
+    else -> "Could not confirm cancellation. Retry cancelling this same alert."
 }
