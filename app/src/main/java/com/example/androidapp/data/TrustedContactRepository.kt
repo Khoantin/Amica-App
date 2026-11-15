@@ -1,5 +1,7 @@
 package com.example.androidapp.data
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Source
 
 
 import com.google.firebase.firestore.FirebaseFirestore
@@ -83,13 +85,22 @@ class TrustedContactRepository(
     }
 
 
-    fun getContacts(
+    fun getContacts(uid: String, onResult: (Result<List<TrustedContact>>) -> Unit) {
+        readContacts(uid, Source.DEFAULT, onResult)
+    }
+
+    fun getContactsFromServer(uid: String, onResult: (Result<List<TrustedContact>>) -> Unit) {
+        readContacts(uid, Source.SERVER, onResult)
+    }
+
+    private fun readContacts(
         uid: String,
+        source: Source,
         onResult: (Result<List<TrustedContact>>) -> Unit
     ) {
 
         contactsCollection(uid)
-            .get()
+            .get(source)
             .addOnSuccessListener { snapshot ->
 
                 val contacts =
@@ -142,8 +153,13 @@ class TrustedContactRepository(
                                     ?: false,
 
                             emergencySmsRecipient =
-                                document.getBoolean("emergencySmsRecipient")
-                                    ?: false
+                                document.getBoolean("emergencySmsRecipient") ?: false,
+                            categories = (document.get("categories") as? List<*>)
+                                ?.filterIsInstance<String>() ?: listOf("TRUSTED"),
+                            contactCreatedAtMillis = document.getTimestamp("createdAt")?.toDate()?.time
+                                ?: document.getLong("contactCreatedAtMillis") ?: 0L,
+                            contactUpdatedAtMillis = document.getTimestamp("updatedAt")?.toDate()?.time
+                                ?: document.getLong("contactUpdatedAtMillis") ?: 0L
                         )
                     }
 
@@ -437,5 +453,79 @@ class TrustedContactRepository(
             .addOnFailureListener {
                 onResult(Result.failure(it))
             }
+    }
+
+    // Used only by the redesigned contact editor. Existing save methods and
+    // emergency setup callers retain their existing behavior.
+    fun saveContactFromEditor(
+        uid: String,
+        contact: TrustedContact,
+        original: TrustedContact?,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
+            uid.isBlank() || contact.id.isBlank() || contact.id.contains("/")) {
+            onResult(Result.failure(IllegalArgumentException("Please sign in again.")))
+            return
+        }
+        val ref = contactsCollection(uid).document(contact.id)
+        db.runTransaction { transaction ->
+            val current = transaction.get(ref)
+            fun matches(candidate: TrustedContact): Boolean {
+                val categories = (current.get("categories") as? List<*>)
+                    ?.filterIsInstance<String>() ?: listOf("TRUSTED")
+                return (current.getString("name") ?: "") == candidate.name &&
+                        (current.getString("phoneNumber") ?: "") == candidate.phoneNumber &&
+                        (current.getString("email") ?: "") == candidate.email &&
+                        (current.getString("relationship") ?: "") == candidate.relationship &&
+                        (current.getString("privateNotes") ?: "") == candidate.privateNotes &&
+                        (current.getBoolean("accessGiven") ?: false) == candidate.accessGiven &&
+                        (current.getBoolean("safeToStay") ?: false) == candidate.safeToStay &&
+                        (current.getBoolean("emergencyContact") ?: false) == candidate.emergencyContact &&
+                        categories.toSet() == candidate.categories.toSet()
+            }
+            if (original != null) {
+                check(current.exists()) { "This contact was deleted. Reopen the contact list." }
+                check(matches(original)) { "This contact changed elsewhere. Reopen it before editing." }
+            } else if (current.exists()) {
+                check(matches(contact)) { "A previous save completed. Reopen the contact list." }
+                return@runTransaction Unit
+            }
+            val fields = hashMapOf<String, Any>(
+                "name" to contact.name,
+                "phoneNumber" to contact.phoneNumber,
+                "email" to contact.email,
+                "relationship" to contact.relationship,
+                "privateNotes" to contact.privateNotes,
+                "accessGiven" to contact.accessGiven,
+                "safeToStay" to contact.safeToStay,
+                "categories" to contact.categories,
+                "emergencyContact" to contact.emergencyContact,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!contact.emergencyContact) {
+                fields["emergencyInAppOptIn"] = false
+                fields["emergencyEmailOptIn"] = false
+                fields["emergencySmsRecipient"] = false
+            }
+            if (current.exists()) {
+                if (contact.email != (current.getString("email") ?: "")) {
+                    fields["emergencyEmailOptIn"] = false
+                }
+                if (contact.phoneNumber != (current.getString("phoneNumber") ?: "")) {
+                    fields["emergencySmsRecipient"] = false
+                }
+                // Never overwrite linkedUserId or independent opt-ins from an old UI copy.
+                transaction.update(ref, fields)
+            } else {
+                fields["createdAt"] = FieldValue.serverTimestamp()
+                fields["emergencyInAppOptIn"] = false
+                fields["emergencyEmailOptIn"] = false
+                fields["emergencySmsRecipient"] = false
+                transaction.set(ref, fields)
+            }
+            Unit
+        }.addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
     }
 }

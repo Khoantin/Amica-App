@@ -1,6 +1,23 @@
 package com.example.androidapp.pages.emergency
 
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import com.example.androidapp.data.EmergencyLocationSnapshot
+import com.example.androidapp.data.EmergencyPendingLocationCipher
+import com.example.androidapp.security.PrivacyDialogFocus
+import com.example.androidapp.security.trackPrivacyInteraction
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,7 +47,7 @@ fun EmergencySendScreen(
     val contactsRepository = remember { TrustedContactRepository(db) }
     val alertRepository = remember { EmergencyAlertRepository() }
 
-    // Store request identifiers only, not message text or location.
+    // Store identifiers and, only while pending, an encrypted location snapshot. Never store the message.
     val preferences = remember(context) {
         context.getSharedPreferences(
             "emergency_pending_requests",
@@ -60,18 +77,96 @@ fun EmergencySendScreen(
     var confirmedCount by remember { mutableStateOf(0) }
     var confirmedState by remember { mutableStateOf("") }
 
+    var includeLocation by remember { mutableStateOf(false) }
+    var locationSnapshot by remember { mutableStateOf<EmergencyLocationSnapshot?>(null) }
+    var pendingLocation by remember { mutableStateOf<EmergencyLocationSnapshot?>(null) }
+    var requestHadLocation by remember { mutableStateOf(false) }
+    var locating by remember { mutableStateOf(false) }
+    var locationError by remember { mutableStateOf<String?>(null) }
+    var locationToken by remember { mutableStateOf<CancellationTokenSource?>(null) }
+    var permissionOwner by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val locationClient = remember(context) { LocationServices.getFusedLocationProviderClient(context) }
+    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+
+    fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun fetchLocation() {
+        val uid = activeUid ?: return
+        if (!includeLocation || requestId != null || auth.currentUser?.uid != uid) return
+        if (!hasLocationPermission()) {
+            locationError = "Location permission is unavailable. You can turn off location and send the message alone."
+            return
+        }
+        locationToken?.cancel()
+        val token = CancellationTokenSource()
+        locationToken = token
+        val version = generation
+        locating = true
+        locationSnapshot = null
+        locationError = null
+        fun current(): Boolean = generation == version && auth.currentUser?.uid == uid &&
+                locationToken === token && includeLocation && requestId == null
+        try {
+            val request = CurrentLocationRequest.Builder()
+                .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+                .setMaxUpdateAgeMillis(30000L)
+                .setDurationMillis(20000L)
+                .build()
+            locationClient.getCurrentLocation(request, token.token)
+                .addOnSuccessListener { location ->
+                    if (current()) {
+                        locating = false
+                        val age = location?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1000000L }
+                        if (location == null || age == null || age !in 0L..60000L || !location.hasAccuracy()) {
+                            locationError = "No recent location was available. Try again or turn off location to send without it."
+                        } else {
+                            val snapshot = EmergencyLocationSnapshot(location.latitude, location.longitude,
+                                location.accuracy.toDouble(), location.time)
+                            if (snapshot.isValid()) locationSnapshot = snapshot
+                            else locationError = "The device returned an invalid location. Try again or send without it."
+                        }
+                    }
+                }.addOnFailureListener {
+                    if (current()) {
+                        locating = false
+                        locationError = "Could not obtain location. Try again or turn off location to send without it."
+                    }
+                }
+        } catch (_: SecurityException) {
+            locating = false
+            locationError = "Location permission was removed. Turn off location or grant permission again."
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val owner = permissionOwner
+        permissionOwner = null
+        if (owner != null && owner.first == activeUid && owner.second == generation && includeLocation) {
+            if (hasLocationPermission()) fetchLocation()
+            else locationError = "Permission was denied. Turn off location to send the message alone."
+        }
+    }
+
     fun requestJson(
         id: String,
         ids: List<String>,
         done: Boolean,
         count: Int = 0,
-        state: String = ""
+        state: String = "",
+        encryptedLocation: String? = null,
+        hadLocation: Boolean = false
     ): String = JSONObject().apply {
         put("requestId", id)
         put("contactIds", JSONArray(ids))
         put("completed", done)
         put("count", count)
         put("state", state)
+        put("hadLocation", hadLocation)
+        if (!done && encryptedLocation != null) put("encryptedLocation", encryptedLocation)
     }.toString()
 
     DisposableEffect(auth, db, reload) {
@@ -79,6 +174,15 @@ fun EmergencySendScreen(
 
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             generation++
+            locationToken?.cancel()
+            locationToken = null
+            locating = false
+            includeLocation = false
+            locationSnapshot = null
+            pendingLocation = null
+            requestHadLocation = false
+            locationError = null
+            permissionOwner = null
             val version = generation
             val uid = firebaseAuth.currentUser?.uid
 
@@ -132,10 +236,19 @@ fun EmergencySendScreen(
                         completed = data.getBoolean("completed")
                         confirmedCount = data.optInt("count", 0)
                         confirmedState = data.optString("state", "")
+                        requestHadLocation = data.optBoolean("hadLocation", false)
+                        if (!completed && requestHadLocation) {
+                            pendingLocation = EmergencyPendingLocationCipher.decrypt(uid, id, data.getString("encryptedLocation"))
+                        }
                         loading = false
                         ready = true
                     } catch (_: Exception) {
                         loading = false
+                        ready = false
+                        requestId = null
+                        requestContactIds = emptyList()
+                        pendingLocation = null
+                        completed = false
                         error =
                             "The saved alert request could not be read. Do not clear app data yet; check the existing alert before starting another."
                     }
@@ -192,12 +305,15 @@ fun EmergencySendScreen(
 
         onDispose {
             disposed = true
+            locationToken?.cancel()
+            locationToken = null
+            permissionOwner = null
             generation++
             auth.removeAuthStateListener(listener)
         }
     }
 
-    fun sendRequest(id: String, ids: List<String>) {
+    fun sendRequest(id: String, ids: List<String>, snapshot: EmergencyLocationSnapshot?) {
         val uid = activeUid
 
         if (uid == null || auth.currentUser?.uid != uid) {
@@ -214,7 +330,8 @@ fun EmergencySendScreen(
         alertRepository.sendInAppAlert(
             uid = uid,
             requestId = id,
-            contactIds = ids
+            contactIds = ids,
+            location = snapshot
         ) { result ->
             if (
                 generation == version &&
@@ -235,11 +352,13 @@ fun EmergencySendScreen(
                                 ids = ids,
                                 done = true,
                                 count = response.inAppRecordCount,
-                                state = response.state
+                                state = response.state,
+                                hadLocation = requestHadLocation
                             )
                         )
                         .commit()
 
+                    if (saved) pendingLocation = null
                     if (!saved) {
                         error =
                             "The server confirmed the alert, but its local confirmation could not be saved. Reopening may offer a retry of the same request."
@@ -255,18 +374,22 @@ fun EmergencySendScreen(
 
     if (showConfirm) {
         AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = { showConfirm = false },
             title = { Text("Send in-app emergency alert?") },
             text = {
+                PrivacyDialogFocus()
                 Text(
                     "Send your saved help message to the " +
                             "${contacts.size} contact(s) listed on this screen? " +
-                            "This does not send SMS, email, location, or contact emergency services."
+                            (if (includeLocation) "Include the displayed location snapshot, its accuracy, and capture time for every listed recipient. "
+                            else "No location will be included. ") +
+                            "This does not send SMS, email, or contact emergency services."
                 )
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
+                    onClick = sendClick@{
                         showConfirm = false
                         val uid = activeUid
 
@@ -276,9 +399,21 @@ fun EmergencySendScreen(
                         ) {
                             error = "Please sign in again."
                         } else {
+                            val snapshot = if (includeLocation) locationSnapshot else null
+                            if (includeLocation && (snapshot == null || !hasLocationPermission() ||
+                                        System.currentTimeMillis() - snapshot.capturedAtMillis !in 0L..120000L)) {
+                                locationError = "Get a fresh location or turn off location before sending."
+                                return@sendClick
+                            }
                             val id = UUID.randomUUID().toString()
                             val ids = contacts.map { it.id }.distinct().sorted()
 
+                            val encrypted = try {
+                                snapshot?.let { EmergencyPendingLocationCipher.encrypt(uid, id, it) }
+                            } catch (_: Exception) {
+                                error = "Could not securely store the pending location. Nothing was sent. Turn off location to send without it."
+                                return@sendClick
+                            }
                             // Persist before making the network request.
                             val saved = preferences.edit()
                                 .putString(
@@ -286,7 +421,9 @@ fun EmergencySendScreen(
                                     requestJson(
                                         id = id,
                                         ids = ids,
-                                        done = false
+                                        done = false,
+                                        encryptedLocation = encrypted,
+                                        hadLocation = snapshot != null
                                     )
                                 )
                                 .commit()
@@ -294,7 +431,9 @@ fun EmergencySendScreen(
                             if (saved) {
                                 requestId = id
                                 requestContactIds = ids
-                                sendRequest(id, ids)
+                                pendingLocation = snapshot
+                                requestHadLocation = snapshot != null
+                                sendRequest(id, ids, snapshot)
                             } else {
                                 error =
                                     "Could not save the alert request on this device. Nothing was sent."
@@ -332,7 +471,7 @@ fun EmergencySendScreen(
 
         Text(
             "In-app alerts only. Recipients must open their emergency inbox " +
-                    "and refresh. No phone push notification, SMS, email, or location is sent."
+                    "and refresh. Location is optional. No phone push notification, SMS, or email is sent."
         )
 
         if (sending) {
@@ -357,6 +496,7 @@ fun EmergencySendScreen(
                     }
                 )
 
+                Text(if (requestHadLocation) "This alert included a location snapshot. It is not live tracking." else "This alert did not include location.")
                 Text("This does not confirm that anyone has read it or will respond.")
 
                 OutlinedButton(
@@ -390,11 +530,15 @@ fun EmergencySendScreen(
                             "the server returns it without creating another."
                 )
 
+                if (requestHadLocation) {
+                    Text("Retry keeps the original snapshot, even if it is now older. It will not obtain a new location.")
+                    pendingLocation?.let { Text("Captured: ${dateFormat.format(Date(it.capturedAtMillis))}") }
+                }
                 Button(
-                    enabled = !sending,
+                    enabled = !sending && (!requestHadLocation || pendingLocation != null),
                     onClick = {
                         requestId?.let {
-                            sendRequest(it, requestContactIds)
+                            sendRequest(it, requestContactIds, pendingLocation)
                         }
                     }
                 ) {
@@ -433,11 +577,47 @@ fun EmergencySendScreen(
                             "preferences when processing the request."
                 )
 
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("Include location snapshot", modifier = Modifier.weight(1f))
+                            Switch(checked = includeLocation, enabled = !sending, onCheckedChange = { enabled ->
+                                includeLocation = enabled
+                                locationToken?.cancel()
+                                locationToken = null
+                                locating = false
+                                locationSnapshot = null
+                                locationError = null
+                            })
+                        }
+                        Text("Off by default. When included, the snapshot is stored with this alert and visible to all listed recipients. It does not start live location sharing.")
+                        if (includeLocation) {
+                            Text("Approximate permission is supported; the reported accuracy will be shown to recipients.")
+                            locationSnapshot?.let { snapshot ->
+                                Text(String.format(Locale.US, "Latitude %.5f, longitude %.5f", snapshot.latitude, snapshot.longitude))
+                                Text("Reported accuracy: about ${snapshot.accuracyMeters.toInt()} m")
+                                Text("Captured: ${dateFormat.format(Date(snapshot.capturedAtMillis))}")
+                            }
+                            locationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            if (locating) { CircularProgressIndicator(); Text("Getting location…") }
+                            OutlinedButton(enabled = !locating && !sending, onClick = {
+                                if (hasLocationPermission()) fetchLocation()
+                                else {
+                                    activeUid?.let { permissionOwner = it to generation }
+                                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                }
+                            }) { Text(if (locationSnapshot == null) "Get location" else "Refresh location") }
+                            Text("If location is unavailable, turn this switch off to send without it.")
+                        }
+                    }
+                }
+
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !sending &&
                             contacts.size in 1..10 &&
-                            message.isNotBlank(),
+                            message.isNotBlank() && !locating &&
+                            (!includeLocation || locationSnapshot != null),
                     onClick = { showConfirm = true }
                 ) {
                     Text("Review and send alert")
