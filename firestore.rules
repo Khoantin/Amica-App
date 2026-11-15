@@ -508,9 +508,11 @@ service cloud.firestore {
       && matchesLiveShare(request.resource.data);
 
       // The owner can cancel an active event.
+
       // Recipients and other event details cannot be changed.
       allow update: if signedIn()
       && resource.data.ownerId == request.auth.uid
+      && resource.data.triggerType == 'voice_duress'
       && resource.data.status == 'active'
       && request.resource.data.status == 'cancelled'
       && request.resource.data.updatedAt == request.time
