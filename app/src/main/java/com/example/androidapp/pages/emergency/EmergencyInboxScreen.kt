@@ -22,7 +22,9 @@ private data class EmergencyInboxItem(
     val createdAt: Date?,
     val read: Boolean,
     val location: EmergencyLocationSnapshot?,
-    val locationInvalid: Boolean
+    val locationInvalid: Boolean,
+    val status: String?,
+    val cancelledAt: Date?
 )
 
 @Composable
@@ -60,7 +62,9 @@ fun EmergencyInboxScreen(onBack: () -> Unit) {
                                     createdAt = document.getTimestamp("createdAt")?.toDate(),
                                     read = document.getBoolean("read") ?: false,
                                     location = location,
-                                    locationInvalid = rawLocation != null && location == null
+                                    locationInvalid = rawLocation != null && location == null,
+                                    status = document.getString("status"),
+                                    cancelledAt = document.getTimestamp("cancelledAt")?.toDate()
                                 )
                             }
                             loading = false
@@ -99,7 +103,16 @@ fun EmergencyInboxScreen(onBack: () -> Unit) {
                 key(item.id) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Emergency alert", style = MaterialTheme.typography.titleMedium)
+                            Text(if (item.status == "cancelled") "Emergency alert — Cancelled" else "Emergency alert",
+                                style = MaterialTheme.typography.titleMedium)
+                            if (item.status == "cancelled") {
+                                Text("The sender cancelled this alert. This does not confirm that they are safe.")
+                                item.cancelledAt?.let { Text("Cancelled: ${dateFormat.format(it)}") }
+                            } else {
+                                Text(if (item.status == null || item.status == "active")
+                                    "No cancellation recorded in this inbox. Refresh to check for changes."
+                                else "Alert status unavailable. Refresh to check for changes.")
+                            }
                             Text(item.message)
                             Text(item.createdAt?.let(dateFormat::format) ?: "Time unavailable",
                                 style = MaterialTheme.typography.bodySmall)

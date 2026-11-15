@@ -119,3 +119,8 @@ const emergencyAlerts = require("./emergencyAlerts");
 
 exports.sendEmergencyInAppAlert =
   emergencyAlerts.sendEmergencyInAppAlert;
+
+const emergencyCancellation = require("./emergencyCancellation");
+
+exports.cancelEmergencyInAppAlert =
+  emergencyCancellation.cancelEmergencyInAppAlert;
