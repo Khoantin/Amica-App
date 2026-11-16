@@ -1068,7 +1068,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 // CONTACTS PAGE
 
                 composable("contacts") {
-
                     val contactsViewModel: ContactsViewModel = viewModel()
 
                     ContactsPage(
@@ -1076,11 +1075,17 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                         onBackButtonClick = {
                             mainNavController.popBackStack()
+                        },
+
+                        onSupportRequestsClick = {
+                            mainNavController.navigate(
+                                "incomingSupportRequests"
+                            ) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
-
-
                 // LOGIN
 
                 composable("login") {

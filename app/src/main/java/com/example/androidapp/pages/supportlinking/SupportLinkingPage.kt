@@ -161,6 +161,7 @@ fun SupportLinkingPage(
         OutlinedTextField(
             value = viewModel.pairingCode,
             onValueChange = viewModel::updatePairingCode,
+            enabled = !viewModel.isSubmitting && !viewModel.needsRetry,
             label = {
                 Text("Pairing Code")
             },
@@ -197,15 +198,35 @@ fun SupportLinkingPage(
         // Disabled until secure pairing-code redemption
         // is implemented in the repository.
         Button(
-            onClick = {},
-            enabled = false,
+            onClick = viewModel::sendLinkRequest,
+            enabled = viewModel.pairingCode.length == 6 &&
+                    !viewModel.isSubmitting &&
+                    viewModel.removingLinkId == null,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Send Request")
+            Text(
+                when {
+                    viewModel.isSubmitting -> "Sending..."
+                    viewModel.needsRetry -> "Retry Same Request"
+                    else -> "Send Request"
+                }
+            )
+        }
+
+        if (viewModel.isSubmitting) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Text(
-            text = "Pairing-code requests are not available yet.",
+            text = if (viewModel.needsRetry) {
+                "The result was not confirmed. Retry the same request " +
+                        "before entering another code."
+            } else {
+                "Sending a request does not grant access. " +
+                        "The User must approve it first."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -264,7 +285,9 @@ fun SupportLinkingPage(
             },
             confirmButton = {
                 TextButton(
-                    enabled = viewModel.removingLinkId == null,
+                    enabled = viewModel.removingLinkId == null &&
+                            !viewModel.isSubmitting &&
+                            !viewModel.needsRetry,
                     onClick = {
                         viewModel.removeConnection(connection.id)
                     }

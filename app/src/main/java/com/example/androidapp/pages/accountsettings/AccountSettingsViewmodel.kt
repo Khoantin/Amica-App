@@ -13,7 +13,9 @@ import com.example.androidapp.repository.PasswordRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
 import kotlinx.coroutines.launch
-import java.security.SecureRandom
+import com.example.androidapp.data.SupportPairingRepository
+import com.example.androidapp.data.toSupportPairingMessage
+import com.google.firebase.auth.FirebaseAuth
 
 data class AccountSettingsState(
     val accountInformation: AccountInformation = AccountInformation(),
@@ -55,8 +57,23 @@ class AccountSettingsViewModel(
     var pairingCodeError by mutableStateOf<String?>(null)
         private set
 
+    private val pairingRepository = SupportPairingRepository()
+    private val pairingAuth = FirebaseAuth.getInstance()
+    private var pairingOwnerUid = pairingAuth.currentUser?.uid
+    private var pairingRequestVersion = 0
+
+    private val pairingAuthListener = FirebaseAuth.AuthStateListener { auth ->
+        val uid = auth.currentUser?.uid
+
+        if (uid != pairingOwnerUid) {
+            pairingOwnerUid = uid
+            clearPairingCode()
+        }
+    }
+
     init {
         loadSettings()
+        pairingAuth.addAuthStateListener(pairingAuthListener)
     }
 
     fun loadProfile() {
@@ -181,36 +198,72 @@ class AccountSettingsViewModel(
         refreshUploadedDocuments()
     }
 
-    private val pairingRandom = SecureRandom()
 
-    fun generateDemoPairingCode() {
+    fun generatePairingCode() {
+        if (isGeneratingPairingCode) return
+
+        val uid = pairingAuth.currentUser?.uid
+
+        if (uid == null) {
+            clearPairingCode()
+            pairingCodeError = "Please sign in again."
+            return
+        }
+
+        // Hide the previous code while requesting its replacement.
+        clearPairingCode()
+        pairingOwnerUid = uid
+
+        val version = pairingRequestVersion
         isGeneratingPairingCode = true
-        pairingCodeError = null
 
-        val number = pairingRandom.nextInt(1_000_000)
-        pairingCode = number.toString().padStart(6, '0')
-        pairingCodeExpiresAt =
-            System.currentTimeMillis() + 10 * 60 * 1000L
+        pairingRepository.generateCode { result ->
+            if (
+                version != pairingRequestVersion ||
+                pairingAuth.currentUser?.uid != uid
+            ) {
+                return@generateCode
+            }
 
-        isGeneratingPairingCode = false
+            isGeneratingPairingCode = false
+
+            result.onSuccess { generated ->
+                pairingCode = generated.code
+                pairingCodeExpiresAt = generated.expiresAt
+                pairingCodeError = null
+            }.onFailure { error ->
+                pairingCodeError = error.toSupportPairingMessage()
+            }
+        }
     }
 
-    fun clearDemoPairingCode() {
+    // Clears the display only; it does not revoke a server-side code.
+    fun clearPairingCode() {
+        pairingRequestVersion++
         pairingCode = null
         pairingCodeExpiresAt = null
         pairingCodeError = null
+        isGeneratingPairingCode = false
     }
 
-    fun getValidDemoPairingCode(): String? {
+    fun getValidPairingCode(): String? {
         val code = pairingCode ?: return null
         val expiresAt = pairingCodeExpiresAt ?: return null
 
-        if (System.currentTimeMillis() >= expiresAt) {
-            clearDemoPairingCode()
+        if (
+            pairingAuth.currentUser?.uid != pairingOwnerUid ||
+            System.currentTimeMillis() >= expiresAt
+        ) {
+            clearPairingCode()
             return null
         }
 
         return code
     }
 
+    override fun onCleared() {
+        pairingRequestVersion++
+        pairingAuth.removeAuthStateListener(pairingAuthListener)
+        super.onCleared()
+    }
 }

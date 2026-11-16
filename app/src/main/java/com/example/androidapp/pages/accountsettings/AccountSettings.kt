@@ -6,7 +6,7 @@ import com.example.androidapp.security.PrivacyDialogFocus
 import android.net.Uri
 import android.util.Patterns
 import android.widget.Space
-
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -516,25 +516,26 @@ fun AccountSettingsPage(
             mutableLongStateOf(System.currentTimeMillis())
         }
 
-        LaunchedEffect(showPairingCodeDialog) {
+        LaunchedEffect(Unit) {
             while (true) {
                 currentTime = System.currentTimeMillis()
                 delay(1000L)
             }
         }
 
-        val expiresAt = viewModel.pairingCodeExpiresAt
         val code = viewModel.pairingCode
+        val expiresAt = viewModel.pairingCodeExpiresAt
+        val generating = viewModel.isGeneratingPairingCode
+        val generationError = viewModel.pairingCodeError
 
-        val remainingMillis = if (expiresAt != null) {
-            (expiresAt - currentTime).coerceAtLeast(0L)
-        } else {
-            0L
-        }
+        val remainingMillis = expiresAt?.let {
+            (it - currentTime).coerceAtLeast(0L)
+        } ?: 0L
 
         val isExpired = expiresAt != null && remainingMillis == 0L
-        val minutes = remainingMillis / 60_000L
-        val seconds = (remainingMillis / 1000L) % 60L
+        val remainingSeconds = (remainingMillis + 999L) / 1000L
+        val minutes = remainingSeconds / 60L
+        val seconds = remainingSeconds % 60L
 
         AlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
@@ -548,50 +549,91 @@ fun AccountSettingsPage(
                 PrivacyDialogFocus()
 
                 Column(
+                    modifier = Modifier.verticalScroll(
+                        rememberScrollState()
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Generate a temporary 6-digit code " +
-                                "to demonstrate support pairing."
+                        "Share this code with the Support account " +
+                                "you want to connect with. You must approve " +
+                                "their request before the connection is accepted."
                     )
 
-                    if (code != null && !isExpired) {
-                        Text(
-                            text = code,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    when {
+                        generating -> {
+                            CircularProgressIndicator()
+                            Text("Generating your code...")
+                        }
 
-                        Text(
-                            text = "Expires in %02d:%02d".format(
-                                minutes,
-                                seconds
+                        code != null &&
+                                expiresAt != null &&
+                                !isExpired -> {
+                            Text(
+                                text = code,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
+
+                            Text(
+                                text = "Expires in %02d:%02d".format(
+                                    minutes,
+                                    seconds
+                                )
+                            )
+
+                            Text(
+                                "The code can be used once. " +
+                                        "This display does not update when " +
+                                        "someone uses it.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
+                        isExpired -> {
+                            Text("Your pairing code has expired.")
+                        }
+
+                        generationError == null -> {
+                            Text("Tap Generate Code to get started.")
+                        }
+                    }
+
+                    generationError?.let { message ->
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error
                         )
-                    } else if (isExpired) {
-                        Text("Your demo pairing code has expired.")
-                    } else {
-                        Text("No pairing code generated yet.")
                     }
 
                     Text(
-                        "Demo only: this code does not connect accounts."
+                        "Codes expire after 10 minutes. Generating a " +
+                                "new code replaces your previous code. " +
+                                "Wait at least 30 seconds between generations.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Text(
+                        "Closing this dialog does not cancel the code " +
+                                "or a pending connection request.",
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !generating,
                     onClick = {
-                        viewModel.generateDemoPairingCode()
                         currentTime = System.currentTimeMillis()
+                        viewModel.generatePairingCode()
                     }
                 ) {
                     Text(
-                        if (code != null && !isExpired) {
-                            "Generate Again"
-                        } else {
-                            "Generate Code"
+                        when {
+                            generating -> "Generating..."
+                            code != null -> "Generate New Code"
+                            else -> "Generate Code"
                         }
                     )
                 }

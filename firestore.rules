@@ -28,10 +28,8 @@ service cloud.firestore {
 
     match /users/{uid} {
 
-      // Only the owner can read their full profile,
-      // or signed-in users can look up active user accounts for support linking.
-      allow read: if isOwner(uid)
-      || (signedIn() && resource.data.get('accountStatus', '') == 'active');
+      // Only the owner can read their profile.
+      allow read: if isOwner(uid);
 
       // On creation: must be your own document,
       // role must be "user" or "support", and only expected fields are allowed.
@@ -149,6 +147,7 @@ service cloud.firestore {
         && allowedContactFields(request.resource.data)
         && validEmergencyContact(request.resource.data);
       }
+
       // PERSONAL SUPPORT HOTLINES
       match /supportHotlines/{hotlineId} {
 
@@ -222,6 +221,7 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+
       // -------------------------------------------------------
       // LOCATION SHARING SETTINGS
       // -------------------------------------------------------
@@ -269,7 +269,9 @@ service cloud.firestore {
 
       // Only the sender can update.
       // ownerId must never be changed.
-      allow update: if signedIn()
+      // (Fixed: this previously held the emergencyEvents cancel rule.)
+      allow update:
+      if signedIn()
       && request.auth.uid == ownerUid
       && request.resource.data.ownerId == ownerUid
       && resource.data.ownerId == ownerUid
@@ -285,7 +287,9 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
+    // SUPPORT LINKING
     // ---------------------------------------------------------
+
     // SUPPORT LINKING
     // ---------------------------------------------------------
 
@@ -354,10 +358,13 @@ service cloud.firestore {
       );
     }
 
+
     // ---------------------------------------------------------
     // MESSAGING
     // Conversation id == supportLinks document id.
     // Nothing here references the admin role, so admins get no access.
+    // Users stay anonymous to support: only the SUPPORT account's name
+    // may ever be stored in participantNames.
     // ---------------------------------------------------------
 
     match /conversations/{convId} {
@@ -384,7 +391,9 @@ service cloud.firestore {
         'lastMessageAt',
         'lastSenderId',
         'unreadCounts'
-      ]);
+      ])
+      && request.resource.data.get('participantNames', {}).keys()
+        .hasOnly([linkData(convId).supportId]);
 
       // Participants may update only summary fields,
       // never who is in the conversation.
@@ -402,6 +411,8 @@ service cloud.firestore {
         'lastSenderId',
         'unreadCounts'
       ])
+      && request.resource.data.get('participantNames', {}).keys()
+        .hasOnly([linkData(convId).supportId])
       && (
         !('lastSenderId' in request.resource.data
           .diff(resource.data).affectedKeys())
@@ -418,18 +429,45 @@ service cloud.firestore {
         && activeLink(convId)
         && request.auth.uid in [linkData(convId).userId, linkData(convId).supportId];
 
+        // A message needs text OR one attachment. The attachment must point at a
+        // file inside THIS conversation's Storage folder.
         allow create: if signedIn()
         && activeLink(convId)
         && request.auth.uid in [linkData(convId).userId, linkData(convId).supportId]
         && request.resource.data.keys().hasOnly([
           'senderId',
           'text',
-          'createdAt'
+          'createdAt',
+          'attachment'
         ])
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 2000
+        && (
+          request.resource.data.text.size() > 0
+          || 'attachment' in request.resource.data
+        )
+        && (
+          !('attachment' in request.resource.data)
+          || (
+            request.resource.data.attachment is map
+            && request.resource.data.attachment.keys().hasOnly([
+              'name',
+              'path',
+              'size',
+              'contentType'
+            ])
+            && request.resource.data.attachment.name is string
+            && request.resource.data.attachment.name.size() > 0
+            && request.resource.data.attachment.name.size() <= 255
+            && request.resource.data.attachment.size is number
+            && request.resource.data.attachment.contentType is string
+            && request.resource.data.attachment.path is string
+            && request.resource.data.attachment.path.matches(
+              'message-files/' + convId + '/[^/]+'
+            )
+          )
+        )
         && request.resource.data.createdAt == request.time;
 
         // Messages are immutable.
@@ -516,6 +554,7 @@ service cloud.firestore {
       // App-based editing stays disabled until admin access is built.
       allow create, update, delete: if false;
     }
+
     // ---------------------------------------------------------
     // DOCUMENT FILES AND TRUSTED-CONTACT SHARING
     // ---------------------------------------------------------
