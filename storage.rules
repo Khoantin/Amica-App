@@ -10,19 +10,15 @@ service firebase.storage {
 
     function hasDocumentAccess(ownerUid, documentId) {
       let shareId = documentId + '_' + request.auth.uid;
+      let sharePath = /databases/(default)/documents/documentShares/$(shareId);
 
-      let share = firestore.get(
-        /databases/(default)/documents/documentShares/$(shareId)
-      ).data;
-
-      let contact = firestore.get(
-        /databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(share.contactId)
-      ).data;
-
-      return share.ownerUid == ownerUid
-      && share.documentId == documentId
-      && share.recipientUid == request.auth.uid
-      && contact.linkedUserId == request.auth.uid;
+      return firestore.exists(sharePath)
+      && firestore.get(sharePath).data.ownerUid == ownerUid
+      && firestore.get(sharePath).data.documentId == documentId
+      && firestore.get(sharePath).data.recipientUid == request.auth.uid
+      && firestore.exists(/databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(firestore.get(sharePath).data.contactId))
+      && firestore.get(/databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(firestore.get(sharePath).data.contactId)).data.get('linkedUserId', '') == request.auth.uid
+      && firestore.get(/databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(firestore.get(sharePath).data.contactId)).data.get('accessGiven', false) == true;
     }
 
     // Preserve the existing owner-only uploads.
@@ -40,6 +36,7 @@ service firebase.storage {
       );
 
       allow create: if isOwner(ownerUid)
+      && resource == null
       && documentId.matches('^[a-zA-Z0-9-]{1,128}$')
       && request.resource.size > 0
       && request.resource.size <= 20 * 1024 * 1024;
@@ -48,6 +45,45 @@ service firebase.storage {
       allow update: if false;
 
       allow delete: if isOwner(ownerUid);
+    }
+
+    // Messaging files are available only to an accepted link's participants.
+    match /message-files/{conversationId}/{fileName} {
+
+      function isMessagingParticipant() {
+        let link = firestore.get(
+          /databases/(default)/documents/supportLinks/$(conversationId)
+        ).data;
+
+        return link.status == 'accepted'
+        && request.auth.uid in [link.userId, link.supportId];
+      }
+
+      function allowedMessageFile() {
+        return request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType in [
+            'application/pdf',
+            'text/plain',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          ]
+        );
+      }
+
+      allow get: if request.auth != null
+      && isMessagingParticipant();
+
+      allow create: if request.auth != null
+      && resource == null
+      && isMessagingParticipant()
+      && allowedMessageFile();
+
+      // Attachments cannot be replaced or deleted by either participant.
+      allow update, delete: if false;
+      allow list: if false;
     }
 
     match /{allPaths=**} {

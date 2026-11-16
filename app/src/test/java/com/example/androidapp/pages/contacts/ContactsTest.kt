@@ -44,22 +44,40 @@ class ContactsTest {
     }
 
     @Test
-    fun testContactsUiStateInitialAndCopy() {
-        val initialState = ContactsUiState()
-        assertTrue(initialState.contacts.isEmpty())
-        assertFalse(initialState.isLoading)
-        assertEquals(null, initialState.errorMessage)
+    fun testContactsViewModelInitialState() {
+        val viewModel = ContactsViewModel()
 
-        val contact = TrustedContact(id = "1", name = "John")
-        val updatedState = initialState.copy(
-            contacts = listOf(contact),
-            isLoading = false,
-            errorMessage = "Error occurred"
-        )
-
-        assertEquals(1, updatedState.contacts.size)
-        assertEquals("John", updatedState.contacts[0].name)
-        assertFalse(updatedState.isLoading)
-        assertEquals("Error occurred", updatedState.errorMessage)
+        assertTrue(viewModel.contacts.isEmpty())
+        assertFalse(viewModel.loading)
+        assertFalse(viewModel.saving)
+        assertEquals(null, viewModel.operationError)
+        assertEquals(null, viewModel.accountUid)
+        assertFalse(viewModel.hasUnsavedChanges)
     }
+
+    @Test
+    fun testDiscardDraftClearsUnsavedChanges() {
+        val viewModel = ContactsViewModel()
+
+        viewModel.updateName("John")
+        viewModel.updatePhone("555-0199")
+        viewModel.toggleContactType(ContactType.TRUSTED, true)
+        viewModel.updateAccessGiven(true)
+        viewModel.updateSafeToStay(true)
+
+        assertTrue(viewModel.hasUnsavedChanges)
+        assertEquals("John", viewModel.draftName)
+        assertTrue(ContactType.TRUSTED in viewModel.draftTypes)
+
+        viewModel.discardDraft()
+
+        assertEquals("", viewModel.draftName)
+        assertEquals("", viewModel.draftPhone)
+        assertTrue(viewModel.draftTypes.isEmpty())
+        assertFalse(viewModel.draftAccessGiven)
+        assertFalse(viewModel.draftSafeToStay)
+        assertFalse(viewModel.hasUnsavedChanges)
+    }
+
+
 }
