@@ -3,6 +3,7 @@ package com.example.androidapp.pages.messagingpage
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
@@ -11,6 +12,7 @@ fun MessagingRoot(
     onBackClick: () -> Unit = {},
     onQuickExit: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val inbox = viewModel.inbox
     val openId = viewModel.openConversationId
     val open = inbox.conversations.firstOrNull { it.id == openId }
@@ -37,7 +39,12 @@ fun MessagingRoot(
             state = viewModel.thread,
             onBack = { viewModel.closeConversation() },
             onQuickExit = onQuickExit,
-            onSend = { viewModel.sendMessage(it) },
+            onSend = { text, attachment, onAccepted ->
+                viewModel.sendMessage(text, attachment, onAccepted)
+            },
+            onOpenAttachment = { attachment, onReady ->
+                viewModel.openAttachment(attachment, context.cacheDir, onReady)
+            },
             onDismissSendError = { viewModel.clearSendError() }
         )
     }

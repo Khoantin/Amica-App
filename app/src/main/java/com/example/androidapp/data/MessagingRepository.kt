@@ -1,21 +1,44 @@
 package com.example.androidapp.data
 
+import android.net.Uri
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageException
+import com.google.firebase.storage.StorageMetadata
+import java.io.File
+import java.util.UUID
 
-
+/**
+ * Firestore layout:
+ *   conversations/{linkId}                 (linkId = supportLinks document id)
+ *       participants, userId, supportId, participantNames{uid:name},
+ *       lastMessage, lastMessageAt, lastSenderId, unreadCounts{uid:n}
+ *   conversations/{linkId}/messages/{auto} senderId, text, createdAt,
+ *       attachment{name, path, size, contentType}   (optional)
+ *
+ * Files live in Firebase Storage at message-files/{linkId}/{uuid}_{name}.
+ * Storage rules check the same supportLinks document, so only the two people
+ * on an accepted link can read or upload files for a conversation.
+ */
 class MessagingRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
 
     private val links = db.collection("supportLinks")
     private val conversations = db.collection("conversations")
+
+    private val storage: FirebaseStorage = FirebaseStorage.getInstance().apply {
+        // Fail instead of retrying for the default 10 minutes when offline.
+        maxUploadRetryTimeMillis = 30_000L
+        maxDownloadRetryTimeMillis = 30_000L
+    }
 
     // field is "userId" (normal users) or "supportId" (support accounts).
     fun listenToLinks(
@@ -76,11 +99,59 @@ class MessagingRepository(
                         createdAtMillis = d.getTimestamp("createdAt", ServerTimestampBehavior.ESTIMATE)
                             ?.toDate()?.time ?: System.currentTimeMillis(),
                         isMine = sender == myUid,
-                        isPending = d.metadata.hasPendingWrites()
+                        isPending = d.metadata.hasPendingWrites(),
+                        attachment = d.toAttachment()
                     )
                 }.orEmpty()
                 onResult(Result.success(ListSnapshot(messages, snapshot?.metadata?.isFromCache ?: false)))
             }
+
+    // ---------------------------------------------------------
+    // FILES
+    // ---------------------------------------------------------
+
+    /** Uploads the picked file. Needs a connection: it fails after ~30 seconds offline. */
+    fun uploadAttachment(
+        conversationId: String,
+        attachment: PendingAttachment,
+        onResult: (Result<ChatAttachment>) -> Unit
+    ) {
+        val path = "message-files/$conversationId/" +
+                "${UUID.randomUUID()}_${sanitizeFileName(attachment.name)}"
+        val metadata = StorageMetadata.Builder()
+            .setContentType(attachment.mimeType)
+            .build()
+
+        storage.reference.child(path)
+            .putFile(Uri.parse(attachment.uri), metadata)
+            .addOnSuccessListener {
+                onResult(
+                    Result.success(
+                        ChatAttachment(
+                            name = attachment.name,
+                            path = path,
+                            sizeBytes = attachment.sizeBytes,
+                            contentType = attachment.mimeType
+                        )
+                    )
+                )
+            }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+    fun downloadAttachment(
+        path: String,
+        destination: File,
+        onResult: (Result<File>) -> Unit
+    ) {
+        storage.reference.child(path).getFile(destination)
+            .addOnSuccessListener { onResult(Result.success(destination)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
+    // ---------------------------------------------------------
+    // SEND / READ STATUS
+    // ---------------------------------------------------------
 
     /**
      * Writes the message and updates the conversation summary in ONE batch, so they
@@ -95,6 +166,7 @@ class MessagingRepository(
         senderName: String,
         recipientUid: String,
         text: String,
+        attachment: ChatAttachment? = null,
         onResult: (Result<Unit>) -> Unit
     ) {
         val cleaned = text.trim()
@@ -105,7 +177,7 @@ class MessagingRepository(
             "participants" to listOf(userId, supportId),
             "userId" to userId,
             "supportId" to supportId,
-            "lastMessage" to previewOf(cleaned),
+            "lastMessage" to messagePreview(cleaned, attachment),
             "lastMessageAt" to FieldValue.serverTimestamp(),
             "lastSenderId" to senderUid,
             "unreadCounts" to mapOf(recipientUid to FieldValue.increment(1))
@@ -114,16 +186,23 @@ class MessagingRepository(
             summary["participantNames"] = mapOf(senderUid to senderName)
         }
 
+        val message = hashMapOf<String, Any>(
+            "senderId" to senderUid,
+            "text" to cleaned,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        if (attachment != null) {
+            message["attachment"] = mapOf(
+                "name" to attachment.name,
+                "path" to attachment.path,
+                "size" to attachment.sizeBytes,
+                "contentType" to attachment.contentType
+            )
+        }
+
         val batch = db.batch()
         batch.set(conversationRef, summary, SetOptions.merge())
-        batch.set(
-            messageRef,
-            hashMapOf<String, Any>(
-                "senderId" to senderUid,
-                "text" to cleaned,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        )
+        batch.set(messageRef, message)
         batch.commit()
             .addOnSuccessListener { onResult(Result.success(Unit)) }
             .addOnFailureListener { onResult(Result.failure(it)) }
@@ -156,6 +235,18 @@ class MessagingRepository(
         )
     }
 
+    private fun DocumentSnapshot.toAttachment(): ChatAttachment? {
+        val map = get("attachment") as? Map<*, *> ?: return null
+        val name = map["name"] as? String ?: return null
+        val path = map["path"] as? String ?: return null
+        return ChatAttachment(
+            name = name,
+            path = path,
+            sizeBytes = (map["size"] as? Number)?.toLong() ?: 0L,
+            contentType = map["contentType"] as? String ?: ""
+        )
+    }
+
     private fun DocumentSnapshot.toConversationDoc(): ConversationDoc? {
         val userId = getString("userId") ?: return null
         val supportId = getString("supportId") ?: return null
@@ -177,3 +268,18 @@ class MessagingRepository(
         )
     }
 }
+
+// Safe text for a file upload or download problem.
+fun Throwable.toFriendlyStorageMessage(): String =
+    if (this is StorageException) {
+        when (errorCode) {
+            StorageException.ERROR_NOT_AUTHORIZED ->
+                "You don't have permission to share files in this conversation."
+            StorageException.ERROR_OBJECT_NOT_FOUND -> "That file is no longer available."
+            StorageException.ERROR_RETRY_LIMIT_EXCEEDED ->
+                "No connection. Check your internet and try again."
+            else -> "The file couldn't be transferred. Please try again."
+        }
+    } else {
+        "The file couldn't be transferred. Please try again."
+    }
