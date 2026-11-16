@@ -14,8 +14,8 @@ class SupportLinkingViewModel(
         SupportLinkRepository()
 ) : ViewModel() {
 
-    // Send request form
-    var userId by mutableStateOf("")
+    // Six-digit pairing code input
+    var pairingCode by mutableStateOf("")
         private set
 
     var isSubmitting by mutableStateOf(false)
@@ -41,6 +41,9 @@ class SupportLinkingViewModel(
 
     private var connectionsListener: ListenerRegistration? = null
 
+    var removingLinkId by mutableStateOf<String?>(null)
+        private set
+
     init {
         loadConnections()
     }
@@ -51,7 +54,6 @@ class SupportLinkingViewModel(
 
         connectionsListener =
             repository.listenToSupportConnections { result ->
-
                 isLoadingConnections = false
 
                 result.onSuccess { links ->
@@ -65,43 +67,29 @@ class SupportLinkingViewModel(
             }
     }
 
-    fun updateUserId(value: String) {
-        userId = value
+    fun updatePairingCode(value: String) {
+        pairingCode = value
+            .filter { it in '0'..'9' }
+            .take(6)
+
         errorMessage = null
         successMessage = null
     }
 
     fun sendLinkRequest() {
-        val requestedUserId = userId.trim()
-
-        if (requestedUserId.isBlank()) {
-            errorMessage = "Please enter a User ID."
+        if (pairingCode.length != 6) {
+            errorMessage = "Please enter a valid 6-digit pairing code."
             return
         }
 
         if (isSubmitting) return
 
-        isSubmitting = true
-        errorMessage = null
-        successMessage = null
+        errorMessage =
+            "Pairing-code requests are not available yet."
 
-        repository.requestLink(requestedUserId) { result ->
-            isSubmitting = false
-
-            result.onSuccess {
-                successMessage =
-                    "Connection request sent successfully."
-                userId = ""
-            }.onFailure { error ->
-                errorMessage =
-                    error.localizedMessage
-                        ?: "Could not send connection request."
-            }
-        }
+        // Do not call repository.requestLink(pairingCode).
+        // That method expects a Firebase UID, not a pairing code.
     }
-
-    var removingLinkId by mutableStateOf<String?>(null)
-        private set
 
     fun removeConnection(linkId: String) {
         if (removingLinkId != null) return
@@ -114,7 +102,8 @@ class SupportLinkingViewModel(
             removingLinkId = null
 
             result.onSuccess {
-                successMessage = "Connection removed successfully."
+                successMessage =
+                    "Connection removed successfully."
             }.onFailure { error ->
                 errorMessage =
                     error.localizedMessage

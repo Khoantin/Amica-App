@@ -54,6 +54,9 @@ import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.getFileNameFromUri
 import java.util.UUID
 import com.example.androidapp.pages.weather.PASSCODE_LENGTH
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+
 
 // ---------------------------------------------------------
 // ACCOUNT SETTINGS PAGE
@@ -93,6 +96,10 @@ fun AccountSettingsPage(
 
 
     var showFailedAttemptsDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showPairingCodeDialog by remember {
         mutableStateOf(false)
     }
 
@@ -265,6 +272,15 @@ fun AccountSettingsPage(
                     viewModel.refreshFailedAttempts()
                     showFailedAttemptsDialog = true
                 }
+            )
+
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingRowItem(
+                title = "Support Pairing Code",
+                trailing = ">",
+                onClick = { showPairingCodeDialog = true }
             )
 
 
@@ -492,6 +508,107 @@ fun AccountSettingsPage(
             }
         )
     }
+
+
+
+    if (showPairingCodeDialog) {
+        var currentTime by remember {
+            mutableLongStateOf(System.currentTimeMillis())
+        }
+
+        LaunchedEffect(showPairingCodeDialog) {
+            while (true) {
+                currentTime = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+
+        val expiresAt = viewModel.pairingCodeExpiresAt
+        val code = viewModel.pairingCode
+
+        val remainingMillis = if (expiresAt != null) {
+            (expiresAt - currentTime).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+
+        val isExpired = expiresAt != null && remainingMillis == 0L
+        val minutes = remainingMillis / 60_000L
+        val seconds = (remainingMillis / 1000L) % 60L
+
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = {
+                showPairingCodeDialog = false
+            },
+            title = {
+                Text("Support Pairing Code")
+            },
+            text = {
+                PrivacyDialogFocus()
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Generate a temporary 6-digit code " +
+                                "to demonstrate support pairing."
+                    )
+
+                    if (code != null && !isExpired) {
+                        Text(
+                            text = code,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        Text(
+                            text = "Expires in %02d:%02d".format(
+                                minutes,
+                                seconds
+                            )
+                        )
+                    } else if (isExpired) {
+                        Text("Your demo pairing code has expired.")
+                    } else {
+                        Text("No pairing code generated yet.")
+                    }
+
+                    Text(
+                        "Demo only: this code does not connect accounts."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.generateDemoPairingCode()
+                        currentTime = System.currentTimeMillis()
+                    }
+                ) {
+                    Text(
+                        if (code != null && !isExpired) {
+                            "Generate Again"
+                        } else {
+                            "Generate Code"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPairingCodeDialog = false
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+
 }
 
 
