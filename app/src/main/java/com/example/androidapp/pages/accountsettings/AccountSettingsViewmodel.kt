@@ -13,6 +13,7 @@ import com.example.androidapp.repository.PasswordRepository
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 
 data class AccountSettingsState(
     val accountInformation: AccountInformation = AccountInformation(),
@@ -38,6 +39,20 @@ class AccountSettingsViewModel(
         private set
 
     var profileError by mutableStateOf<String?>(null)
+        private set
+
+    // Temporary support pairing code state.
+    // Code generation and validation will be connected to a trusted Firebase backend.
+    var pairingCode by mutableStateOf<String?>(null)
+        private set
+
+    var pairingCodeExpiresAt by mutableStateOf<Long?>(null)
+        private set
+
+    var isGeneratingPairingCode by mutableStateOf(false)
+        private set
+
+    var pairingCodeError by mutableStateOf<String?>(null)
         private set
 
     init {
@@ -165,4 +180,37 @@ class AccountSettingsViewModel(
         settingsRepository.setUploadedDocuments(documents)
         refreshUploadedDocuments()
     }
+
+    private val pairingRandom = SecureRandom()
+
+    fun generateDemoPairingCode() {
+        isGeneratingPairingCode = true
+        pairingCodeError = null
+
+        val number = pairingRandom.nextInt(1_000_000)
+        pairingCode = number.toString().padStart(6, '0')
+        pairingCodeExpiresAt =
+            System.currentTimeMillis() + 10 * 60 * 1000L
+
+        isGeneratingPairingCode = false
+    }
+
+    fun clearDemoPairingCode() {
+        pairingCode = null
+        pairingCodeExpiresAt = null
+        pairingCodeError = null
+    }
+
+    fun getValidDemoPairingCode(): String? {
+        val code = pairingCode ?: return null
+        val expiresAt = pairingCodeExpiresAt ?: return null
+
+        if (System.currentTimeMillis() >= expiresAt) {
+            clearDemoPairingCode()
+            return null
+        }
+
+        return code
+    }
+
 }
