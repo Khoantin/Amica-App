@@ -7,13 +7,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.SupportLink
-import androidx.compose.runtime.*
 
 @Composable
 fun SupportLinkingPage(
@@ -22,8 +21,10 @@ fun SupportLinkingPage(
     onQuickExit: () -> Unit
 ) {
     var connectionToRemove by remember {
-    mutableStateOf<SupportLink?>(null)
-}
+        mutableStateOf<SupportLink?>(null)
+    }
+
+
     BackHandler(onBack = onBackClick)
 
     val accepted = viewModel.connections.filter {
@@ -126,6 +127,7 @@ fun SupportLinkingPage(
             if (pending.isEmpty()) {
                 Text("No pending requests.")
             }
+
             pending.forEach { connection ->
                 SupportConnectionCard(
                     connection = connection,
@@ -140,7 +142,7 @@ fun SupportLinkingPage(
         HorizontalDivider()
 
         // -------------------------------------------------
-        // SEND A NEW REQUEST
+        // SEND A NEW REQUEST USING PAIRING CODE
         // -------------------------------------------------
 
         Text(
@@ -150,22 +152,32 @@ fun SupportLinkingPage(
         )
 
         Text(
-            text = "Enter the User ID of the person " +
-                    "you want to support. They must approve " +
-                    "your request before you are connected.",
+            text = "Enter the 6-digit pairing code shared by " +
+                    "the person you want to support. They must " +
+                    "approve your request before you are connected.",
             style = MaterialTheme.typography.bodyMedium
         )
 
         OutlinedTextField(
-            value = viewModel.userId,
-            onValueChange = viewModel::updateUserId,
-            label = { Text("User ID") },
-            placeholder = { Text("Enter Firebase User ID") },
+            value = viewModel.pairingCode,
+            onValueChange = viewModel::updatePairingCode,
+            label = {
+                Text("Pairing Code")
+            },
+            placeholder = {
+                Text("Enter 6-digit code")
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None
+                keyboardType = KeyboardType.NumberPassword
             ),
             modifier = Modifier.fillMaxWidth()
+        )
+
+        Text(
+            text = "${viewModel.pairingCode.length}/6 digits",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         viewModel.errorMessage?.let { error ->
@@ -182,21 +194,21 @@ fun SupportLinkingPage(
             )
         }
 
+        // Disabled until secure pairing-code redemption
+        // is implemented in the repository.
         Button(
-            onClick = viewModel::sendLinkRequest,
-            enabled = !viewModel.isSubmitting &&
-                    viewModel.userId.isNotBlank(),
+            onClick = {},
+            enabled = false,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (viewModel.isSubmitting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Text("Send Request")
-            }
+            Text("Send Request")
         }
+
+        Text(
+            text = "Pairing-code requests are not available yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         // -------------------------------------------------
         // REJECTED REQUESTS
@@ -220,6 +232,10 @@ fun SupportLinkingPage(
             }
         }
     }
+
+    // -------------------------------------------------
+    // REMOVE CONNECTION CONFIRMATION
+    // -------------------------------------------------
 
     connectionToRemove?.let { connection ->
         val isPending = connection.status == "pending"
@@ -286,9 +302,7 @@ fun SupportLinkingPage(
             connectionToRemove = null
         }
     }
-
 }
-
 
 @Composable
 private fun SupportConnectionCard(
@@ -337,3 +351,4 @@ private fun SupportConnectionCard(
         }
     }
 }
+
