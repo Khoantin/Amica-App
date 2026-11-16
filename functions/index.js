@@ -124,3 +124,11 @@ const emergencyCancellation = require("./emergencyCancellation");
 
 exports.cancelEmergencyInAppAlert =
   emergencyCancellation.cancelEmergencyInAppAlert;
+
+const supportPairing = require("./supportPairing");
+
+exports.generateSupportPairingCode =
+  supportPairing.generateSupportPairingCode;
+
+exports.redeemSupportPairingCode =
+  supportPairing.redeemSupportPairingCode;

@@ -323,3 +323,89 @@ test("User cannot change the Support ID while approving", async () => {
     })
   );
 });
+
+// CLIENTS MUST NOT BYPASS PAIRING
+
+for (const uid of ["pair-user", "pair-support"]) {
+  test(`${uid} cannot directly create a support request`, async () => {
+    await seedSupportLink();
+
+    await env.withSecurityRulesDisabled(async (context) => {
+      await deleteDoc(doc(context.firestore(), supportLinkPath));
+    });
+
+    await assertFails(
+      setDoc(reference(uid, supportLinkPath), {
+        userId: "pair-user",
+        supportId: "pair-support",
+        status: "pending",
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+}
+
+// PAIRING COLLECTIONS ARE BACKEND-ONLY
+
+const privatePairingPaths = [
+  "supportPairingCodes/123456",
+  "supportPairingUsers/pair-user",
+  "supportPairingLimits/pair-support",
+  "supportPairingRedemptions/pair-support_test-request",
+];
+
+for (const documentPath of privatePairingPaths) {
+  for (const uid of ["pair-user", "pair-support", null]) {
+    const actor = uid || "signed-out account";
+
+    test(`${actor} cannot read ${documentPath}`, async () => {
+      await seedSupportLink();
+
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), documentPath), {
+          marker: "private",
+        });
+      });
+
+      await assertFails(getDoc(reference(uid, documentPath)));
+    });
+
+    test(`${actor} cannot create ${documentPath}`, async () => {
+      await seedSupportLink();
+
+      await assertFails(
+        setDoc(reference(uid, documentPath), {
+          marker: "forged",
+        })
+      );
+    });
+
+    test(`${actor} cannot update ${documentPath}`, async () => {
+      await seedSupportLink();
+
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), documentPath), {
+          marker: "private",
+        });
+      });
+
+      await assertFails(
+        updateDoc(reference(uid, documentPath), {
+          marker: "changed",
+        })
+      );
+    });
+
+    test(`${actor} cannot delete ${documentPath}`, async () => {
+      await seedSupportLink();
+
+      await env.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), documentPath), {
+          marker: "private",
+        });
+      });
+
+      await assertFails(deleteDoc(reference(uid, documentPath)));
+    });
+  }
+}

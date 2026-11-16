@@ -6,7 +6,7 @@ import com.example.androidapp.security.PrivacyDialogFocus
 import android.net.Uri
 import android.util.Patterns
 import android.widget.Space
-
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,6 +54,9 @@ import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.getFileNameFromUri
 import java.util.UUID
 import com.example.androidapp.pages.weather.PASSCODE_LENGTH
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+
 
 // ---------------------------------------------------------
 // ACCOUNT SETTINGS PAGE
@@ -93,6 +96,10 @@ fun AccountSettingsPage(
 
 
     var showFailedAttemptsDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showPairingCodeDialog by remember {
         mutableStateOf(false)
     }
 
@@ -265,6 +272,15 @@ fun AccountSettingsPage(
                     viewModel.refreshFailedAttempts()
                     showFailedAttemptsDialog = true
                 }
+            )
+
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingRowItem(
+                title = "Support Pairing Code",
+                trailing = ">",
+                onClick = { showPairingCodeDialog = true }
             )
 
 
@@ -492,6 +508,149 @@ fun AccountSettingsPage(
             }
         )
     }
+
+
+
+    if (showPairingCodeDialog) {
+        var currentTime by remember {
+            mutableLongStateOf(System.currentTimeMillis())
+        }
+
+        LaunchedEffect(Unit) {
+            while (true) {
+                currentTime = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+
+        val code = viewModel.pairingCode
+        val expiresAt = viewModel.pairingCodeExpiresAt
+        val generating = viewModel.isGeneratingPairingCode
+        val generationError = viewModel.pairingCodeError
+
+        val remainingMillis = expiresAt?.let {
+            (it - currentTime).coerceAtLeast(0L)
+        } ?: 0L
+
+        val isExpired = expiresAt != null && remainingMillis == 0L
+        val remainingSeconds = (remainingMillis + 999L) / 1000L
+        val minutes = remainingSeconds / 60L
+        val seconds = remainingSeconds % 60L
+
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = {
+                showPairingCodeDialog = false
+            },
+            title = {
+                Text("Support Pairing Code")
+            },
+            text = {
+                PrivacyDialogFocus()
+
+                Column(
+                    modifier = Modifier.verticalScroll(
+                        rememberScrollState()
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Share this code with the Support account " +
+                                "you want to connect with. You must approve " +
+                                "their request before the connection is accepted."
+                    )
+
+                    when {
+                        generating -> {
+                            CircularProgressIndicator()
+                            Text("Generating your code...")
+                        }
+
+                        code != null &&
+                                expiresAt != null &&
+                                !isExpired -> {
+                            Text(
+                                text = code,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+
+                            Text(
+                                text = "Expires in %02d:%02d".format(
+                                    minutes,
+                                    seconds
+                                )
+                            )
+
+                            Text(
+                                "The code can be used once. " +
+                                        "This display does not update when " +
+                                        "someone uses it.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
+                        isExpired -> {
+                            Text("Your pairing code has expired.")
+                        }
+
+                        generationError == null -> {
+                            Text("Tap Generate Code to get started.")
+                        }
+                    }
+
+                    generationError?.let { message ->
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Text(
+                        "Codes expire after 10 minutes. Generating a " +
+                                "new code replaces your previous code. " +
+                                "Wait at least 30 seconds between generations.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Text(
+                        "Closing this dialog does not cancel the code " +
+                                "or a pending connection request.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !generating,
+                    onClick = {
+                        currentTime = System.currentTimeMillis()
+                        viewModel.generatePairingCode()
+                    }
+                ) {
+                    Text(
+                        when {
+                            generating -> "Generating..."
+                            code != null -> "Generate New Code"
+                            else -> "Generate Code"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPairingCodeDialog = false
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+
 }
 
 
