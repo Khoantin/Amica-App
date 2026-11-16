@@ -28,8 +28,10 @@ service cloud.firestore {
 
     match /users/{uid} {
 
-      // Only the owner can read their own profile.
-      allow read: if isOwner(uid);
+      // Only the owner can read their full profile,
+      // or signed-in users can look up active user accounts for support linking.
+      allow read: if isOwner(uid)
+      || (signedIn() && resource.data.get('accountStatus', '') == 'active');
 
       // On creation: must be your own document,
       // role must be "user" or "support", and only expected fields are allowed.
@@ -134,7 +136,10 @@ service cloud.firestore {
         }
 
 
-        allow read, delete: if isOwner(uid);
+        allow read: if isOwner(uid)
+        || (signedIn() && resource.data.get('linkedUserId', '') == request.auth.uid);
+
+        allow delete: if isOwner(uid);
 
         allow create: if isOwner(uid)
         && allowedContactFields(request.resource.data)
@@ -264,17 +269,14 @@ service cloud.firestore {
 
       // Only the sender can update.
       // ownerId must never be changed.
-      allow update:
-      if signedIn()
+      allow update: if signedIn()
       && request.auth.uid == ownerUid
       && request.resource.data.ownerId == ownerUid
       && resource.data.ownerId == ownerUid
       && !request.resource.data
         .diff(resource.data)
         .affectedKeys()
-        .hasAny([
-        'ownerId'
-      ]);
+        .hasAny(['ownerId']);
 
       // Only the sender can delete.
       allow delete:
@@ -328,7 +330,10 @@ service cloud.firestore {
       && request.resource.data.supportId is string
       && request.resource.data.userId.size() > 0
       && request.resource.data.supportId.size() > 0
-      && request.auth.uid == request.resource.data.supportId
+      && (
+        request.auth.uid == request.resource.data.supportId
+        || request.auth.uid == request.resource.data.userId
+      )
       && request.resource.data.userId
       != request.resource.data.supportId
       && linkId == (
@@ -344,10 +349,13 @@ service cloud.firestore {
       && request.resource.data.status == 'pending'
       && request.resource.data.createdAt == request.time;
 
-      // Only the normal user can approve or reject
+      // Either recipient participant can approve or reject
       // a pending request.
       allow update: if signedIn()
-      && request.auth.uid == resource.data.userId
+      && (
+        request.auth.uid == resource.data.userId
+        || request.auth.uid == resource.data.supportId
+      )
       && resource.data.status == 'pending'
       && request.resource.data.status
       in ['accepted', 'rejected']
@@ -508,7 +516,6 @@ service cloud.firestore {
       && matchesLiveShare(request.resource.data);
 
       // The owner can cancel an active event.
-
       // Recipients and other event details cannot be changed.
       allow update: if signedIn()
       && resource.data.ownerId == request.auth.uid
@@ -542,25 +549,24 @@ service cloud.firestore {
     // ---------------------------------------------------------
 
     function activeDocumentContact(ownerUid, contactId, recipientUid) {
-      let contact = get(
-        /databases/$(database)/documents/users/$(ownerUid)/trustedContacts/$(contactId)
-      ).data;
+      let contactPath = /databases/$(database)/documents/users/$(ownerUid)/trustedContacts/$(contactId);
 
-      return contact.linkedUserId == recipientUid;
+      return exists(contactPath)
+      && get(contactPath).data.get('linkedUserId', '') == recipientUid
+      && get(contactPath).data.get('accessGiven', false) == true;
     }
 
     function canReadSharedDocument(documentId, ownerUid) {
       let shareId = documentId + '_' + request.auth.uid;
-      let share = get(
-        /databases/$(database)/documents/documentShares/$(shareId)
-      ).data;
+      let sharePath = /databases/$(database)/documents/documentShares/$(shareId);
 
-      return share.documentId == documentId
-      && share.ownerUid == ownerUid
-      && share.recipientUid == request.auth.uid
+      return exists(sharePath)
+      && get(sharePath).data.documentId == documentId
+      && get(sharePath).data.ownerUid == ownerUid
+      && get(sharePath).data.recipientUid == request.auth.uid
       && activeDocumentContact(
         ownerUid,
-        share.contactId,
+        get(sharePath).data.contactId,
         request.auth.uid
       );
     }
