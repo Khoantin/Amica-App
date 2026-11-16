@@ -236,7 +236,6 @@ fun SupportLinkingPage(
         // -------------------------------------------------
 
         if (rejected.isNotEmpty()) {
-
             HorizontalDivider()
 
             Text(
@@ -250,16 +249,28 @@ fun SupportLinkingPage(
                     connection = connection,
                     statusLabel = "Declined"
                 )
+
+                OutlinedButton(
+                    onClick = {
+                        connectionToRemove = connection
+                    },
+                    enabled = viewModel.removingLinkId == null &&
+                            !viewModel.isSubmitting &&
+                            !viewModel.needsRetry
+                ) {
+                    Text("Remove Declined Request")
+                }
             }
         }
     }
 
-    // -------------------------------------------------
-    // REMOVE CONNECTION CONFIRMATION
-    // -------------------------------------------------
+// -------------------------------------------------
+// REMOVE CONNECTION CONFIRMATION
+// -------------------------------------------------
 
     connectionToRemove?.let { connection ->
         val isPending = connection.status == "pending"
+        val isRejected = connection.status == "rejected"
 
         AlertDialog(
             onDismissRequest = {
@@ -269,17 +280,26 @@ fun SupportLinkingPage(
             },
             title = {
                 Text(
-                    if (isPending) "Cancel Request?"
-                    else "Disconnect User?"
+                    when {
+                        isRejected -> "Remove Declined Request?"
+                        isPending -> "Cancel Request?"
+                        else -> "Disconnect User?"
+                    }
                 )
             },
             text = {
                 Text(
-                    if (isPending) {
-                        "Cancel this pending connection request?"
-                    } else {
-                        "Disconnect this user? They will no longer " +
-                                "appear in your linked users list."
+                    when {
+                        isRejected ->
+                            "Remove this declined request? Any new request " +
+                                    "will still require the User's approval."
+
+                        isPending ->
+                            "Cancel this pending connection request?"
+
+                        else ->
+                            "Disconnect this user? They will no longer " +
+                                    "appear in your linked users list."
                     }
                 )
             },
@@ -293,8 +313,14 @@ fun SupportLinkingPage(
                     }
                 ) {
                     Text(
-                        if (isPending) "Cancel Request"
-                        else "Disconnect"
+                        when {
+                            viewModel.removingLinkId == connection.id ->
+                                "Removing..."
+
+                            isRejected -> "Remove"
+                            isPending -> "Cancel Request"
+                            else -> "Disconnect"
+                        }
                     )
                 }
             },
@@ -305,7 +331,7 @@ fun SupportLinkingPage(
                         connectionToRemove = null
                     }
                 ) {
-                    Text("Keep Connection")
+                    Text("Go Back")
                 }
             }
         )
