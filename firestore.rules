@@ -285,8 +285,26 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
+    // ---------------------------------------------------------
     // SUPPORT LINKING
     // ---------------------------------------------------------
+
+    // Pairing data is accessed only by the trusted backend.
+    match /supportPairingCodes/{documentId} {
+      allow read, write: if false;
+    }
+
+    match /supportPairingUsers/{documentId} {
+      allow read, write: if false;
+    }
+
+    match /supportPairingLimits/{documentId} {
+      allow read, write: if false;
+    }
+
+    match /supportPairingRedemptions/{documentId} {
+      allow read, write: if false;
+    }
 
     match /supportLinks/{linkId} {
 
@@ -311,66 +329,24 @@ service cloud.firestore {
         || request.auth.uid == resource.data.supportId
       );
 
-      // Only an active support account can send a request
-      // to an existing active normal user.
-      allow create: if signedIn()
-      && request.resource.data.keys().hasAll([
-        'userId',
-        'supportId',
-        'status',
-        'createdAt'
-      ])
-      && request.resource.data.keys().hasOnly([
-        'userId',
-        'supportId',
-        'status',
-        'createdAt'
-      ])
-      && request.resource.data.userId is string
-      && request.resource.data.supportId is string
-      && request.resource.data.userId.size() > 0
-      && request.resource.data.supportId.size() > 0
-      && (
-        request.auth.uid == request.resource.data.supportId
-        || request.auth.uid == request.resource.data.userId
-      )
-      && request.resource.data.userId
-      != request.resource.data.supportId
-      && linkId == (
-        request.resource.data.userId + "_"
-        + request.resource.data.supportId
-      )
-      && hasActiveRole(
-        request.resource.data.supportId, 'support'
-      )
-      && hasActiveRole(
-        request.resource.data.userId, 'user'
-      )
-      && request.resource.data.status == 'pending'
-      && request.resource.data.createdAt == request.time;
+      // Requests are created only by the pairing backend.
+      allow create: if false;
 
       // Only the User can approve or reject a pending request.
       allow update: if signedIn()
       && request.auth.uid == resource.data.userId
       && resource.data.status == 'pending'
-      && request.resource.data.status
-      in ['accepted', 'rejected']
-      && request.resource.data.userId
-      == resource.data.userId
-      && request.resource.data.supportId
-      == resource.data.supportId
-      && hasActiveRole(
-        resource.data.userId, 'user'
-      )
-      && hasActiveRole(
-        resource.data.supportId, 'support'
-      )
+      && request.resource.data.status in ['accepted', 'rejected']
+      && request.resource.data.userId == resource.data.userId
+      && request.resource.data.supportId == resource.data.supportId
+      && hasActiveRole(resource.data.userId, 'user')
+      && hasActiveRole(resource.data.supportId, 'support')
       && request.resource.data
         .diff(resource.data)
-        .affectedKeys().hasOnly(['status']);
+        .affectedKeys()
+        .hasOnly(['status']);
 
-      // Either participant can disconnect or remove
-      // an existing request.
+      // Either participant can disconnect or remove a request.
       allow delete: if signedIn()
       && (
         request.auth.uid == resource.data.userId
