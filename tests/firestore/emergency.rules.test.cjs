@@ -204,3 +204,122 @@ test("recipient cannot create a notification", async () => {
 test("recipient cannot delete a notification", async () => {
   await assertFails(deleteDoc(reference("recipient", noticePath)));
 });
+
+// SUPPORT LINK APPROVAL TESTS
+
+const supportLinkPath = "supportLinks/pair-user_pair-support";
+
+async function seedSupportLink({
+  userStatus = "active",
+  supportStatus = "active",
+  linkStatus = "pending",
+} = {}) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, "users/pair-user"), {
+      role: "user",
+      accountStatus: userStatus,
+    });
+
+    await setDoc(doc(db, "users/pair-support"), {
+      role: "support",
+      accountStatus: supportStatus,
+    });
+
+    await setDoc(doc(db, supportLinkPath), {
+      userId: "pair-user",
+      supportId: "pair-support",
+      status: linkStatus,
+      createdAt: Timestamp.fromMillis(1000),
+    });
+  });
+}
+
+for (const status of ["accepted", "rejected"]) {
+  test(`User can set a pending support request to ${status}`, async () => {
+    await seedSupportLink();
+
+    await assertSucceeds(
+      updateDoc(reference("pair-user", supportLinkPath), {status})
+    );
+  });
+
+  test(`Support cannot set its own request to ${status}`, async () => {
+    await seedSupportLink();
+
+    await assertFails(
+      updateDoc(reference("pair-support", supportLinkPath), {status})
+    );
+  });
+}
+
+test("unrelated account cannot approve a support request", async () => {
+  await seedSupportLink();
+
+  await assertFails(
+    updateDoc(reference("stranger", supportLinkPath), {
+      status: "accepted",
+    })
+  );
+});
+
+test("signed-out account cannot approve a support request", async () => {
+  await seedSupportLink();
+
+  await assertFails(
+    updateDoc(reference(null, supportLinkPath), {
+      status: "accepted",
+    })
+  );
+});
+
+test("inactive User cannot approve a support request", async () => {
+  await seedSupportLink({userStatus: "inactive"});
+
+  await assertFails(
+    updateDoc(reference("pair-user", supportLinkPath), {
+      status: "accepted",
+    })
+  );
+});
+
+test("User cannot approve a request from inactive Support", async () => {
+  await seedSupportLink({supportStatus: "inactive"});
+
+  await assertFails(
+    updateDoc(reference("pair-user", supportLinkPath), {
+      status: "accepted",
+    })
+  );
+});
+
+test("User cannot change an already accepted request", async () => {
+  await seedSupportLink({linkStatus: "accepted"});
+
+  await assertFails(
+    updateDoc(reference("pair-user", supportLinkPath), {
+      status: "rejected",
+    })
+  );
+});
+
+test("User cannot change the Support ID while approving", async () => {
+  await seedSupportLink();
+
+  // Make the replacement a valid active Support account so that
+  // this test checks participant immutability, not a missing profile.
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "users/other-support"), {
+      role: "support",
+      accountStatus: "active",
+    });
+  });
+
+  await assertFails(
+    updateDoc(reference("pair-user", supportLinkPath), {
+      status: "accepted",
+      supportId: "other-support",
+    })
+  );
+});
