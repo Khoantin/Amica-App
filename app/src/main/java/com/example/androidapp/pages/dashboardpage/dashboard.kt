@@ -463,17 +463,7 @@ fun DashboardPage(
 
 
 
-            // -------------------------------------------------
-            // QUICK EXIT
-            // -------------------------------------------------
 
-            QuickExitButton(
-                onClick = {
-
-                    exitButtonViewModel
-                        .onExitClicked()
-                }
-            )
 
 
             Spacer(
