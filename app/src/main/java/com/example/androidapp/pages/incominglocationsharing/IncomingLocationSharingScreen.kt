@@ -1,4 +1,7 @@
 package com.example.androidapp.pages.incominglocationsharing
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 
 import android.content.Intent
 import android.net.Uri
@@ -66,21 +69,23 @@ fun IncomingLocationSharingScreen(
     viewModel: IncomingLocationSharingViewModel =
         viewModel()
 ) {
+    BackHandler(onBack = onBackClick)
 
     val state =
         viewModel.uiState
 
 
     Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(
-                    rememberScrollState()
-                )
-                .padding(
-                    horizontal = 20.dp
-                )
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = 24.dp,
+                end = 24.dp,
+                top = 8.dp,
+                bottom = 96.dp
+            )
     ) {
 
         Spacer(
@@ -90,16 +95,10 @@ fun IncomingLocationSharingScreen(
 
 
         TextButton(
-            onClick =
-                onBackClick
+            onClick = onBackClick,
+            modifier = Modifier.heightIn(min = 48.dp)
         ) {
-
-            Text(
-                text = "←",
-                fontSize = 30.sp,
-                fontWeight =
-                    FontWeight.Bold
-            )
+            Text("Back")
         }
 
 

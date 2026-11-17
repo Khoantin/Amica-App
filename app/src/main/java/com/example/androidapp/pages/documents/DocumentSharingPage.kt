@@ -149,15 +149,13 @@ private fun DocumentSharingContent(
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(onClick = handleBack) {
+                TextButton(
+                    onClick = handleBack,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Back")
-                }
-
-                TextButton(onClick = onQuickExit) {
-                    Text("Quick Exit")
                 }
             }
 

@@ -1,11 +1,10 @@
-
 package com.example.androidapp.pages.supportlinking
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,7 +23,6 @@ fun SupportLinkingPage(
         mutableStateOf<SupportLink?>(null)
     }
 
-
     BackHandler(onBack = onBackClick)
 
     val accepted = viewModel.connections.filter {
@@ -42,22 +40,21 @@ fun SupportLinkingPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(
+                start = 20.dp,
+                end = 20.dp,
+                top = 8.dp,
+                bottom = 96.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+        TextButton(
+            onClick = onBackClick,
+            modifier = Modifier.heightIn(min = 48.dp)
         ) {
-            TextButton(onClick = onBackClick) {
-                Text("Back")
-            }
-
-            TextButton(onClick = onQuickExit) {
-                Text("Quick Exit")
-            }
+            Text("Back")
         }
 
         Text(
@@ -72,9 +69,7 @@ fun SupportLinkingPage(
             style = MaterialTheme.typography.bodyMedium
         )
 
-        // -------------------------------------------------
         // ACCEPTED CONNECTIONS
-        // -------------------------------------------------
 
         Text(
             text = "Connected Users (${accepted.size})",
@@ -87,7 +82,6 @@ fun SupportLinkingPage(
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
-
             viewModel.connectionsError?.let { error ->
                 Text(
                     text = error,
@@ -112,9 +106,7 @@ fun SupportLinkingPage(
 
         HorizontalDivider()
 
-        // -------------------------------------------------
         // PENDING CONNECTION REQUESTS
-        // -------------------------------------------------
 
         Text(
             text = "Pending Requests (${pending.size})",
@@ -123,7 +115,6 @@ fun SupportLinkingPage(
         )
 
         if (!viewModel.isLoadingConnections) {
-
             if (pending.isEmpty()) {
                 Text("No pending requests.")
             }
@@ -141,9 +132,7 @@ fun SupportLinkingPage(
 
         HorizontalDivider()
 
-        // -------------------------------------------------
-        // SEND A NEW REQUEST USING PAIRING CODE
-        // -------------------------------------------------
+        // SEND A REQUEST USING A PAIRING CODE
 
         Text(
             text = "Connect with a User",
@@ -195,8 +184,6 @@ fun SupportLinkingPage(
             )
         }
 
-        // Disabled until secure pairing-code redemption
-        // is implemented in the repository.
         Button(
             onClick = viewModel::sendLinkRequest,
             enabled = viewModel.pairingCode.length == 6 &&
@@ -231,9 +218,7 @@ fun SupportLinkingPage(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // -------------------------------------------------
         // REJECTED REQUESTS
-        // -------------------------------------------------
 
         if (rejected.isNotEmpty()) {
             HorizontalDivider()
@@ -264,9 +249,7 @@ fun SupportLinkingPage(
         }
     }
 
-// -------------------------------------------------
-// REMOVE CONNECTION CONFIRMATION
-// -------------------------------------------------
+    // REMOVE CONNECTION CONFIRMATION
 
     connectionToRemove?.let { connection ->
         val isPending = connection.status == "pending"
@@ -345,8 +328,7 @@ fun SupportLinkingPage(
         if (
             connectionToRemove != null &&
             viewModel.removingLinkId == null &&
-            viewModel.successMessage ==
-            "Connection removed successfully."
+            viewModel.successMessage == "Connection removed successfully."
         ) {
             connectionToRemove = null
         }
@@ -400,4 +382,3 @@ private fun SupportConnectionCard(
         }
     }
 }
-
