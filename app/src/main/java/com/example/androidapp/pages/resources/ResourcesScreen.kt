@@ -317,14 +317,7 @@ private fun RegionResourcesContent(
                     )
                 }
 
-                TextButton(
-                    onClick = {
-                        selectedId = null
-                        onQuickExit()
-                    }
-                ) {
-                    Text("Quick Exit")
-                }
+
             }
 
             if (selectedResource != null) {

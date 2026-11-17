@@ -144,6 +144,7 @@ fun MessageThreadScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
+            .padding(bottom = 96.dp)
     ) {
         Row(
             modifier = Modifier
@@ -167,7 +168,7 @@ fun MessageThreadScreen(
                 maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onQuickExit) { Text("Quick Exit") }
+
         }
 
         if (state.isOffline) {

@@ -519,30 +519,36 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 // ---------------------------------------------------------
 
                 composable("locationSharing") {
-
                     LocationSharingScreen(
                         onBackClick = {
-                            mainNavController.popBackStack()
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("locationSharing") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
                         },
-                        onPermissionRequestActiveChange = onPermissionRequestActiveChange
+                        onPermissionRequestActiveChange =
+                            onPermissionRequestActiveChange
                     )
                 }
 
-
-                // ---------------------------------------------------------
-                // INCOMING LOCATION SHARING
-                // ---------------------------------------------------------
-
                 composable("incomingLocationSharing") {
-
                     IncomingLocationSharingScreen(
                         onBackClick = {
-                            mainNavController.popBackStack()
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("incomingLocationSharing") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
                         }
                     )
                 }
-
-
                 // ---------------------------------------------------------
                 // PASSCODE
                 // ---------------------------------------------------------
@@ -779,14 +785,19 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 // ---------------------------------------------------------
 
                 composable("supportLinking") {
-
-                    val supportLinkingViewModel: SupportLinkingViewModel =
-                        viewModel()
+                    val supportLinkingViewModel: SupportLinkingViewModel = viewModel()
 
                     SupportLinkingPage(
                         viewModel = supportLinkingViewModel,
                         onBackClick = {
-                            mainNavController.popBackStack()
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("supportDashboard") {
+                                    popUpTo("supportLinking") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
                         },
                         onQuickExit = {
                             performQuickExit()
@@ -1945,9 +1956,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             } // End of NavHost
 
             // Shared floating Quick Exit button
+            // Shared floating Quick Exit button
             if (
                 currentRoute != null &&
-                currentRoute != "messages" &&
                 privacyLevel != PrivacyLevel.PUBLIC
             ) {
                 QuickExitButton(

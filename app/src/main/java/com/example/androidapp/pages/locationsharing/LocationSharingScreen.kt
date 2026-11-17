@@ -1,5 +1,8 @@
 package com.example.androidapp.pages.locationsharing
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -41,6 +44,7 @@ fun LocationSharingScreen(
         viewModel(),
     onPermissionRequestActiveChange: (Boolean) -> Unit = {}
 ) {
+    BackHandler(onBack = onBackClick)
 
     val state =
         viewModel.uiState
@@ -147,11 +151,13 @@ fun LocationSharingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(
-                rememberScrollState()
-            )
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
             .padding(
-                horizontal = 24.dp
+                start = 24.dp,
+                end = 24.dp,
+                top = 8.dp,
+                bottom = 96.dp
             )
     ) {
 
@@ -162,16 +168,10 @@ fun LocationSharingScreen(
 
 
         TextButton(
-            onClick =
-                onBackClick
+            onClick = onBackClick,
+            modifier = Modifier.heightIn(min = 48.dp)
         ) {
-
-            Text(
-                text = "←",
-                fontSize = 30.sp,
-                fontWeight =
-                    FontWeight.Bold
-            )
+            Text("Back")
         }
 
 

@@ -36,7 +36,12 @@ fun ConversationListScreen(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .padding(16.dp),
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 16.dp,
+                bottom = 96.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -47,9 +52,7 @@ fun ConversationListScreen(
             TextButton(onClick = onBackClick) {
                 Text("Back")
             }
-            TextButton(onClick = onQuickExit) {
-                Text("Quick Exit")
-            }
+
         }
 
         Text(
