@@ -317,15 +317,14 @@ private fun DocumentSharingContent(
 
                             viewModel.recipients.isEmpty() -> {
                                 Text(
-                                    "No linked trusted accounts were found. " +
-                                            "A trusted contact must be linked to " +
-                                            "an app account before you can share."
+                                    "No recipients are available. Link a trusted contact " +
+                                            "to an app account or approve a Support connection first."
                                 )
                             }
 
                             else -> {
                                 viewModel.recipients.forEach { recipient ->
-                                    key(recipient.contactId) {
+                                    key(recipient.uid) {
                                         Card(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
@@ -345,10 +344,14 @@ private fun DocumentSharingContent(
                                                             viewModel.sharedRecipientIds
 
                                                 Text(
-                                                    if (isShared) {
-                                                        "Can view this document"
-                                                    } else {
-                                                        "Not shared"
+                                                    when {
+                                                        isShared &&
+                                                                recipient.uid in viewModel.expiredSupportRecipientIds ->
+                                                            "Access expired. Remove access, then share again " +
+                                                                    "to authorize the new connection."
+
+                                                        isShared -> "Sharing permission saved"
+                                                        else -> "Not shared"
                                                     }
                                                 )
 
@@ -399,8 +402,8 @@ private fun DocumentSharingContent(
 
                     else -> {
                         Text(
-                            "Upload a document, then choose which trusted " +
-                                    "contacts can view it."
+                            "Upload a document, then choose which trusted contacts " +
+                                    "or approved Support accounts can view it."
                         )
 
                         Card(modifier = Modifier.fillMaxWidth()) {
@@ -599,7 +602,7 @@ private fun SharingDocumentCard(
 
             if (onShare != null) {
                 Button(onClick = onShare) {
-                    Text("Share with trusted contact")
+                    Text("Manage sharing")
                 }
             }
         }

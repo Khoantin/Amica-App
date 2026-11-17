@@ -567,19 +567,44 @@ service cloud.firestore {
       && get(contactPath).data.get('accessGiven', false) == true;
     }
 
+    function validDocumentRecipient(data) {
+      return (
+        data.get('recipientType', 'trustedContact') == 'trustedContact'
+        && activeDocumentContact(
+          data.ownerUid,
+          data.contactId,
+          data.recipientUid
+        )
+      ) || (
+        data.get('recipientType', '') == 'support'
+        && activeDocumentSupport(data)
+      );
+    }
+
+    function activeDocumentSupport(data) {
+      let linkId = data.ownerUid + '_' + data.recipientUid;
+      let linkPath =
+      /databases/$(database)/documents/supportLinks/$(linkId);
+
+      return data.supportLinkId == linkId
+      && data.supportLinkCreatedAt is timestamp
+      && exists(linkPath)
+      && get(linkPath).data.userId == data.ownerUid
+      && get(linkPath).data.supportId == data.recipientUid
+      && get(linkPath).data.status == 'accepted'
+      && get(linkPath).data.createdAt == data.supportLinkCreatedAt;
+    }
+
     function canReadSharedDocument(documentId, ownerUid) {
       let shareId = documentId + '_' + request.auth.uid;
-      let sharePath = /databases/$(database)/documents/documentShares/$(shareId);
+      let sharePath =
+      /databases/$(database)/documents/documentShares/$(shareId);
 
       return exists(sharePath)
       && get(sharePath).data.documentId == documentId
       && get(sharePath).data.ownerUid == ownerUid
       && get(sharePath).data.recipientUid == request.auth.uid
-      && activeDocumentContact(
-        ownerUid,
-        get(sharePath).data.contactId,
-        request.auth.uid
-      );
+      && validDocumentRecipient(get(sharePath).data);
     }
 
     match /documentFiles/{documentId} {
@@ -656,14 +681,6 @@ service cloud.firestore {
           'documentId',
           'ownerUid',
           'recipientUid',
-          'contactId',
-          'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'documentId',
-          'ownerUid',
-          'recipientUid',
-          'contactId',
           'createdAt'
         ])
         && data.documentId is string
@@ -673,20 +690,55 @@ service cloud.firestore {
         && data.recipientUid.size() > 0
         && data.recipientUid.size() <= 128
         && data.recipientUid != request.auth.uid
-        && data.contactId is string
-        && data.contactId.matches('^[^/]{1,128}$')
         && shareId == data.documentId + '_' + data.recipientUid
         && data.createdAt == request.time
         && get(
           /databases/$(database)/documents/documentFiles/$(data.documentId)
         ).data.ownerUid == request.auth.uid
-        && activeDocumentContact(
-          data.ownerUid,
-          data.contactId,
-          data.recipientUid
+        && (
+          (
+            data.keys().hasAll(['contactId'])
+            && data.keys().hasOnly([
+              'documentId',
+              'ownerUid',
+              'recipientUid',
+              'contactId',
+              'createdAt'
+            ])
+            && data.contactId is string
+            && data.contactId.matches('^[^/]{1,128}$')
+            && activeDocumentContact(
+              data.ownerUid,
+              data.contactId,
+              data.recipientUid
+            )
+          )
+          ||
+          (
+            data.keys().hasAll([
+              'recipientType',
+              'supportLinkId',
+              'supportLinkCreatedAt'
+            ])
+            && data.keys().hasOnly([
+              'documentId',
+              'ownerUid',
+              'recipientUid',
+              'recipientType',
+              'supportLinkId',
+              'supportLinkCreatedAt',
+              'createdAt'
+            ])
+            && data.recipientType == 'support'
+            && data.supportLinkId is string
+            && data.supportLinkCreatedAt is timestamp
+            && activeDocumentSupport(data)
+          )
         );
       }
 
+      // Participants can discover their grants.
+      // Reading document contents requires current recipient access.
       allow read: if signedIn()
       && (
         resource.data.ownerUid == request.auth.uid
@@ -697,13 +749,13 @@ service cloud.firestore {
       allow create: if signedIn()
       && validShare(request.resource.data);
 
+      // Remove an existing grant before granting access again.
       allow update: if false;
 
-      // Only the document owner can revoke this grant.
+      // The owner can revoke even after a connection is removed.
       allow delete: if signedIn()
       && resource.data.ownerUid == request.auth.uid;
     }
-
 
     // ---------------------------------------------------------
     // EVERYTHING ELSE DENIED

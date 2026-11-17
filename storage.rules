@@ -8,17 +8,62 @@ service firebase.storage {
       && request.auth.uid == uid;
     }
 
+    function hasTrustedDocumentAccess(ownerUid, share) {
+      let contactPath =
+      /databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(share.contactId);
+
+      return firestore.exists(contactPath)
+      && firestore.get(contactPath).data.get('linkedUserId', '')
+      == request.auth.uid
+      && firestore.get(contactPath).data.get('accessGiven', false)
+      == true;
+    }
+
+    function hasSupportDocumentAccess(ownerUid, share) {
+      let linkId = ownerUid + '_' + request.auth.uid;
+      let linkPath =
+      /databases/(default)/documents/supportLinks/$(linkId);
+
+      return share.supportLinkId == linkId
+      && share.supportLinkCreatedAt is timestamp
+      && firestore.exists(linkPath)
+      && firestore.get(linkPath).data.userId == ownerUid
+      && firestore.get(linkPath).data.supportId == request.auth.uid
+      && firestore.get(linkPath).data.status == 'accepted'
+      && firestore.get(linkPath).data.createdAt
+      == share.supportLinkCreatedAt;
+    }
+
     function hasDocumentAccess(ownerUid, documentId) {
       let shareId = documentId + '_' + request.auth.uid;
-      let sharePath = /databases/(default)/documents/documentShares/$(shareId);
+      let sharePath =
+      /databases/(default)/documents/documentShares/$(shareId);
 
       return firestore.exists(sharePath)
       && firestore.get(sharePath).data.ownerUid == ownerUid
       && firestore.get(sharePath).data.documentId == documentId
       && firestore.get(sharePath).data.recipientUid == request.auth.uid
-      && firestore.exists(/databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(firestore.get(sharePath).data.contactId))
-      && firestore.get(/databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(firestore.get(sharePath).data.contactId)).data.get('linkedUserId', '') == request.auth.uid
-      && firestore.get(/databases/(default)/documents/users/$(ownerUid)/trustedContacts/$(firestore.get(sharePath).data.contactId)).data.get('accessGiven', false) == true;
+      && (
+        (
+          firestore.get(sharePath).data.get(
+            'recipientType', 'trustedContact'
+          ) == 'trustedContact'
+          && hasTrustedDocumentAccess(
+            ownerUid,
+            firestore.get(sharePath).data
+          )
+        )
+        ||
+        (
+          firestore.get(sharePath).data.get(
+            'recipientType', ''
+          ) == 'support'
+          && hasSupportDocumentAccess(
+            ownerUid,
+            firestore.get(sharePath).data
+          )
+        )
+      );
     }
 
     // Preserve the existing owner-only uploads.

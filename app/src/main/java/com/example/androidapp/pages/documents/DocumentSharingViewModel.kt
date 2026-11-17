@@ -38,6 +38,9 @@ class DocumentSharingViewModel(
     var sharedRecipientIds by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    var expiredSupportRecipientIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     var isLoading by mutableStateOf(false)
         private set
 
@@ -101,6 +104,7 @@ class DocumentSharingViewModel(
         recipients = emptyList()
         selectedDocument = null
         sharedRecipientIds = emptySet()
+        expiredSupportRecipientIds = emptySet()
 
         isLoading = false
         isUploading = false
@@ -216,6 +220,7 @@ class DocumentSharingViewModel(
 
         selectedDocument = document
         sharedRecipientIds = emptySet()
+        expiredSupportRecipientIds = emptySet()
         permissionsError = null
 
         loadSelectedDocumentPermissions()
@@ -239,6 +244,9 @@ class DocumentSharingViewModel(
                 val sharedIds = repository
                     .loadSharedRecipientIds(document.id)
                     .getOrThrow()
+                val expiredIds = repository
+                    .loadExpiredSupportRecipientIds(document.id)
+                    .getOrThrow()
 
                 if (
                     isCurrentAccount(uid, generation) &&
@@ -247,6 +255,7 @@ class DocumentSharingViewModel(
                 ) {
                     recipients = contacts
                     sharedRecipientIds = sharedIds
+                    expiredSupportRecipientIds = expiredIds
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -276,6 +285,7 @@ class DocumentSharingViewModel(
 
         selectedDocument = null
         sharedRecipientIds = emptySet()
+        expiredSupportRecipientIds = emptySet()
         isLoadingPermissions = false
         permissionsError = null
     }
@@ -324,6 +334,8 @@ class DocumentSharingViewModel(
                         } else {
                             sharedRecipientIds - recipient.uid
                         }
+                    expiredSupportRecipientIds =
+                        expiredSupportRecipientIds - recipient.uid
 
                     successMessage =
                         if (enabled) {
