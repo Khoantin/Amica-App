@@ -911,9 +911,14 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("messages") {
                                 launchSingleTop = true
                             }
+                        },
+
+                        onDocumentsClick = {
+                            mainNavController.navigate("documents") {
+                                launchSingleTop = true
+                            }
                         }
                     )
-
                 }
 
                 composable("dashboard") {

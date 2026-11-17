@@ -22,7 +22,10 @@ import java.util.UUID
 data class DocumentRecipient(
     val contactId: String,
     val name: String,
-    val uid: String
+    val uid: String,
+    val recipientType: String = "trustedContact",
+    val supportLinkId: String? = null,
+    val supportLinkCreatedAt: com.google.firebase.Timestamp? = null
 )
 
 class DocumentSharingRepository(
@@ -134,7 +137,7 @@ class DocumentSharingRepository(
 
     suspend fun loadRecipients(): Result<List<DocumentRecipient>> =
         asCurrentUser { uid ->
-            db.collection("users")
+            val trustedContacts = db.collection("users")
                 .document(uid)
                 .collection("trustedContacts")
                 .get(Source.SERVER)
@@ -155,6 +158,44 @@ class DocumentSharingRepository(
                     )
                 }
                 .distinctBy { it.uid }
+
+            checkAccount(uid)
+
+            val supportRecipients = db.collection("supportLinks")
+                .whereEqualTo("userId", uid)
+                .get(Source.SERVER)
+                .await()
+                .documents
+                .mapNotNull { link ->
+                    if (link.getString("status") != "accepted") {
+                        return@mapNotNull null
+                    }
+
+                    val supportUid = link.getString("supportId")
+                        ?.takeIf { it.isNotBlank() && it != uid }
+                        ?: return@mapNotNull null
+
+                    if (link.id != "${uid}_$supportUid") {
+                        return@mapNotNull null
+                    }
+
+                    val createdAt = link.getTimestamp("createdAt")
+                        ?: return@mapNotNull null
+
+                    DocumentRecipient(
+                        contactId = "",
+                        name = "Support account ($supportUid)",
+                        uid = supportUid,
+                        recipientType = "support",
+                        supportLinkId = link.id,
+                        supportLinkCreatedAt = createdAt
+                    )
+                }
+
+            // One entry per recipient. Keep an existing trusted-contact
+            // entry when the same account is also an approved Support.
+            (trustedContacts + supportRecipients)
+                .distinctBy { it.uid }
                 .sortedBy { it.name.lowercase() }
         }
 
@@ -170,28 +211,109 @@ class DocumentSharingRepository(
             .mapNotNull { it.getString("recipientUid") }
             .toSet()
     }
+    suspend fun loadExpiredSupportRecipientIds(
+        documentId: String
+    ): Result<Set<String>> = asCurrentUser { uid ->
+        val links = db.collection("supportLinks")
+            .whereEqualTo("userId", uid)
+            .get(Source.SERVER)
+            .await()
+            .documents
+            .associateBy { it.id }
+
+        val grants = documentShares
+            .whereEqualTo("ownerUid", uid)
+            .whereEqualTo("documentId", documentId)
+            .get(Source.SERVER)
+            .await()
+
+        grants.documents.mapNotNull { grant ->
+            if (grant.getString("recipientType") != "support") {
+                return@mapNotNull null
+            }
+
+            val recipientUid = grant.getString("recipientUid")
+                ?: return@mapNotNull null
+
+            val expectedLinkId = "${uid}_$recipientUid"
+            val link = links[expectedLinkId]
+            val savedTimestamp = grant.getTimestamp("supportLinkCreatedAt")
+
+            val valid = link != null &&
+                    grant.getString("supportLinkId") == expectedLinkId &&
+                    link.getString("userId") == uid &&
+                    link.getString("supportId") == recipientUid &&
+                    link.getString("status") == "accepted" &&
+                    savedTimestamp != null &&
+                    link.getTimestamp("createdAt") == savedTimestamp
+
+            if (valid) null else recipientUid
+        }.toSet()
+    }
 
     suspend fun shareDocument(
         documentId: String,
         recipient: DocumentRecipient
     ): Result<Unit> = asCurrentUser { uid ->
-        require(recipient.uid != uid) {
-            "You cannot share a document with yourself."
+        require(recipient.uid.isNotBlank() && recipient.uid != uid) {
+            "Please select a valid recipient."
         }
 
-        val shareId = "${documentId}_${recipient.uid}"
+        val data = mutableMapOf<String, Any>(
+            "documentId" to documentId,
+            "ownerUid" to uid,
+            "recipientUid" to recipient.uid,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
 
-        db.collection("documentShares")
-            .document(shareId)
-            .set(
-                mapOf(
-                    "documentId" to documentId,
-                    "ownerUid" to uid,
-                    "recipientUid" to recipient.uid,
-                    "contactId" to recipient.contactId,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
+        when (recipient.recipientType) {
+            "support" -> {
+                val linkId = "${uid}_${recipient.uid}"
+
+                require(recipient.supportLinkId == linkId) {
+                    "The support connection is invalid. Refresh and try again."
+                }
+
+                val expectedCreatedAt = recipient.supportLinkCreatedAt
+                    ?: error("Refresh your support connections and try again.")
+
+                val link = db.collection("supportLinks")
+                    .document(linkId)
+                    .get(Source.SERVER)
+                    .await()
+
+                check(
+                    link.exists() &&
+                            link.getString("userId") == uid &&
+                            link.getString("supportId") == recipient.uid &&
+                            link.getString("status") == "accepted" &&
+                            link.getTimestamp("createdAt") == expectedCreatedAt
+                ) {
+                    "This support connection has changed. Refresh and try again."
+                }
+
+                data["recipientType"] = "support"
+                data["supportLinkId"] = linkId
+                data["supportLinkCreatedAt"] = expectedCreatedAt
+            }
+
+            "trustedContact" -> {
+                require(recipient.contactId.isNotBlank()) {
+                    "Please select a valid trusted contact."
+                }
+
+                // Preserve the existing trusted-contact grant format.
+                data["contactId"] = recipient.contactId
+            }
+
+            else -> error("Unsupported recipient type.")
+        }
+
+        checkAccount(uid)
+
+        documentShares
+            .document("${documentId}_${recipient.uid}")
+            .set(data)
             .await()
 
         Unit
