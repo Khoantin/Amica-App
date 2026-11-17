@@ -28,7 +28,8 @@ fun AdminDashboardPage(
     state: AdminDashboardUiState,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
-    onManageResources: () -> Unit
+    onManageResources: () -> Unit,
+    onManageGuidance: () -> Unit = {}
 ){
     Column(
         modifier = Modifier
@@ -62,6 +63,12 @@ fun AdminDashboardPage(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Manage regional resources")
+        }
+        Button(
+            onClick = onManageGuidance,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Manage emergency guidance")
         }
 
         Button(

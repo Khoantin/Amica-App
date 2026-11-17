@@ -761,6 +761,11 @@ service cloud.firestore {
     // EVERYTHING ELSE DENIED
     // ---------------------------------------------------------
 
+    // Emergency guidance is accessed through authenticated backend functions.
+    match /emergencyGuides/{guideId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
