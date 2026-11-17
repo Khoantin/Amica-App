@@ -1,4 +1,7 @@
 package com.example.androidapp.navigation
+import com.example.androidapp.pages.guidance.EmergencyGuidancePage
+import com.example.androidapp.pages.guidance.AdminEmergencyGuidancePage
+import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
 import com.example.androidapp.pages.emergency.EmergencySendScreen
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
@@ -832,6 +835,43 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     )
                 }
 
+                composable("emergencyGuidance") {
+                    val guidanceViewModel: EmergencyGuidanceViewModel = viewModel()
+
+                    EmergencyGuidancePage(
+                        viewModel = guidanceViewModel,
+                        onBack = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("emergencyGuidance") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    )
+                }
+
+
+                composable("adminEmergencyGuidance") {
+                    val guidanceViewModel: EmergencyGuidanceViewModel = viewModel()
+
+                    AdminEmergencyGuidancePage(
+                        viewModel = guidanceViewModel,
+                        onBack = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("adminEmergencyGuidance") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    )
+                }
+
                 composable("adminDashboard") {
                     val adminViewModel: AdminDashboardViewModel = viewModel()
                     val adminScope = rememberCoroutineScope()
@@ -843,6 +883,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     AdminDashboardPage(
                         state = adminViewModel.state,
+                        onManageGuidance = {
+                            mainNavController.navigate("adminEmergencyGuidance") {
+                                launchSingleTop = true
+                            }
+                        },
                         onManageResources = {
                             mainNavController.navigate("adminRegionalResources") {
                                 launchSingleTop = true
@@ -905,6 +950,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     SupportDashboardPage(
                         userName = userName,
+                        onGuidanceClick = {
+                            mainNavController.navigate("emergencyGuidance") {
+                                launchSingleTop = true
+                            }
+                        },
 
                         onSettingsClick = {
                             mainNavController.navigate("accountSettings")
@@ -1046,6 +1096,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         },
                         onQuickExit = {
                             performQuickExit()
+                        },
+                        onGuidanceClick = {
+                            mainNavController.navigate("emergencyGuidance") {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }

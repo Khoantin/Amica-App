@@ -128,7 +128,8 @@ private fun parseResource(
 @Composable
 fun ResourcesScreen(
     onBack: () -> Unit,
-    onQuickExit: () -> Unit
+    onQuickExit: () -> Unit,
+    onGuidanceClick: () -> Unit = {}
 ) {
     val auth = remember { FirebaseAuth.getInstance() }
 
@@ -159,6 +160,7 @@ fun ResourcesScreen(
             regionId = regionId,
             onRegionSelected = { regionId = it },
             onBack = onBack,
+            onGuidanceClick = onGuidanceClick,
             onQuickExit = {
                 regionId = null
                 onQuickExit()
@@ -173,7 +175,8 @@ private fun RegionResourcesContent(
     regionId: String?,
     onRegionSelected: (String) -> Unit,
     onBack: () -> Unit,
-    onQuickExit: () -> Unit
+    onQuickExit: () -> Unit,
+    onGuidanceClick: () -> Unit
 ) {
     val db = remember { FirebaseFirestore.getInstance() }
 
@@ -340,6 +343,13 @@ private fun RegionResourcesContent(
                         "Resources",
                         style = MaterialTheme.typography.headlineMedium
                     )
+                    OutlinedButton(
+                        onClick = onGuidanceClick,
+                        enabled = uid != null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Emergency response guidance")
+                    }
 
                     Text(
                         "Help that fits right now",

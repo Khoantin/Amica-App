@@ -1,5 +1,6 @@
 
 package com.example.androidapp.pages.supportdashboard
+import androidx.compose.material3.OutlinedButton
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -26,7 +27,8 @@ fun SupportDashboardPage(
     onQuickExit: () -> Unit,
     onLinkedUsersClick: () -> Unit = {},
     onMessagesClick: () -> Unit = {},
-    onDocumentsClick: () -> Unit = {}
+    onDocumentsClick: () -> Unit = {},
+    onGuidanceClick: () -> Unit = {}
 ) {
 
     Column(
@@ -112,6 +114,14 @@ fun SupportDashboardPage(
                     modifier = Modifier.weight(1f),
                     onClick = onSettingsClick
                 )
+            }
+            Spacer(Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onGuidanceClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Emergency response guidance")
             }
 
             Spacer(Modifier.height(24.dp))

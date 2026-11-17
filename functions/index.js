@@ -132,3 +132,11 @@ exports.generateSupportPairingCode =
 
 exports.redeemSupportPairingCode =
   supportPairing.redeemSupportPairingCode;
+
+const adminGuidance = require("./adminGuidance");
+
+exports.listEmergencyGuides =
+  adminGuidance.listEmergencyGuides;
+
+exports.manageEmergencyGuide =
+  adminGuidance.manageEmergencyGuide;
