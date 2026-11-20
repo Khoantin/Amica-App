@@ -744,7 +744,8 @@ private fun AccountDetailsContent(
                             "and emergency guidance."
                 isActive ->
                     "Making this account an admin gives it full admin access. " +
-                            "It must have no support connections."
+                            "Any support connections must be unlinked before its " +
+                            "role can change."
                 else ->
                     "Only active accounts can be made admins. Reactivate this " +
                             "account first."
@@ -960,7 +961,10 @@ private fun roleEffectText(pending: PendingRoleChange, toRole: String, name: Str
                 "They'll be able to see every account, suspend, disable or " +
                 "reactivate accounts, change roles (including other admins'), " +
                 "and edit regional resources and emergency guidance.\n\n" +
-                "They'll see the admin dashboard the next time they open the app."
+                "They'll see the admin dashboard the next time they open the app.\n\n" +
+                "If the account has any support connections, including pending " +
+                "or declined requests, they must be unlinked before its role " +
+                "can change."
     } else {
         "$name will lose admin access right away. Admin tools stop working " +
                 "for them on their next action, even if the app is open. " +
@@ -1282,7 +1286,7 @@ private fun RoleChangeLinksErrorPreview() {
             pending = PendingRoleChange(previewAccounts[2], listOf("admin")),
             isSaving = false,
             error = "This account has support connections (including pending or declined " +
-                    "requests). They must be unlinked before the account can be made an admin.",
+                    "requests). They must be unlinked before its role can change.",
             onCancel = {},
             onConfirm = { _, _ -> }
         )

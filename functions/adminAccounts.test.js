@@ -571,7 +571,7 @@ test("status: suspending updates the profile, writes an audit record, and disabl
   const audits = auditRecords(store);
   assert.equal(audits.length, 1);
   assert.deepEqual(audits[0], {
-    action: "setAccountStatus",
+    action: "status_change",
     targetUid: "user-1",
     fromStatus: "active",
     toStatus: "suspended",
@@ -952,7 +952,7 @@ for (const [label, docs, target] of [
       handlers.setAccountRole(roleRequest({targetUid: target})),
       (error) => {
         assert.equal(error.code, "failed-precondition");
-        assert.match(error.message, /unlinked/);
+        assert.match(error.message, /must be unlinked before its role can change/);
         return true;
       }
     );
@@ -960,6 +960,42 @@ for (const [label, docs, target] of [
     assert.equal(auditRecords(store).length, 0);
   });
 }
+
+// User <-> support switches need the same unlinking as promotion.
+for (const [label, docs, target, newRole, currentRole] of [
+  ["user to support, accepted link as the user", {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")}, "user-1", "support", "user"],
+  ["user to support, pending link as the user", {"supportLinks/user-1_support-1": link("user-1", "support-1", "pending")}, "user-1", "support", "user"],
+  ["support to user, accepted link as support", {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")}, "support-1", "user", "support"],
+  ["support to user, rejected link as support", {"supportLinks/user-9_support-1": link("user-9", "support-1", "rejected")}, "support-1", "user", "support"],
+]) {
+  test(`role: ${label} is blocked`, async () => {
+    const {handlers, store} = load({users: baseUsers(), docs});
+
+    await assert.rejects(
+      handlers.setAccountRole(roleRequest({targetUid: target, newRole})),
+      (error) => {
+        assert.equal(error.code, "failed-precondition");
+        assert.match(error.message, /must be unlinked before its role can change/);
+        return true;
+      }
+    );
+    assert.equal(store.get(`users/${target}`).role, currentRole);
+    assert.equal(auditRecords(store).length, 0);
+  });
+}
+
+test("role: an account with an unknown role is still link-checked before promotion", async () => {
+  const users = baseUsers();
+  users["user-1"].role = "legacy";
+
+  const {handlers, store} = load({
+    users,
+    docs: {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")},
+  });
+
+  await expectCode(handlers.setAccountRole(roleRequest()), "failed-precondition");
+  assert.equal(store.get("users/user-1").role, "legacy");
+});
 
 test("role: links belonging to other accounts don't block promotion", async () => {
   const {handlers, store} = load({
@@ -971,15 +1007,29 @@ test("role: links belonging to other accounts don't block promotion", async () =
   assert.equal(store.get("users/support-1").role, "admin");
 });
 
-test("role: user and support can be switched without the link check", async () => {
+for (const [target, newRole] of [["user-1", "support"], ["support-1", "user"]]) {
+  test(`role: ${target} can switch to ${newRole} when it has no links`, async () => {
+    const {handlers, store} = load({
+      users: baseUsers(),
+      docs: {"supportLinks/user-9_support-9": link("user-9", "support-9", "accepted")},
+    });
+
+    await handlers.setAccountRole(roleRequest({targetUid: target, newRole}));
+    assert.equal(store.get(`users/${target}`).role, newRole);
+    assert.equal(auditRecords(store)[0].toRole, newRole);
+  });
+}
+
+test("role: removing admin rights skips the link check", async () => {
+  // Admins can't normally hold links; seed one anyway to show the check
+  // doesn't apply to admin -> user/support.
   const {handlers, store} = load({
     users: baseUsers(),
-    docs: {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")},
+    docs: {"supportLinks/admin-2_support-1": link("admin-2", "support-1", "accepted")},
   });
 
-  await handlers.setAccountRole(roleRequest({targetUid: "user-1", newRole: "support"}));
-  assert.equal(store.get("users/user-1").role, "support");
-  assert.equal(auditRecords(store)[0].toRole, "support");
+  await handlers.setAccountRole(roleRequest({targetUid: "admin-2", newRole: "user"}));
+  assert.equal(store.get("users/admin-2").role, "user");
 });
 
 // ---------------- remove admin ----------------

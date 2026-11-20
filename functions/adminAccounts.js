@@ -308,7 +308,7 @@ exports.setAccountStatus = onCall(options, async (request) => {
       });
 
       transaction.create(db.collection("adminAuditLog").doc(), {
-        action: "setAccountStatus",
+        action: "status_change",
         targetUid,
         fromStatus,
         toStatus: newStatus,
@@ -422,17 +422,22 @@ exports.setAccountRole = onCall(options, async (request) => {
         );
       }
 
-      if (newRole === "admin") {
-        if (status !== "active") {
-          throw new HttpsError(
-            "failed-precondition",
-            "Only active accounts can be made admins. Reactivate the " +
-              "account first."
-          );
-        }
+      if (newRole === "admin" && status !== "active") {
+        throw new HttpsError(
+          "failed-precondition",
+          "Only active accounts can be made admins. Reactivate the " +
+            "account first."
+        );
+      }
 
-        // Any support link, whatever its status, ties this account to
-        // private user data. Admins must not carry those connections.
+      // A support link, whatever its status, is tied to both sides' roles
+      // (user and support). Changing either side's role would leave the link
+      // in an inconsistent state, so any role change for a non-admin account
+      // requires it to be unlinked first. Admins can't hold support links
+      // (they can't create pairing codes or redeem them), so removing admin
+      // rights skips this check. Checking every non-admin role, not only
+      // user and support, keeps promotion to admin always link-checked.
+      if (currentRole !== "admin") {
         const [asUser, asSupport] = await Promise.all([
           transaction.get(links.where("userId", "==", targetUid).limit(1)),
           transaction.get(links.where("supportId", "==", targetUid).limit(1)),
@@ -442,8 +447,8 @@ exports.setAccountRole = onCall(options, async (request) => {
           throw new HttpsError(
             "failed-precondition",
             "This account has support connections (including pending or " +
-              "declined requests). They must be unlinked before the " +
-              "account can be made an admin."
+              "declined requests). They must be unlinked before its role " +
+              "can change."
           );
         }
       }

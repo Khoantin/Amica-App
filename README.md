@@ -31,7 +31,8 @@ Once one admin exists, use **Admin dashboard → Accounts** for everything:
 Each change asks for a reason and is recorded in the `adminAuditLog` collection. The app also enforces these safety rules:
 - an admin can't change their own account
 - the last active admin can't be removed or deactivated
-- only active accounts with no support connections can be made admins
+- only active accounts can be made admins
+- a user or support account with support connections must be unlinked before its role can change
 - suspending or disabling an account also blocks Firebase sign-in
 
 **Don't edit `role` or `accountStatus` in the console after the first admin exists.** Console edits skip the audit log and every one of the safety rules above, and they don't update Firebase sign-in. Keep at least two active admins so one can always fix the other's account.
