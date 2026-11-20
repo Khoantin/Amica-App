@@ -97,6 +97,43 @@ class AdminAccountsLogicTest {
     }
 
     @Test
+    fun `role actions depend on current role and never apply to yourself`() {
+        assertEquals(listOf("admin"), AdminAccountsLogic.roleTargets("user", isSelf = false))
+        assertEquals(listOf("admin"), AdminAccountsLogic.roleTargets("support", isSelf = false))
+        assertEquals(listOf("user", "support"), AdminAccountsLogic.roleTargets("admin", isSelf = false))
+        assertTrue(AdminAccountsLogic.roleTargets("admin", isSelf = true).isEmpty())
+        assertTrue(AdminAccountsLogic.roleTargets("user", isSelf = true).isEmpty())
+    }
+
+    @Test
+    fun `role change updates the row and its timestamp`() {
+        val result = AdminAccountsLogic.applyRoleChange(
+            listOf(account("a"), account("b")),
+            targetUid = "a",
+            toRole = "admin",
+            roleFilter = null,
+            nowMillis = 7L
+        )
+
+        assertEquals("admin", result[0].role)
+        assertEquals(7L, result[0].roleUpdatedAtMillis)
+        assertEquals("user", result[1].role)
+    }
+
+    @Test
+    fun `role change removes the row when it no longer matches the role filter`() {
+        val result = AdminAccountsLogic.applyRoleChange(
+            listOf(account("a"), account("b")),
+            targetUid = "a",
+            toRole = "admin",
+            roleFilter = "user",
+            nowMillis = 7L
+        )
+
+        assertEquals(listOf("b"), result.map { it.uid })
+    }
+
+    @Test
     fun `appending a page skips rows already loaded`() {
         val result = AdminAccountsLogic.appendPage(
             listOf(account("a"), account("b")),

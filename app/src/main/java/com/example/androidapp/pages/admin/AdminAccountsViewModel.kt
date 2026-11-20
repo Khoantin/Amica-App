@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import com.example.androidapp.data.AdminAccount
+import com.example.androidapp.data.AdminAccountOptions
 import com.example.androidapp.data.AdminAccountsLogic
 import com.example.androidapp.data.AdminAccountsRepository
 import com.example.androidapp.data.isStatusSavedButSignInPending
@@ -16,6 +17,17 @@ data class PendingStatusChange(
     val account: AdminAccount,
     val toStatus: String
 )
+
+/**
+ * A role change the admin has started. For an admin account the dialog
+ * offers a choice of User or Support, so the target role is picked there.
+ */
+data class PendingRoleChange(
+    val account: AdminAccount,
+    val choices: List<String>
+) {
+    val isPromotion: Boolean get() = choices == listOf("admin")
+}
 
 data class AdminAccountsUiState(
     val currentUid: String? = null,
@@ -31,6 +43,7 @@ data class AdminAccountsUiState(
     val loadMoreError: String? = null,
     val selectedUid: String? = null,
     val pending: PendingStatusChange? = null,
+    val pendingRole: PendingRoleChange? = null,
     val isSaving: Boolean = false,
     val actionError: String? = null,
     val message: String? = null
@@ -199,6 +212,7 @@ class AdminAccountsViewModel(
 
         state = state.copy(
             pending = PendingStatusChange(account, toStatus),
+            pendingRole = null,
             actionError = null
         )
     }
@@ -206,6 +220,77 @@ class AdminAccountsViewModel(
     fun cancelStatusChange() {
         if (state.isSaving) return
         state = state.copy(pending = null, actionError = null)
+    }
+
+    /** Opens the role dialog: "Make admin", or "Remove admin rights". */
+    fun startRoleChange() {
+        val account = state.selectedAccount ?: return
+        val choices = AdminAccountsLogic.roleTargets(
+            account.role,
+            isSelf = account.uid == state.currentUid
+        )
+        if (state.isSaving || choices.isEmpty()) return
+
+        state = state.copy(
+            pendingRole = PendingRoleChange(account, choices),
+            pending = null,
+            actionError = null
+        )
+    }
+
+    fun cancelRoleChange() {
+        if (state.isSaving) return
+        state = state.copy(pendingRole = null, actionError = null)
+    }
+
+    /**
+     * Sends the role change. Errors such as existing support links, the last
+     * admin, or an unchanged role come back with a message from the backend,
+     * shown in the dialog. The dialog stays open with the reason kept.
+     */
+    fun confirmRoleChange(toRole: String, reason: String) {
+        val pending = state.pendingRole ?: return
+        if (
+            state.isSaving ||
+            toRole !in pending.choices ||
+            !AdminAccountsLogic.isValidReason(reason)
+        ) return
+
+        val uid = auth.currentUser?.uid ?: return
+
+        state = state.copy(isSaving = true, actionError = null)
+
+        repository.setAccountRole(
+            targetUid = pending.account.uid,
+            newRole = toRole,
+            reason = reason.trim()
+        ) { result ->
+            if (auth.currentUser?.uid != uid) return@setAccountRole
+
+            state = result.fold(
+                onSuccess = { change ->
+                    state.copy(
+                        accounts = AdminAccountsLogic.applyRoleChange(
+                            state.accounts,
+                            change.targetUid,
+                            change.toRole,
+                            state.roleFilter,
+                            clock()
+                        ),
+                        isSaving = false,
+                        pendingRole = null,
+                        selectedUid = null,
+                        message = roleSuccessMessage(pending.account, change.toRole)
+                    )
+                },
+                onFailure = { error ->
+                    state.copy(
+                        isSaving = false,
+                        actionError = error.toAdminAccountsMessage()
+                    )
+                }
+            )
+        }
     }
 
     /**
@@ -268,6 +353,16 @@ class AdminAccountsViewModel(
 
     fun clearMessage() {
         state = state.copy(message = null)
+    }
+
+    private fun roleSuccessMessage(account: AdminAccount, toRole: String): String {
+        val name = account.displayName.ifBlank { account.email }
+        return if (toRole == "admin") {
+            "$name is now an admin."
+        } else {
+            "$name's admin rights were removed. " +
+                    "They now have the ${AdminAccountOptions.roleLabel(toRole)} role."
+        }
     }
 
     private fun successMessage(pending: PendingStatusChange, authUserFound: Boolean): String {

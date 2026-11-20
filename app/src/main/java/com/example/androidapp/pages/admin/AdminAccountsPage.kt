@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -91,6 +96,9 @@ fun AdminAccountsPage(
         onStartChange = viewModel::startStatusChange,
         onCancelChange = viewModel::cancelStatusChange,
         onConfirmChange = viewModel::confirmStatusChange,
+        onStartRoleChange = viewModel::startRoleChange,
+        onCancelRoleChange = viewModel::cancelRoleChange,
+        onConfirmRoleChange = viewModel::confirmRoleChange,
         onDismissMessage = viewModel::clearMessage
     )
 }
@@ -110,6 +118,9 @@ internal fun AdminAccountsContent(
     onStartChange: (String) -> Unit,
     onCancelChange: () -> Unit,
     onConfirmChange: (String) -> Unit,
+    onStartRoleChange: () -> Unit,
+    onCancelRoleChange: () -> Unit,
+    onConfirmRoleChange: (role: String, reason: String) -> Unit,
     onDismissMessage: () -> Unit
 ) {
     // Close the dialog, then the sheet, before leaving the screen.
@@ -117,6 +128,7 @@ internal fun AdminAccountsContent(
         when {
             state.isSaving -> Unit
             state.pending != null -> onCancelChange()
+            state.pendingRole != null -> onCancelRoleChange()
             state.selectedUid != null -> onDismissDetails()
             else -> onBack()
         }
@@ -306,7 +318,8 @@ internal fun AdminAccountsContent(
             account = account,
             isSaving = state.isSaving,
             onDismiss = onDismissDetails,
-            onStartChange = onStartChange
+            onStartChange = onStartChange,
+            onStartRoleChange = onStartRoleChange
         )
     }
 
@@ -317,6 +330,16 @@ internal fun AdminAccountsContent(
             error = state.actionError,
             onCancel = onCancelChange,
             onConfirm = onConfirmChange
+        )
+    }
+
+    state.pendingRole?.let { pending ->
+        RoleChangeDialog(
+            pending = pending,
+            isSaving = state.isSaving,
+            error = state.actionError,
+            onCancel = onCancelRoleChange,
+            onConfirm = onConfirmRoleChange
         )
     }
 }
@@ -634,69 +657,130 @@ private fun AccountDetailsSheet(
     account: AdminAccount,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onStartChange: (String) -> Unit
+    onStartChange: (String) -> Unit,
+    onStartRoleChange: () -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(
+        AccountDetailsContent(
+            account = account,
+            isSaving = isSaving,
+            onStartChange = onStartChange,
+            onStartRoleChange = onStartRoleChange
+        )
+    }
+}
+
+/** Sheet body, separate from the sheet so it can be previewed. */
+@Composable
+private fun AccountDetailsContent(
+    account: AdminAccount,
+    isSaving: Boolean,
+    onStartChange: (String) -> Unit,
+    onStartRoleChange: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = ScreenHorizontalPadding)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = account.displayName.ifBlank { "No name" },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Text(
+            text = account.email.ifBlank { "No email" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = AdminAccountOptions.roleLabel(account.role),
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(Modifier.weight(1f))
+            StatusBadge(accountStatusStyle(account.accountStatus))
+        }
+
+        DetailLine("Created", formatDate(account.createdAtMillis))
+        DetailLine("Status last changed", formatDate(account.statusUpdatedAtMillis))
+        DetailLine("Role last changed", formatDate(account.roleUpdatedAtMillis))
+
+        // ---------------- account status ----------------
+
+        HorizontalDivider()
+
+        SheetSectionTitle("Account status")
+
+        AdminAccountsLogic.availableTargets(account.accountStatus).forEach { target ->
+            StatusActionButton(
+                target = target,
+                enabled = !isSaving,
+                onClick = { onStartChange(target) }
+            )
+        }
+
+        // ---------------- role ----------------
+
+        HorizontalDivider()
+
+        SheetSectionTitle("Role")
+
+        val isAdmin = account.role == "admin"
+        val isActive = account.accountStatus == "active"
+
+        Text(
+            text = when {
+                isAdmin ->
+                    "Admins can manage accounts and roles, regional resources " +
+                            "and emergency guidance."
+                isActive ->
+                    "Making this account an admin gives it full admin access. " +
+                            "It must have no support connections."
+                else ->
+                    "Only active accounts can be made admins. Reactivate this " +
+                            "account first."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        OutlinedButton(
+            onClick = onStartRoleChange,
+            enabled = !isSaving && (isAdmin || isActive),
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = ScreenHorizontalPadding)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .heightIn(min = 48.dp)
         ) {
-            Text(
-                text = account.displayName.ifBlank { "No name" },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Text(
-                text = account.email.ifBlank { "No email" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = AdminAccountOptions.roleLabel(account.role),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(Modifier.weight(1f))
-                StatusBadge(accountStatusStyle(account.accountStatus))
-            }
-
-            DetailLine("Created", formatDate(account.createdAtMillis))
-            DetailLine("Status last changed", formatDate(account.statusUpdatedAtMillis))
-
-            HorizontalDivider()
-
-            Text(
-                text = "Actions",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            AdminAccountsLogic.availableTargets(account.accountStatus).forEach { target ->
-                StatusActionButton(
-                    target = target,
-                    enabled = !isSaving,
-                    onClick = { onStartChange(target) }
-                )
-            }
-
-            Text(
-                text = "Each change asks for a reason and is recorded in the admin audit log.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            Text(if (isAdmin) "Remove admin rights" else "Make admin")
         }
+
+        Text(
+            text = "Each change asks for a reason and is recorded in the admin audit log.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
+}
+
+@Composable
+private fun SheetSectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.semantics { heading() }
+    )
 }
 
 @Composable
@@ -866,6 +950,156 @@ internal fun StatusChangeDialog(
     )
 }
 
+// -----------------------------------------------------------------
+// ROLE DIALOG
+// -----------------------------------------------------------------
+
+private fun roleEffectText(pending: PendingRoleChange, toRole: String, name: String): String =
+    if (pending.isPromotion) {
+        "$name will get full admin access, including account management. " +
+                "They'll be able to see every account, suspend, disable or " +
+                "reactivate accounts, change roles (including other admins'), " +
+                "and edit regional resources and emergency guidance.\n\n" +
+                "They'll see the admin dashboard the next time they open the app."
+    } else {
+        "$name will lose admin access right away. Admin tools stop working " +
+                "for them on their next action, even if the app is open. " +
+                "They'll see the ${AdminAccountOptions.roleLabel(toRole)} " +
+                "dashboard the next time they open the app.\n\n" +
+                "Their account status and data don't change."
+    }
+
+@Composable
+internal fun RoleChangeDialog(
+    pending: PendingRoleChange,
+    isSaving: Boolean,
+    error: String?,
+    onCancel: () -> Unit,
+    onConfirm: (role: String, reason: String) -> Unit
+) {
+    // Kept per change, so a retry after an error reuses the same input.
+    var reason by rememberSaveable(pending.account.uid, pending.isPromotion) {
+        mutableStateOf("")
+    }
+    var touched by rememberSaveable(pending.account.uid, pending.isPromotion) {
+        mutableStateOf(false)
+    }
+    var toRole by rememberSaveable(pending.account.uid, pending.isPromotion) {
+        mutableStateOf(pending.choices.first())
+    }
+
+    val valid = AdminAccountsLogic.isValidReason(reason)
+    val name = pending.account.displayName.ifBlank { pending.account.email }
+    val action = if (pending.isPromotion) "Make admin" else "Remove admin rights"
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onCancel() },
+        title = {
+            Text(if (pending.isPromotion) "Make $name an admin?" else "Remove admin rights?")
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(roleEffectText(pending, toRole, name))
+
+                if (!pending.isPromotion) {
+                    Text(
+                        text = "New role",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Column(Modifier.selectableGroup()) {
+                        pending.choices.forEach { choice ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .selectable(
+                                        selected = toRole == choice,
+                                        enabled = !isSaving,
+                                        role = Role.RadioButton,
+                                        onClick = { toRole = choice }
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = toRole == choice,
+                                    onClick = null,
+                                    enabled = !isSaving
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(AdminAccountOptions.roleLabel(choice))
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = {
+                        reason = it.take(AdminAccountOptions.REASON_MAX + 50)
+                        touched = true
+                    },
+                    label = { Text("Reason (required)") },
+                    enabled = !isSaving,
+                    isError = touched && !valid,
+                    minLines = 3,
+                    maxLines = 6,
+                    supportingText = {
+                        Text(
+                            "${reason.trim().length}/${AdminAccountOptions.REASON_MAX} · " +
+                                    "At least ${AdminAccountOptions.REASON_MIN} characters. " +
+                                    "Saved in the admin audit log."
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Backend messages explain support links, the last admin, or
+                // an unchanged role.
+                error?.let {
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(toRole, reason) },
+                enabled = valid && !isSaving,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .semantics { contentDescription = "Saving" },
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(if (error != null) "Try again" else action)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                enabled = !isSaving,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
 private fun formatDate(millis: Long?): String =
     millis?.let {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
@@ -877,6 +1111,7 @@ private fun formatDate(millis: Long?): String =
 
 private val previewAccounts = listOf(
     AdminAccount("admin-1", "Priya Admin", "priya@example.com", "admin", "active", 1_760_000_000_000, null),
+    AdminAccount("admin-2", "Casey Admin", "casey@example.com", "admin", "active", 1_761_000_000_000, null, 1_792_000_000_000),
     AdminAccount("user-1", "Alex Morgan", "alex@example.com", "user", "active", 1_765_000_000_000, null),
     AdminAccount("support-1", "Sam Rivera", "sam.rivera@example.org", "support", "suspended", 1_766_000_000_000, 1_790_000_000_000),
     AdminAccount("user-2", "Jordan Lee", "jordan@example.com", "user", "disabled", 1_767_000_000_000, 1_791_000_000_000),
@@ -891,7 +1126,9 @@ private fun PreviewContent(state: AdminAccountsUiState) {
             onBack = {}, onRefresh = {}, onLoadMore = {},
             onRoleFilter = {}, onStatusFilter = {}, onQueryChange = {},
             onSelect = {}, onDismissDetails = {}, onStartChange = {},
-            onCancelChange = {}, onConfirmChange = {}, onDismissMessage = {}
+            onCancelChange = {}, onConfirmChange = {},
+            onStartRoleChange = {}, onCancelRoleChange = {}, onConfirmRoleChange = { _, _ -> },
+            onDismissMessage = {}
         )
     }
 }
@@ -905,7 +1142,7 @@ private fun AdminAccountsLoadedPreview() {
             accounts = previewAccounts,
             nextCursor = "user-3",
             hasLoaded = true,
-            message = "Jordan Lee was disabled."
+            message = "Casey Admin's admin rights were removed. They now have the User role."
         )
     )
 }
@@ -954,7 +1191,7 @@ private fun AdminAccountsEmptyPreview() {
 private fun StatusChangeDialogPreview() {
     AndroidAppTheme(dynamicColor = false) {
         StatusChangeDialog(
-            pending = PendingStatusChange(previewAccounts[1], "suspended"),
+            pending = PendingStatusChange(previewAccounts[2], "suspended"),
             isSaving = false,
             error = null,
             onCancel = {},
@@ -968,12 +1205,101 @@ private fun StatusChangeDialogPreview() {
 private fun StatusChangeDialogRetryPreview() {
     AndroidAppTheme(dynamicColor = false) {
         StatusChangeDialog(
-            pending = PendingStatusChange(previewAccounts[3], "disabled"),
+            pending = PendingStatusChange(previewAccounts[4], "disabled"),
             isSaving = false,
             error = "The account status was saved, but updating sign-in access failed. " +
                     "Try the same change again to finish it.",
             onCancel = {},
             onConfirm = {}
+        )
+    }
+}
+
+@Preview(name = "Details, user account", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun AccountDetailsUserPreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        Surface {
+            AccountDetailsContent(
+                account = previewAccounts[2],
+                isSaving = false,
+                onStartChange = {},
+                onStartRoleChange = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Details, admin account", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun AccountDetailsAdminPreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        Surface {
+            AccountDetailsContent(
+                account = previewAccounts[1],
+                isSaving = false,
+                onStartChange = {},
+                onStartRoleChange = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Details, suspended support account", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun AccountDetailsSuspendedPreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        Surface {
+            AccountDetailsContent(
+                account = previewAccounts[3],
+                isSaving = false,
+                onStartChange = {},
+                onStartRoleChange = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Make admin", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun RoleChangePromotePreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        RoleChangeDialog(
+            pending = PendingRoleChange(previewAccounts[2], listOf("admin")),
+            isSaving = false,
+            error = null,
+            onCancel = {},
+            onConfirm = { _, _ -> }
+        )
+    }
+}
+
+@Preview(name = "Make admin, support links exist", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun RoleChangeLinksErrorPreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        RoleChangeDialog(
+            pending = PendingRoleChange(previewAccounts[2], listOf("admin")),
+            isSaving = false,
+            error = "This account has support connections (including pending or declined " +
+                    "requests). They must be unlinked before the account can be made an admin.",
+            onCancel = {},
+            onConfirm = { _, _ -> }
+        )
+    }
+}
+
+@Preview(name = "Remove admin rights, last admin", showBackground = true, widthDp = 412, heightDp = 1000)
+@Composable
+private fun RoleChangeDemotePreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        RoleChangeDialog(
+            pending = PendingRoleChange(previewAccounts[1], listOf("user", "support")),
+            isSaving = false,
+            error = "This is the last active administrator. Make another account an admin " +
+                    "before removing these admin rights.",
+            onCancel = {},
+            onConfirm = { _, _ -> }
         )
     }
 }

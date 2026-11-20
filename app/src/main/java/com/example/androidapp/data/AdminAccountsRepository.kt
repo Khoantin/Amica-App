@@ -11,12 +11,19 @@ data class AdminAccount(
     val role: String,
     val accountStatus: String,
     val createdAtMillis: Long?,
-    val statusUpdatedAtMillis: Long?
+    val statusUpdatedAtMillis: Long?,
+    val roleUpdatedAtMillis: Long? = null
 )
 
 data class AdminAccountsPage(
     val accounts: List<AdminAccount>,
     val nextCursor: String?
+)
+
+data class AccountRoleChange(
+    val targetUid: String,
+    val fromRole: String?,
+    val toRole: String
 )
 
 data class AccountStatusChange(
@@ -132,6 +139,46 @@ class AdminAccountsRepository(
             }
     }
 
+    fun setAccountRole(
+        targetUid: String,
+        newRole: String,
+        reason: String,
+        onResult: (Result<AccountRoleChange>) -> Unit
+    ) {
+        val request = mapOf(
+            "targetUid" to targetUid,
+            "newRole" to newRole,
+            "reason" to reason
+        )
+
+        functions
+            .getHttpsCallable("setAccountRole")
+            .call(request)
+            .addOnSuccessListener { response ->
+                onResult(runCatching {
+                    val data = response.data as? Map<*, *>
+                        ?: error("Invalid role response")
+
+                    check(
+                        data["saved"] == true &&
+                                data["targetUid"] == targetUid &&
+                                data["toRole"] == newRole
+                    ) {
+                        "Role change was not confirmed"
+                    }
+
+                    AccountRoleChange(
+                        targetUid = targetUid,
+                        fromRole = data["fromRole"] as? String,
+                        toRole = newRole
+                    )
+                })
+            }
+            .addOnFailureListener { error ->
+                onResult(Result.failure(error))
+            }
+    }
+
     private fun parseAccount(data: Map<*, *>): AdminAccount {
         fun text(key: String): String =
             data[key] as? String ?: error("Missing account field: $key")
@@ -143,7 +190,8 @@ class AdminAccountsRepository(
             role = text("role"),
             accountStatus = text("accountStatus"),
             createdAtMillis = (data["createdAt"] as? Number)?.toLong(),
-            statusUpdatedAtMillis = (data["statusUpdatedAt"] as? Number)?.toLong()
+            statusUpdatedAtMillis = (data["statusUpdatedAt"] as? Number)?.toLong(),
+            roleUpdatedAtMillis = (data["roleUpdatedAt"] as? Number)?.toLong()
         )
     }
 }
