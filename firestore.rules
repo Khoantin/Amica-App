@@ -31,8 +31,15 @@ service cloud.firestore {
       // Only the owner can read their profile.
       allow read: if isOwner(uid);
 
+      // role and accountStatus are trusted by every other rule and Cloud
+      // Function, so an owner must never be able to change them. Edits
+      // can't touch them (update below), and an owner can't delete the
+      // profile (delete below), so it can't be removed and recreated.
+
       // On creation: must be your own document,
       // role must be "user" or "support", and only expected fields are allowed.
+      // "create" only applies when no document exists yet. Writing over an
+      // existing profile (set, or set with merge) is checked as an update.
       allow create: if isOwner(uid)
       && request.resource.data.role in ['user', 'support']
       && request.resource.data.accountStatus == 'active'
@@ -62,7 +69,11 @@ service cloud.firestore {
         'createdAt'
       ]);
 
-      allow delete: if isOwner(uid);
+      // Owners can't delete their profile. Allowing it would let a
+      // suspended or disabled account delete the profile and create a new
+      // one as "active" (or switch between user and support). Account
+      // removal has to go through a trusted backend.
+      allow delete: if false;
 
 
       // -------------------------------------------------------
@@ -551,7 +562,10 @@ service cloud.firestore {
       allow read: if signedIn()
       && resource.data.published == true;
 
-      // App-based editing stays disabled until admin access is built.
+      // Clients can't write resources directly. Admins edit them through the
+      // listAdminRegionalResources and updateAdminRegionalResource callable
+      // Cloud Functions (functions/adminResources.js), which check for an
+      // active admin and write with the Admin SDK.
       allow create, update, delete: if false;
     }
 

@@ -55,12 +55,10 @@ class UserRepository(
             .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
-    // DELETE: removes the profile document only, not the Auth account.
-    fun deleteProfile(uid: String, onResult: (Result<Unit>) -> Unit) {
-        users.document(uid).delete()
-            .addOnSuccessListener { onResult(Result.success(Unit)) }
-            .addOnFailureListener { onResult(Result.failure(it)) }
-    }
+    // There is deliberately no delete here: firestore.rules denies owners
+    // deleting their profile, so a suspended or disabled account can't
+    // delete it and create a new "active" one. Account deletion must go
+    // through a trusted backend (a callable Cloud Function).
 }
 
 // Safe messages for the UI, the same idea as the auth ones.
