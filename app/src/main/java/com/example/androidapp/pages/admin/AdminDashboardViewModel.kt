@@ -6,12 +6,20 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import com.example.androidapp.data.AdminDashboardRepository
 import com.example.androidapp.data.AdminDashboardStats
+import com.example.androidapp.data.AdminEmergencyStats
 import com.example.androidapp.data.toAdminDashboardMessage
+import com.example.androidapp.data.toAdminEmergencyStatsMessage
 import com.google.firebase.auth.FirebaseAuth
 
 data class AdminDashboardUiState(
     val isLoading: Boolean = false,
     val stats: AdminDashboardStats? = null,
+    val errorMessage: String? = null
+)
+
+data class AdminEmergencyUiState(
+    val isLoading: Boolean = false,
+    val stats: AdminEmergencyStats? = null,
     val errorMessage: String? = null
 )
 
@@ -24,7 +32,12 @@ class AdminDashboardViewModel(
     var state by mutableStateOf(AdminDashboardUiState())
         private set
 
+    // Loads separately, so one section failing never blocks the other.
+    var emergencyState by mutableStateOf(AdminEmergencyUiState())
+        private set
+
     private var requestVersion = 0
+    private var emergencyVersion = 0
     private var currentUid: String? = auth.currentUser?.uid
 
     // Discard displayed data and pending responses when accounts change.
@@ -34,7 +47,9 @@ class AdminDashboardViewModel(
         if (newUid != currentUid) {
             currentUid = newUid
             requestVersion++
+            emergencyVersion++
             state = AdminDashboardUiState()
+            emergencyState = AdminEmergencyUiState()
             refresh()
         }
     }
@@ -44,7 +59,13 @@ class AdminDashboardViewModel(
         refresh()
     }
 
+    /** Pull-to-refresh: reloads both sections. */
     fun refresh() {
+        refreshAccounts()
+        refreshEmergency()
+    }
+
+    fun refreshAccounts() {
         if (state.isLoading) return
 
         val uid = auth.currentUser?.uid
@@ -79,8 +100,40 @@ class AdminDashboardViewModel(
         }
     }
 
+    fun refreshEmergency() {
+        if (emergencyState.isLoading) return
+
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            emergencyState = AdminEmergencyUiState(
+                errorMessage = "Please sign in again."
+            )
+            return
+        }
+
+        val version = ++emergencyVersion
+        emergencyState = AdminEmergencyUiState(isLoading = true)
+
+        repository.loadEmergencyStats { result ->
+            if (
+                version == emergencyVersion &&
+                auth.currentUser?.uid == uid
+            ) {
+                emergencyState = result.fold(
+                    onSuccess = { AdminEmergencyUiState(stats = it) },
+                    onFailure = {
+                        AdminEmergencyUiState(
+                            errorMessage = it.toAdminEmergencyStatsMessage()
+                        )
+                    }
+                )
+            }
+        }
+    }
+
     override fun onCleared() {
         requestVersion++
+        emergencyVersion++
         auth.removeAuthStateListener(authListener)
         super.onCleared()
     }
