@@ -151,3 +151,11 @@ exports.setAccountStatus =
 
 exports.setAccountRole =
   adminAccounts.setAccountRole;
+
+const staffMessaging = require("./staffMessaging");
+
+exports.sendStaffMessage =
+  staffMessaging.sendStaffMessage;
+
+exports.markStaffConversationRead =
+  staffMessaging.markStaffConversationRead;
