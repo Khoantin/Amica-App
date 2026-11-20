@@ -1,54 +1,65 @@
 package com.example.androidapp.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+private val AmicaLightColorScheme = lightColorScheme(
+    primary = AmicaTeal,
+    onPrimary = Color.White,
+
+    primaryContainer = Color(0xFFD9E7E4),
+    onPrimaryContainer = AmicaInk,
+
+    secondary = AmicaCoral,
+    onSecondary = Color.White,
+
+    secondaryContainer = Color(0xFFFFDAD0),
+    onSecondaryContainer = Color(0xFF3C0A00),
+
+    tertiary = AmicaBurntOrange,
+
+    background = AmicaCream,
+    onBackground = AmicaInk,
+
+    surface = AmicaCream,
+    onSurface = AmicaInk,
+
+    surfaceVariant = AmicaSurface,
+    onSurfaceVariant = AmicaMutedInk,
+
+    error = AmicaCoralDark,
+    onError = Color.White
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+private val AmicaDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFA7CDC6),
+    onPrimary = Color(0xFF0C2926),
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    secondary = Color(0xFFFFB5A4),
+    onSecondary = Color(0xFF5A1608),
+
+    background = Color(0xFF102724),
+    onBackground = Color.White,
+
+    surface = Color(0xFF173330),
+    onSurface = Color.White
 )
 
 @Composable
 fun AndroidAppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    darkTheme: Boolean = false,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val colorScheme =
+        if (darkTheme) {
+            AmicaDarkColorScheme
+        } else {
+            AmicaLightColorScheme
         }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
 
     MaterialTheme(
         colorScheme = colorScheme,
