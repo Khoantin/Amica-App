@@ -71,19 +71,8 @@ import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
 
-// Layout values shared with DashboardPage (pages/dashboardpage/dashboard.kt)
-// and SupportDashboardPage so the three role dashboards line up.
-private val ScreenHorizontalPadding = 24.dp
-private val ScreenTopSpacing = 96.dp
-private val GridSpacing = 16.dp
-private val CardShape = RoundedCornerShape(20.dp)
-private val IconContainerShape = RoundedCornerShape(14.dp)
-private val CardPadding = 16.dp
+// Shared layout values (ScreenHorizontalPadding, CardShape, ...) live in AdminUi.kt.
 private val ToolCardMinHeight = 172.dp
-
-// Keeps the last row clear of the shared floating Quick Exit button
-// (48dp tall, 24dp from the bottom, drawn by AppNavigation).
-private val QuickExitClearance = 96.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,7 +81,8 @@ fun AdminDashboardPage(
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
     onManageResources: () -> Unit,
-    onManageGuidance: () -> Unit = {}
+    onManageGuidance: () -> Unit = {},
+    onManageAccounts: () -> Unit = {}
 ) {
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -168,7 +158,7 @@ fun AdminDashboardPage(
                     title = "Accounts",
                     description = "Review and manage accounts",
                     icon = Icons.Outlined.ManageAccounts,
-                    onClick = null,
+                    onClick = onManageAccounts,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
 
@@ -263,26 +253,7 @@ fun AdminDashboardPage(
 
 @Composable
 private fun AdminHeader(onSignOutClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Same title treatment as DashboardPage and SupportDashboardPage.
-            Text(
-                text = "Admin dashboard",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { heading() }
-            )
-
-            RoleChip(text = "Administrator")
-        }
-
+    AdminScreenHeader(title = "Admin dashboard") {
         TextButton(
             onClick = onSignOutClick,
             modifier = Modifier.heightIn(min = 48.dp)
@@ -297,84 +268,6 @@ private fun AdminHeader(onSignOutClick: () -> Unit) {
         }
     }
 }
-
-@Composable
-private fun RoleChip(text: String) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.clearAndSetSemantics {
-            contentDescription = "Role: $text"
-        }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AdminPanelSettings,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier
-            .padding(bottom = 12.dp)
-            .semantics { heading() }
-    )
-}
-
-/** Two equal-width columns whose cards stretch to the taller one's height. */
-@Composable
-private fun TwoColumnRow(content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(GridSpacing),
-        content = content
-    )
-}
-
-/** Icon block used by DashboardTile: primaryContainer, 14dp corners, 26dp icon. */
-@Composable
-private fun IconBlock(icon: ImageVector) {
-    Surface(
-        shape = IconContainerShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    ) {
-        Icon(
-            imageVector = icon,
-            // Decorative: the tile's own content description names it.
-            contentDescription = null,
-            modifier = Modifier
-                .padding(10.dp)
-                .size(26.dp)
-        )
-    }
-}
-
-@Composable
-private fun tileColors() = CardDefaults.cardColors(
-    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-    contentColor = MaterialTheme.colorScheme.onSurface
-)
 
 // -----------------------------------------------------------------
 // OVERVIEW
@@ -503,60 +396,6 @@ private fun OverviewSkeleton() {
     }
 }
 
-@Composable
-private fun SkeletonBlock(
-    modifier: Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(6.dp)
-) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
-    )
-}
-
-@Composable
-private fun ErrorCard(
-    message: String,
-    retryEnabled: Boolean,
-    onRetry: () -> Unit
-) {
-    Card(
-        shape = CardShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(CardPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
-                    contentDescription = "Error",
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            Button(
-                onClick = onRetry,
-                enabled = retryEnabled,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text("Retry")
-            }
-        }
-    }
-}
-
 // -----------------------------------------------------------------
 // ADMIN TOOLS
 // -----------------------------------------------------------------
@@ -658,44 +497,25 @@ private fun ComingSoonBadge() {
 // -----------------------------------------------------------------
 
 private data class StatusEntry(
-    val label: String,
-    val count: Long,
-    val badgeColor: Color,
-    val onBadgeColor: Color,
-    val barColor: Color
-)
+    val style: AccountStatusStyle,
+    val count: Long
+) {
+    val label: String get() = style.label
+    val barColor: Color get() = style.barColor
+}
 
 @Composable
 private fun statusEntries(stats: AdminDashboardStats): List<StatusEntry> {
-    val colors = MaterialTheme.colorScheme
-
-    // Colour roles come from the app theme, not custom colours.
-    val entries = listOf(
-        StatusEntry(
-            "Active", stats.statuses["active"] ?: 0L,
-            colors.primaryContainer, colors.onPrimaryContainer, colors.primary
-        ),
-        StatusEntry(
-            "Inactive", stats.statuses["inactive"] ?: 0L,
-            colors.secondaryContainer, colors.onSecondaryContainer, colors.secondary
-        ),
-        StatusEntry(
-            "Suspended", stats.statuses["suspended"] ?: 0L,
-            colors.tertiaryContainer, colors.onTertiaryContainer, colors.tertiary
-        ),
-        StatusEntry(
-            "Disabled", stats.statuses["disabled"] ?: 0L,
-            colors.errorContainer, colors.onErrorContainer, colors.error
-        )
-    )
+    // Colours come from accountStatusStyle() in AdminUi.kt, shared with the
+    // accounts list so a status always looks the same.
+    val entries = listOf("active", "inactive", "suspended", "disabled").map { status ->
+        StatusEntry(accountStatusStyle(status), stats.statuses[status] ?: 0L)
+    }
 
     val other = stats.statuses["other"] ?: 0L
 
     return if (other > 0) {
-        entries + StatusEntry(
-            "Other / unspecified", other,
-            colors.surface, colors.onSurface, colors.outline
-        )
+        entries + StatusEntry(accountStatusStyle("other"), other)
     } else {
         entries
     }
@@ -763,31 +583,9 @@ private fun StatusRow(entry: StatusEntry) {
     ) {
         // Badge on the left, flexible space, count flush with the card's
         // inner padding edge. The badge has no weight, so it never shares
-        // the free space with the spacer. The width cap makes long labels wrap
-        // at large font sizes instead of squeezing the count off the card.
-        Surface(
-            shape = CircleShape,
-            color = entry.badgeColor,
-            contentColor = entry.onBadgeColor,
-            modifier = Modifier.widthIn(max = 200.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(entry.barColor)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = entry.label,
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
+        // the free space with the spacer. StatusBadge caps its width so long
+        // labels wrap at large font sizes instead of squeezing the count.
+        StatusBadge(entry.style)
 
         Spacer(Modifier.weight(1f))
 
@@ -827,30 +625,6 @@ private fun AccountStatusSkeleton() {
     }
 }
 
-/**
- * Shared count style for the stat tiles and the account status rows, with
- * tabular figures ("tnum") so digits line up vertically. Both sit inside
- * CardPadding, so they share the same end padding too.
- */
-@Composable
-private fun CountText(
-    text: String,
-    modifier: Modifier = Modifier
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.headlineMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontFeatureSettings = "tnum"
-        ),
-        maxLines = 1,
-        softWrap = false,
-        modifier = modifier
-    )
-}
-
-private fun formatCount(value: Long): String =
-    NumberFormat.getIntegerInstance().format(value)
 
 // -----------------------------------------------------------------
 // PREVIEWS (sample data for the design preview only)
