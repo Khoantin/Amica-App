@@ -25,6 +25,7 @@ function timestamp(millis) {
 
 function createFakes({
   users = {},
+  docs = {},
   authFailures = 0,
   authMissing = false,
   activeAdminQueryOverride = null,
@@ -32,6 +33,9 @@ function createFakes({
   const store = new Map();
   for (const [id, data] of Object.entries(users)) {
     store.set(`users/${id}`, {...data});
+  }
+  for (const [docPath, data] of Object.entries(docs)) {
+    store.set(docPath, {...data});
   }
 
   const log = {selects: [], commits: 0, authCalls: []};
@@ -104,8 +108,8 @@ function createFakes({
     if (state.after !== null) ids = ids.filter((id) => id > state.after);
     if (state.max !== null) ids = ids.slice(0, state.max);
 
-    const docs = ids.map((id) => snapshotFor(`${collectionPath}/${id}`, state.fields));
-    return {size: docs.length, docs};
+    const found = ids.map((id) => snapshotFor(`${collectionPath}/${id}`, state.fields));
+    return {size: found.length, empty: found.length === 0, docs: found};
   }
 
   function collection(collectionPath) {
@@ -319,6 +323,8 @@ test("list: returns only the allowed fields", async () => {
   const users = baseUsers();
   users["user-1"].statusUpdatedAt = timestamp(1_800_000_000_000);
   users["user-1"].statusUpdatedBy = "admin-2";
+  users["user-1"].roleUpdatedAt = timestamp(1_850_000_000_000);
+  users["user-1"].roleUpdatedBy = "admin-2";
   users["user-1"].locations = [{lat: 1, lng: 2}];
 
   const {handlers, log} = load({users});
@@ -326,7 +332,7 @@ test("list: returns only the allowed fields", async () => {
 
   const allowed = [
     "uid", "displayName", "email", "role",
-    "accountStatus", "createdAt", "statusUpdatedAt",
+    "accountStatus", "createdAt", "statusUpdatedAt", "roleUpdatedAt",
   ];
 
   for (const item of result.accounts) {
@@ -337,15 +343,17 @@ test("list: returns only the allowed fields", async () => {
   assert.equal(user.email, "user@example.com");
   assert.equal(user.createdAt, 1_700_000_000_000);
   assert.equal(user.statusUpdatedAt, 1_800_000_000_000);
+  assert.equal(user.roleUpdatedAt, 1_850_000_000_000);
 
   const serialized = JSON.stringify(result);
-  for (const secret of ["Private St", "+1780", "passport", "Legal", "lat", "statusUpdatedBy"]) {
+  for (const secret of ["Private St", "+1780", "passport", "Legal", "lat", "statusUpdatedBy", "roleUpdatedBy"]) {
     assert.equal(serialized.includes(secret), false, `leaked ${secret}`);
   }
 
   // The query itself only reads the listed fields.
   assert.deepEqual(plain(log.selects), [[
-    "displayName", "email", "role", "accountStatus", "createdAt", "statusUpdatedAt",
+    "displayName", "email", "role", "accountStatus", "createdAt",
+    "statusUpdatedAt", "roleUpdatedAt",
   ]]);
 });
 
@@ -359,6 +367,7 @@ test("list: missing timestamps become null", async () => {
 
   assert.equal(user.createdAt, null);
   assert.equal(user.statusUpdatedAt, null);
+  assert.equal(user.roleUpdatedAt, null);
 });
 
 test("list: role and status filters are applied", async () => {
@@ -729,4 +738,303 @@ test("status: a profile with no Auth user is still updated", async () => {
   assert.equal(result.authUserFound, false);
   assert.equal(store.get("users/user-1").accountStatus, "suspended");
   assert.equal(auditRecords(store).length, 1);
+});
+
+// =================================================================
+// setAccountRole
+// =================================================================
+
+function roleRequest(overrides = {}) {
+  return {
+    auth: {uid: "admin-1"},
+    data: {
+      targetUid: "user-1",
+      newRole: "admin",
+      reason: "New team lead for moderation",
+      ...overrides,
+    },
+  };
+}
+
+function link(userId, supportId, status) {
+  return {userId, supportId, status, createdAt: timestamp(1_700_000_000_000)};
+}
+
+test("role: signed-out caller is rejected", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+  const request = roleRequest();
+  delete request.auth;
+
+  await expectCode(handlers.setAccountRole(request), "unauthenticated");
+  assert.equal(store.get("users/user-1").role, "user");
+});
+
+for (const uid of ["user-1", "support-1", "admin-suspended"]) {
+  test(`role: ${uid} is not an active admin and changes nothing`, async () => {
+    const {handlers, store} = load({users: baseUsers()});
+
+    await expectCode(
+      handlers.setAccountRole({
+        ...roleRequest({targetUid: "admin-2", newRole: "user"}),
+        auth: {uid},
+      }),
+      "permission-denied"
+    );
+
+    assert.equal(store.get("users/admin-2").role, "admin");
+    assert.equal(auditRecords(store).length, 0);
+  });
+}
+
+test("role: a user cannot promote themselves", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+
+  // The self-change check runs first, so a non-admin targeting themselves
+  // is refused before any read.
+  await expectCode(
+    handlers.setAccountRole({...roleRequest({targetUid: "user-1"}), auth: {uid: "user-1"}}),
+    "failed-precondition"
+  );
+  assert.equal(store.get("users/user-1").role, "user");
+  assert.equal(auditRecords(store).length, 0);
+});
+
+test("role: admin cannot change their own role", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+
+  await assert.rejects(
+    handlers.setAccountRole(roleRequest({targetUid: "admin-1", newRole: "user"})),
+    (error) => {
+      assert.equal(error.code, "failed-precondition");
+      assert.match(error.message, /your own account/);
+      return true;
+    }
+  );
+  assert.equal(store.get("users/admin-1").role, "admin");
+  assert.equal(auditRecords(store).length, 0);
+});
+
+test("role: missing target account is rejected", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+
+  await expectCode(
+    handlers.setAccountRole(roleRequest({targetUid: "nobody"})),
+    "not-found"
+  );
+  assert.equal(store.has("users/nobody"), false);
+  assert.equal(auditRecords(store).length, 0);
+});
+
+for (const newRole of ["owner", "", undefined, 1, "Admin"]) {
+  test(`role: newRole ${JSON.stringify(newRole)} is rejected`, async () => {
+    const {handlers, store} = load({users: baseUsers()});
+    await expectCode(
+      handlers.setAccountRole(roleRequest({newRole})),
+      "invalid-argument"
+    );
+    assert.equal(store.get("users/user-1").role, "user");
+  });
+}
+
+for (const [label, reason] of [
+  ["missing", undefined],
+  ["not text", 42],
+  ["too short", "abcd"],
+  ["short after trimming", "  ab   "],
+  ["too long", "x".repeat(501)],
+]) {
+  test(`role: reason ${label} is rejected`, async () => {
+    const {handlers, store} = load({users: baseUsers()});
+    await expectCode(
+      handlers.setAccountRole(roleRequest({reason})),
+      "invalid-argument"
+    );
+    assert.equal(store.get("users/user-1").role, "user");
+    assert.equal(auditRecords(store).length, 0);
+  });
+}
+
+test("role: unsupported request fields are rejected", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+  const request = roleRequest();
+  request.data.accountStatus = "active";
+
+  await expectCode(handlers.setAccountRole(request), "invalid-argument");
+  assert.equal(store.get("users/user-1").role, "user");
+});
+
+test("role: setting the current role is rejected with a clear message", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+
+  await assert.rejects(
+    handlers.setAccountRole(roleRequest({targetUid: "support-1", newRole: "support"})),
+    (error) => {
+      assert.equal(error.code, "failed-precondition");
+      assert.match(error.message, /already has the Support role/);
+      return true;
+    }
+  );
+  assert.equal(auditRecords(store).length, 0);
+});
+
+// ---------------- promote ----------------
+
+test("role: promoting an active user changes only role fields and writes an audit record", async () => {
+  const {handlers, store, log} = load({users: baseUsers()});
+  const before = {...store.get("users/user-1")};
+
+  const result = await handlers.setAccountRole(roleRequest({reason: "  New team lead  "}));
+
+  assert.deepEqual(plain(result), {
+    saved: true,
+    targetUid: "user-1",
+    fromRole: "user",
+    toRole: "admin",
+  });
+
+  const after = store.get("users/user-1");
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]))
+    .sort();
+  assert.deepEqual(changed, ["role", "roleUpdatedAt", "roleUpdatedBy"]);
+  assert.equal(after.role, "admin");
+  assert.equal(after.roleUpdatedAt, "SERVER_TIMESTAMP");
+  assert.equal(after.roleUpdatedBy, "admin-1");
+
+  const audits = auditRecords(store);
+  assert.equal(audits.length, 1);
+  assert.deepEqual(audits[0], {
+    action: "role_change",
+    targetUid: "user-1",
+    fromRole: "user",
+    toRole: "admin",
+    reason: "New team lead",
+    adminUid: "admin-1",
+    createdAt: "SERVER_TIMESTAMP",
+  });
+
+  // Role changes never touch Firebase Auth.
+  assert.equal(log.authCalls.length, 0);
+  assert.equal(log.commits, 1);
+});
+
+for (const status of ["suspended", "disabled", "inactive"]) {
+  test(`role: a ${status} account cannot be made an admin`, async () => {
+    const users = baseUsers();
+    users["user-1"].accountStatus = status;
+
+    const {handlers, store} = load({users});
+
+    await assert.rejects(
+      handlers.setAccountRole(roleRequest()),
+      (error) => {
+        assert.equal(error.code, "failed-precondition");
+        assert.match(error.message, /Only active accounts/);
+        return true;
+      }
+    );
+    assert.equal(store.get("users/user-1").role, "user");
+    assert.equal(auditRecords(store).length, 0);
+  });
+}
+
+for (const [label, docs, target] of [
+  ["accepted link as the user", {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")}, "user-1"],
+  ["pending link as the user", {"supportLinks/user-1_support-1": link("user-1", "support-1", "pending")}, "user-1"],
+  ["rejected link as the user", {"supportLinks/user-1_support-1": link("user-1", "support-1", "rejected")}, "user-1"],
+  ["accepted link as support", {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")}, "support-1"],
+  ["rejected link as support", {"supportLinks/user-9_support-1": link("user-9", "support-1", "rejected")}, "support-1"],
+]) {
+  test(`role: promotion is blocked by a ${label}`, async () => {
+    const {handlers, store} = load({users: baseUsers(), docs});
+
+    await assert.rejects(
+      handlers.setAccountRole(roleRequest({targetUid: target})),
+      (error) => {
+        assert.equal(error.code, "failed-precondition");
+        assert.match(error.message, /unlinked/);
+        return true;
+      }
+    );
+    assert.notEqual(store.get(`users/${target}`).role, "admin");
+    assert.equal(auditRecords(store).length, 0);
+  });
+}
+
+test("role: links belonging to other accounts don't block promotion", async () => {
+  const {handlers, store} = load({
+    users: baseUsers(),
+    docs: {"supportLinks/user-9_support-9": link("user-9", "support-9", "accepted")},
+  });
+
+  await handlers.setAccountRole(roleRequest({targetUid: "support-1"}));
+  assert.equal(store.get("users/support-1").role, "admin");
+});
+
+test("role: user and support can be switched without the link check", async () => {
+  const {handlers, store} = load({
+    users: baseUsers(),
+    docs: {"supportLinks/user-1_support-1": link("user-1", "support-1", "accepted")},
+  });
+
+  await handlers.setAccountRole(roleRequest({targetUid: "user-1", newRole: "support"}));
+  assert.equal(store.get("users/user-1").role, "support");
+  assert.equal(auditRecords(store)[0].toRole, "support");
+});
+
+// ---------------- remove admin ----------------
+
+for (const newRole of ["user", "support"]) {
+  test(`role: removing admin rights (to ${newRole}) works while another admin remains`, async () => {
+    const {handlers, store} = load({users: baseUsers()});
+
+    const result = await handlers.setAccountRole(
+      roleRequest({targetUid: "admin-2", newRole})
+    );
+
+    assert.equal(result.fromRole, "admin");
+    assert.equal(store.get("users/admin-2").role, newRole);
+    assert.equal(store.get("users/admin-2").accountStatus, "active");
+    assert.equal(auditRecords(store)[0].fromRole, "admin");
+  });
+}
+
+test("role: refuses to remove the last active admin", async () => {
+  // Simulates the active-admin query seeing only the target, e.g. the
+  // caller's own status changing at the same moment.
+  const {handlers, store} = load({
+    users: baseUsers(),
+    activeAdminQueryOverride: () => ({
+      size: 1,
+      empty: false,
+      docs: [{id: "admin-2", exists: true, data: () => ({}), get: () => undefined}],
+    }),
+  });
+
+  await assert.rejects(
+    handlers.setAccountRole(roleRequest({targetUid: "admin-2", newRole: "user"})),
+    (error) => {
+      assert.equal(error.code, "failed-precondition");
+      assert.match(error.message, /last active administrator/);
+      return true;
+    }
+  );
+  assert.equal(store.get("users/admin-2").role, "admin");
+  assert.equal(auditRecords(store).length, 0);
+});
+
+test("role: a suspended admin can be demoted without the last-admin check", async () => {
+  let queried = false;
+  const {handlers, store} = load({
+    users: baseUsers(),
+    activeAdminQueryOverride: () => {
+      queried = true;
+      return {size: 0, empty: true, docs: []};
+    },
+  });
+
+  await handlers.setAccountRole(roleRequest({targetUid: "admin-suspended", newRole: "user"}));
+
+  assert.equal(queried, false);
+  assert.equal(store.get("users/admin-suspended").role, "user");
 });
