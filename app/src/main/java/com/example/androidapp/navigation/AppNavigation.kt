@@ -207,6 +207,28 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
     }
 
     // ---------------------------------------------------------
+    // ADMIN BACK NAVIGATION
+    // ---------------------------------------------------------
+
+    // Admin tool screens always return to the admin hub. Pop back to it
+    // when it is on the stack; otherwise open it in place of the tool screen.
+    val returnToAdminDashboard: (fromRoute: String) -> Unit = { fromRoute ->
+        val poppedToDashboard = mainNavController.popBackStack(
+            route = "adminDashboard",
+            inclusive = false
+        )
+
+        if (!poppedToDashboard) {
+            mainNavController.navigate("adminDashboard") {
+                popUpTo(fromRoute) {
+                    inclusive = true
+                }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
     // BACKGROUND PRIVACY PROTECTION
     // ---------------------------------------------------------
 
@@ -830,7 +852,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     AdminRegionalResourcesPage(
                         viewModel = resourcesViewModel,
                         onBack = {
-                            mainNavController.popBackStack()
+                            returnToAdminDashboard("adminRegionalResources")
                         }
                     )
                 }
@@ -860,14 +882,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     AdminEmergencyGuidancePage(
                         viewModel = guidanceViewModel,
                         onBack = {
-                            if (!mainNavController.popBackStack()) {
-                                mainNavController.navigate("roleHome") {
-                                    popUpTo("adminEmergencyGuidance") {
-                                        inclusive = true
-                                    }
-                                    launchSingleTop = true
-                                }
-                            }
+                            returnToAdminDashboard("adminEmergencyGuidance")
                         }
                     )
                 }

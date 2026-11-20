@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -54,22 +56,40 @@ fun AdminDashboardPage(
         }
 
         Text(
-            text = "Account overview",
+            text = "Admin tools",
             style = MaterialTheme.typography.titleLarge
         )
 
-        Button(
-            onClick = onManageResources,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Manage regional resources")
-        }
-        Button(
-            onClick = onManageGuidance,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Manage emergency guidance")
-        }
+        AdminHubButton(
+            title = "Manage regional resources",
+            description = "Edit published support listings by region",
+            onClick = onManageResources
+        )
+
+        AdminHubButton(
+            title = "Emergency guidance",
+            description = "Write, review and publish safety guides",
+            onClick = onManageGuidance
+        )
+
+        AdminHubButton(
+            title = "Accounts",
+            description = "Coming soon",
+            onClick = null
+        )
+
+        AdminHubButton(
+            title = "Staff messages",
+            description = "Coming soon",
+            onClick = null
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Account overview",
+            style = MaterialTheme.typography.titleLarge
+        )
 
         Button(
             enabled = !state.isLoading,
@@ -134,6 +154,39 @@ fun AdminDashboardPage(
 
         // Space for the existing global Quick Exit button.
         Spacer(modifier = Modifier.height(80.dp))
+    }
+}
+
+/**
+ * One entry in the admin hub. A null [onClick] renders the entry disabled,
+ * for tools that are planned but not built yet.
+ */
+@Composable
+private fun AdminHubButton(
+    title: String,
+    description: String,
+    onClick: (() -> Unit)?
+) {
+    Button(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
