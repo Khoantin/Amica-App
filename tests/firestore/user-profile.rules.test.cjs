@@ -347,3 +347,68 @@ test("normal edits still work on a profile that has status audit fields", async 
     })
   );
 });
+
+// -----------------------------------------------------------------
+// roleUpdatedAt / roleUpdatedBy are admin-only (setAccountRole)
+// -----------------------------------------------------------------
+
+for (const field of ["roleUpdatedAt", "roleUpdatedBy"]) {
+  test(`new profile cannot include ${field}`, async () => {
+    await assertFails(
+      setDoc(doc(ownerDb(NEW_UID), "users", NEW_UID), {
+        ...profile(NEW_UID),
+        createdAt: serverTimestamp(),
+        [field]: field === "roleUpdatedBy" ? "admin-x" : serverTimestamp(),
+      })
+    );
+  });
+
+  test(`owner cannot add ${field} to their profile`, async () => {
+    await assertFails(
+      updateDoc(doc(ownerDb(ACTIVE_UID), "users", ACTIVE_UID), {
+        [field]: field === "roleUpdatedBy" ? ACTIVE_UID : serverTimestamp(),
+      })
+    );
+  });
+}
+
+test("owner cannot change or remove existing role audit fields", async () => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), "users", ACTIVE_UID), {
+      roleUpdatedAt: new Date("2026-06-01"),
+      roleUpdatedBy: "admin-x",
+    });
+  });
+
+  const ref = doc(ownerDb(ACTIVE_UID), "users", ACTIVE_UID);
+
+  await assertFails(updateDoc(ref, {roleUpdatedBy: ACTIVE_UID}));
+  await assertFails(updateDoc(ref, {roleUpdatedAt: serverTimestamp()}));
+  await assertFails(updateDoc(ref, {roleUpdatedBy: deleteField()}));
+  await assertFails(updateDoc(ref, {roleUpdatedAt: deleteField()}));
+});
+
+test("owner cannot change role together with a forged role audit trail", async () => {
+  await assertFails(
+    updateDoc(doc(ownerDb(ACTIVE_UID), "users", ACTIVE_UID), {
+      role: "admin",
+      roleUpdatedAt: serverTimestamp(),
+      roleUpdatedBy: "admin-x",
+    })
+  );
+});
+
+test("normal edits still work on a profile that has role audit fields", async () => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), "users", ACTIVE_UID), {
+      roleUpdatedAt: new Date("2026-06-01"),
+      roleUpdatedBy: "admin-x",
+    });
+  });
+
+  await assertSucceeds(
+    updateDoc(doc(ownerDb(ACTIVE_UID), "users", ACTIVE_UID), {
+      phoneNumber: "+17805550123",
+    })
+  );
+});

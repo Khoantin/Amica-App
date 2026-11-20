@@ -31,7 +31,10 @@ const listedFields = [
   "accountStatus",
   "createdAt",
   "statusUpdatedAt",
+  "roleUpdatedAt",
 ];
+
+const roleLabels = {user: "User", support: "Support", admin: "Admin"};
 
 const REASON_MIN = 5;
 const REASON_MAX = 500;
@@ -137,7 +140,21 @@ function accountForClient(snapshot) {
     accountStatus: textOrEmpty(data.accountStatus),
     createdAt: millisOrNull(data.createdAt),
     statusUpdatedAt: millisOrNull(data.statusUpdatedAt),
+    roleUpdatedAt: millisOrNull(data.roleUpdatedAt),
   };
+}
+
+// True when at least one active admin other than [excludeUid] exists.
+// Runs inside the caller's transaction so the read is part of it.
+async function hasOtherActiveAdmin(transaction, users, excludeUid) {
+  const activeAdmins = await transaction.get(
+    users
+      .where("role", "==", "admin")
+      .where("accountStatus", "==", "active")
+      .limit(2)
+  );
+
+  return activeAdmins.docs.some((doc) => doc.id !== excludeUid);
 }
 
 function handleError(error, operation) {
@@ -268,16 +285,7 @@ exports.setAccountStatus = onCall(options, async (request) => {
         fromStatus === "active" &&
         newStatus !== "active"
       ) {
-        const activeAdmins = await transaction.get(
-          users
-            .where("role", "==", "admin")
-            .where("accountStatus", "==", "active")
-            .limit(2)
-        );
-
-        const others = activeAdmins.docs.filter((doc) => doc.id !== targetUid);
-
-        if (others.length === 0) {
+        if (!(await hasOtherActiveAdmin(transaction, users, targetUid))) {
           throw new HttpsError(
             "failed-precondition",
             "This is the last active administrator and can't be deactivated."
@@ -300,7 +308,7 @@ exports.setAccountStatus = onCall(options, async (request) => {
       });
 
       transaction.create(db.collection("adminAuditLog").doc(), {
-        action: "setAccountStatus",
+        action: "status_change",
         targetUid,
         fromStatus,
         toStatus: newStatus,
@@ -356,5 +364,131 @@ exports.setAccountStatus = onCall(options, async (request) => {
         : "Unable to complete the request. Please try again.",
       statusSaved ? {statusSaved: true} : undefined
     );
+  }
+});
+
+// -----------------------------------------------------------------
+// setAccountRole
+// -----------------------------------------------------------------
+
+// No Firebase Auth change is needed: every admin function re-reads the
+// caller's role from users/{uid} on each call, so a removed admin loses
+// access on their next request.
+exports.setAccountRole = onCall(options, async (request) => {
+  try {
+    const uid = requireUid(request);
+    const data = checkObject(request.data, ["targetUid", "newRole", "reason"]);
+
+    const targetUid = checkUid(data.targetUid, "account");
+
+    if (typeof data.newRole !== "string" || !roles.has(data.newRole)) {
+      invalid("Choose user, support or admin.");
+    }
+    const newRole = data.newRole;
+    const reason = checkReason(data.reason);
+
+    if (targetUid === uid) {
+      throw new HttpsError(
+        "failed-precondition",
+        "You can't change the role of your own account."
+      );
+    }
+
+    const db = getFirestore();
+    const users = db.collection("users");
+    const adminRef = users.doc(uid);
+    const targetRef = users.doc(targetUid);
+    const links = db.collection("supportLinks");
+
+    const fromRole = await db.runTransaction(async (transaction) => {
+      // Authorization is checked inside the same transaction as the write.
+      checkAdmin(await transaction.get(adminRef));
+
+      const target = await transaction.get(targetRef);
+
+      if (!target.exists) {
+        throw new HttpsError("not-found", "This account no longer exists.");
+      }
+
+      const currentRole = typeof target.get("role") === "string"
+        ? target.get("role")
+        : null;
+      const status = target.get("accountStatus");
+
+      if (currentRole === newRole) {
+        throw new HttpsError(
+          "failed-precondition",
+          `This account already has the ${roleLabels[newRole]} role.`
+        );
+      }
+
+      if (newRole === "admin" && status !== "active") {
+        throw new HttpsError(
+          "failed-precondition",
+          "Only active accounts can be made admins. Reactivate the " +
+            "account first."
+        );
+      }
+
+      // A support link, whatever its status, is tied to both sides' roles
+      // (user and support). Changing either side's role would leave the link
+      // in an inconsistent state, so any role change for a non-admin account
+      // requires it to be unlinked first. Admins can't hold support links
+      // (they can't create pairing codes or redeem them), so removing admin
+      // rights skips this check. Checking every non-admin role, not only
+      // user and support, keeps promotion to admin always link-checked.
+      if (currentRole !== "admin") {
+        const [asUser, asSupport] = await Promise.all([
+          transaction.get(links.where("userId", "==", targetUid).limit(1)),
+          transaction.get(links.where("supportId", "==", targetUid).limit(1)),
+        ]);
+
+        if (!asUser.empty || !asSupport.empty) {
+          throw new HttpsError(
+            "failed-precondition",
+            "This account has support connections (including pending or " +
+              "declined requests). They must be unlinked before its role " +
+              "can change."
+          );
+        }
+      }
+
+      // Never leave the app without an active administrator.
+      if (
+        currentRole === "admin" &&
+        status === "active" &&
+        !(await hasOtherActiveAdmin(transaction, users, targetUid))
+      ) {
+        throw new HttpsError(
+          "failed-precondition",
+          "This is the last active administrator. Make another account an " +
+            "admin before removing these admin rights."
+        );
+      }
+
+      const timestamp = FieldValue.serverTimestamp();
+
+      transaction.update(targetRef, {
+        role: newRole,
+        roleUpdatedAt: timestamp,
+        roleUpdatedBy: uid,
+      });
+
+      transaction.create(db.collection("adminAuditLog").doc(), {
+        action: "role_change",
+        targetUid,
+        fromRole: currentRole,
+        toRole: newRole,
+        reason,
+        adminUid: uid,
+        createdAt: timestamp,
+      });
+
+      return currentRole;
+    });
+
+    return {saved: true, targetUid, fromRole, toRole: newRole};
+  } catch (error) {
+    handleError(error, "role change");
   }
 });

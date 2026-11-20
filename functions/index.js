@@ -148,3 +148,6 @@ exports.listAdminAccounts =
 
 exports.setAccountStatus =
   adminAccounts.setAccountStatus;
+
+exports.setAccountRole =
+  adminAccounts.setAccountRole;
