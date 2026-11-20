@@ -52,6 +52,7 @@ const seed = {
     selectedContactIds: ["c1"], recipientIds: [CONTACT], latitude: 53.5461,
     longitude: -113.4938, active: true, startedAt: when, updatedAt: when},
   [`users/${OWNER}/emergencySettings/preset`]: {message: "I need help", receiveInApp: true},
+  [`users/${OWNER}/devices/install-1`]: {token: "fcm-token", platform: "android", updatedAt: when},
   [`users/${OWNER}/emergencyNotifications/${CONTACT}_req`]: {eventId: `${CONTACT}_req`,
     senderUid: CONTACT, type: "emergency_button", message: "Help", createdAt: when,
     read: false, location: {latitude: 53.5, longitude: -113.5}},
@@ -144,6 +145,13 @@ const targets = [
       getDocs(collectionGroup(db, "emergencySettings"))],
     // The rule only allows the single "preset" doc, so the owner reads it by id.
     allowed: [[OWNER, (db) => getDoc(doc(db, "users", OWNER, "emergencySettings", "preset"))]],
+  },
+  {
+    name: "push devices",
+    path: `users/${OWNER}/devices/install-1`,
+    adminReads: (db) => [getDocs(collection(db, "users", OWNER, "devices")),
+      getDocs(collectionGroup(db, "devices"))],
+    allowed: [[OWNER, (db) => getDocs(collection(db, "users", OWNER, "devices"))]],
   },
   {
     name: "emergencyNotifications",
