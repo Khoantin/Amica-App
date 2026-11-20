@@ -27,6 +27,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
@@ -66,6 +70,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.data.AdminDashboardStats
+import com.example.androidapp.data.AdminEmergencyStats
 import com.example.androidapp.pages.staffmessaging.UnreadBadge
 import com.example.androidapp.pages.staffmessaging.unreadDescription
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -86,12 +91,14 @@ fun AdminDashboardPage(
     onManageGuidance: () -> Unit = {},
     onManageAccounts: () -> Unit = {},
     onStaffMessages: () -> Unit = {},
-    staffUnread: Int = 0
+    staffUnread: Int = 0,
+    emergencyState: AdminEmergencyUiState = AdminEmergencyUiState(),
+    onRetryEmergency: () -> Unit = {}
 ) {
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
     PullToRefreshBox(
-        isRefreshing = state.isLoading,
+        isRefreshing = state.isLoading || emergencyState.isLoading,
         onRefresh = onRefresh,
         modifier = Modifier
             .fillMaxSize()
@@ -126,7 +133,51 @@ fun AdminDashboardPage(
                     onRetry = onRefresh
                 )
 
-                else -> OverviewSkeleton()
+                else -> StatTilesSkeleton("Loading account statistics")
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            // -------------------------------------------------
+            // EMERGENCY ACTIVITY (anonymous counts only)
+            // -------------------------------------------------
+
+            SectionTitle("Emergency activity")
+
+            val emergency = emergencyState.stats
+
+            when {
+                emergency != null -> EmergencyActivity(emergency)
+
+                emergencyState.errorMessage != null -> ErrorCard(
+                    message = emergencyState.errorMessage,
+                    retryEnabled = !emergencyState.isLoading,
+                    onRetry = onRetryEmergency
+                )
+
+                else -> StatTilesSkeleton("Loading emergency activity")
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = "Counts only. Administrators can't see who sent an alert " +
+                    "or where they are.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            TextButton(
+                onClick = onManageGuidance,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.HealthAndSafety,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Emergency guidance")
             }
 
             Spacer(Modifier.height(24.dp))
@@ -368,10 +419,10 @@ private fun StatTile(
 }
 
 @Composable
-private fun OverviewSkeleton() {
+private fun StatTilesSkeleton(description: String) {
     Column(
         modifier = Modifier.clearAndSetSemantics {
-            contentDescription = "Loading account statistics"
+            contentDescription = description
         }
     ) {
         repeat(2) { row ->
@@ -398,6 +449,94 @@ private fun OverviewSkeleton() {
                 }
             }
         }
+    }
+}
+
+// -----------------------------------------------------------------
+// EMERGENCY ACTIVITY
+// -----------------------------------------------------------------
+
+@Composable
+private fun EmergencyActivity(stats: AdminEmergencyStats) {
+    TwoColumnRow {
+        StatTile(
+            label = "Active now",
+            value = stats.activeNow,
+            icon = Icons.Outlined.NotificationsActive,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        )
+        StatTile(
+            label = "Last 7 days",
+            value = stats.startedLast7Days,
+            icon = Icons.Outlined.DateRange,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        )
+    }
+
+    Spacer(Modifier.height(GridSpacing))
+
+    TwoColumnRow {
+        StatTile(
+            label = "Last 30 days",
+            value = stats.startedLast30Days,
+            icon = Icons.Outlined.CalendarMonth,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        )
+        StatTile(
+            label = "Cancelled (30 days)",
+            value = stats.cancelledLast30Days,
+            icon = Icons.Outlined.Cancel,
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        )
+    }
+
+    Spacer(Modifier.height(GridSpacing))
+
+    Card(
+        shape = CardShape,
+        colors = tileColors(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(CardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "By trigger, last 30 days",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() }
+            )
+            TriggerRow("Emergency button", stats.byTrigger["emergency_button"] ?: 0L)
+            TriggerRow("Voice duress", stats.byTrigger["voice_duress"] ?: 0L)
+        }
+    }
+}
+
+@Composable
+private fun TriggerRow(label: String, count: Long) {
+    val formatted = formatCount(count)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 32.dp)
+            .clearAndSetSemantics { contentDescription = "$label: $formatted" },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = formatted,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            modifier = Modifier.padding(start = 12.dp)
+        )
     }
 }
 
@@ -652,6 +791,15 @@ private val previewStats = AdminDashboardStats(
     generatedAtMillis = 1_795_000_000_000L
 )
 
+private val previewEmergency = AdminEmergencyStats(
+    activeNow = 2,
+    startedLast7Days = 5,
+    startedLast30Days = 14,
+    cancelledLast30Days = 4,
+    byTrigger = mapOf("emergency_button" to 9L, "voice_duress" to 5L),
+    generatedAtMillis = 1_795_000_000_000L
+)
+
 @Preview(name = "Loaded", showBackground = true, widthDp = 412, heightDp = 1500)
 @Composable
 private fun AdminDashboardLoadedPreview() {
@@ -662,7 +810,8 @@ private fun AdminDashboardLoadedPreview() {
             onLogout = {},
             onManageResources = {},
             onManageGuidance = {},
-            staffUnread = 3
+            staffUnread = 3,
+            emergencyState = AdminEmergencyUiState(stats = previewEmergency)
         )
     }
 }
@@ -682,7 +831,8 @@ private fun AdminDashboardLargeFontPreview() {
             onRefresh = {},
             onLogout = {},
             onManageResources = {},
-            onManageGuidance = {}
+            onManageGuidance = {},
+            emergencyState = AdminEmergencyUiState(stats = previewEmergency)
         )
     }
 }
@@ -695,7 +845,8 @@ private fun AdminDashboardLoadingPreview() {
             state = AdminDashboardUiState(isLoading = true),
             onRefresh = {},
             onLogout = {},
-            onManageResources = {}
+            onManageResources = {},
+            emergencyState = AdminEmergencyUiState(isLoading = true)
         )
     }
 }
@@ -710,7 +861,27 @@ private fun AdminDashboardErrorPreview() {
             ),
             onRefresh = {},
             onLogout = {},
-            onManageResources = {}
+            onManageResources = {},
+            emergencyState = AdminEmergencyUiState(
+                errorMessage = "Unable to load emergency activity. Please try again."
+            )
+        )
+    }
+}
+
+// Account stats loaded, emergency stats failed: each section has its own state.
+@Preview(name = "Emergency error only", showBackground = true, widthDp = 412, heightDp = 1500)
+@Composable
+private fun AdminDashboardEmergencyErrorPreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        AdminDashboardPage(
+            state = AdminDashboardUiState(stats = previewStats),
+            onRefresh = {},
+            onLogout = {},
+            onManageResources = {},
+            emergencyState = AdminEmergencyUiState(
+                errorMessage = "Unable to load emergency activity. Please try again."
+            )
         )
     }
 }

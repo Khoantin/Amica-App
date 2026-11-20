@@ -159,3 +159,8 @@ exports.sendStaffMessage =
 
 exports.markStaffConversationRead =
   staffMessaging.markStaffConversationRead;
+
+const adminEmergencyStats = require("./adminEmergencyStats");
+
+exports.getAdminEmergencyStats =
+  adminEmergencyStats.getAdminEmergencyStats;

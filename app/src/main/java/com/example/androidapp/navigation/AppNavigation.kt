@@ -924,6 +924,12 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                     AdminDashboardPage(
                         state = adminViewModel.state,
+                        emergencyState = adminViewModel.emergencyState,
+                        onRetryEmergency = {
+                            if (!signingOut) {
+                                adminViewModel.refreshEmergency()
+                            }
+                        },
                         staffUnread = StaffMessagingLogic.totalUnread(
                             staffBadge.state.threads,
                             StaffMessagingLogic.ADMIN
