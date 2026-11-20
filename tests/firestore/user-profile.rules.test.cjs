@@ -292,3 +292,58 @@ test("owner cannot change createdAt", async () => {
     })
   );
 });
+
+// -----------------------------------------------------------------
+// statusUpdatedAt / statusUpdatedBy are admin-only (setAccountStatus)
+// -----------------------------------------------------------------
+
+for (const field of ["statusUpdatedAt", "statusUpdatedBy"]) {
+  test(`new profile cannot include ${field}`, async () => {
+    await assertFails(
+      setDoc(doc(ownerDb(NEW_UID), "users", NEW_UID), {
+        ...profile(NEW_UID),
+        createdAt: serverTimestamp(),
+        [field]: field === "statusUpdatedBy" ? "admin-x" : serverTimestamp(),
+      })
+    );
+  });
+
+  test(`owner cannot add ${field} to their profile`, async () => {
+    await assertFails(
+      updateDoc(doc(ownerDb(ACTIVE_UID), "users", ACTIVE_UID), {
+        [field]: field === "statusUpdatedBy" ? ACTIVE_UID : serverTimestamp(),
+      })
+    );
+  });
+}
+
+test("owner cannot change or remove existing status audit fields", async () => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), "users", SUSPENDED_UID), {
+      statusUpdatedAt: new Date("2026-06-01"),
+      statusUpdatedBy: "admin-x",
+    });
+  });
+
+  const ref = doc(ownerDb(SUSPENDED_UID), "users", SUSPENDED_UID);
+
+  await assertFails(updateDoc(ref, {statusUpdatedBy: SUSPENDED_UID}));
+  await assertFails(updateDoc(ref, {statusUpdatedAt: serverTimestamp()}));
+  await assertFails(updateDoc(ref, {statusUpdatedBy: deleteField()}));
+  await assertFails(updateDoc(ref, {statusUpdatedAt: deleteField()}));
+});
+
+test("normal edits still work on a profile that has status audit fields", async () => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), "users", ACTIVE_UID), {
+      statusUpdatedAt: new Date("2026-06-01"),
+      statusUpdatedBy: "admin-x",
+    });
+  });
+
+  await assertSucceeds(
+    updateDoc(doc(ownerDb(ACTIVE_UID), "users", ACTIVE_UID), {
+      displayName: "Alice C",
+    })
+  );
+});
