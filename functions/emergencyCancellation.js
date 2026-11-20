@@ -1,6 +1,7 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
+const {pushToRecipients} = require("./emergencyPush");
 
 function validDocumentId(value) {
   return typeof value === "string" && value.length > 0 &&
@@ -23,8 +24,9 @@ exports.cancelEmergencyInAppAlert = onCall(
     const eventId = input.eventId;
     const db = getFirestore();
     const eventRef = db.collection("emergencyEvents").doc(eventId);
+    let outcome;
     try {
-      return await db.runTransaction(async (transaction) => {
+      outcome = await db.runTransaction(async (transaction) => {
         const event = await transaction.get(eventRef);
         // Use the same denial for absent and non-owned events.
         if (!event.exists || event.get("ownerId") !== uid) {
@@ -70,15 +72,22 @@ exports.cancelEmergencyInAppAlert = onCall(
             transaction.update(notification.ref, {status: "cancelled", cancelledAt});
           }
         }
-        return {
+        return {recipients, result: {
           eventId, state: "cancelled", inAppRecordCount: recipients.length,
           alreadyCancelled: status === "cancelled",
-        };
+        }};
       });
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Emergency alert cancellation failed.", {code: String(error.code || "unknown")});
       throw new HttpsError("internal", "Could not confirm cancellation. Retry cancelling the same alert.");
     }
+
+    // Best effort, and only when this call cancelled the alert.
+    if (!outcome.result.alreadyCancelled) {
+      await pushToRecipients({recipients: outcome.recipients, eventId, type: "emergency_cancelled",
+        statusField: "cancelPushStatus", timeField: "cancelPushedAt"}).catch(() => {});
+    }
+    return outcome.result;
   }
 );

@@ -9,7 +9,13 @@ const NOTICE = `users/recipient/emergencyNotifications/${EVENT_ID}`;
 class HttpsError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
-function fixture() {
+function fixture({throwsPush = false} = {}) {
+  const sent = [];
+  const messaging = {async sendEachForMulticast(message) {
+    sent.push(JSON.parse(JSON.stringify(message)));
+    if (throwsPush) throw new Error("FCM unavailable");
+    return {successCount: message.tokens.length, responses: message.tokens.map(() => ({success: true}))};
+  }};
   const records = new Map([
     [EVENT, {ownerId: "sender", recipientIds: ["recipient"], triggerType: "emergency_button",
       status: "active", message: "TEST", location: {latitude: 53, longitude: -113}, startedAt: "original"}],
@@ -17,9 +23,19 @@ function fixture() {
       read: true, createdAt: "original", location: {latitude: 53, longitude: -113}}],
   ]);
   let writes = 0;
-  function ref(p) { return {path: p, collection: (name) => ({doc: (id) => ref(`${p}/${name}/${id}`)})}; }
+  function ref(p) {
+    return {path: p, collection: (name) => coll(`${p}/${name}`),
+      async update(data) { assert.ok(records.has(p)); records.set(p, {...records.get(p), ...data}); },
+      async delete() { records.delete(p); }};
+  }
+  function coll(p) {
+    return {doc: (id) => ref(`${p}/${id}`), async get() {
+      return {docs: [...records.keys()].filter((k) => k.startsWith(`${p}/`) && !k.slice(p.length + 1).includes("/"))
+        .map((k) => ({ref: ref(k), get: (f) => records.get(k)[f]}))};
+    }};
+  }
   const db = {
-    collection: (name) => ({doc: (id) => ref(`${name}/${id}`)}),
+    collection: (name) => coll(name),
     async runTransaction(callback) {
       const pending = [];
       const result = await callback({
@@ -35,14 +51,21 @@ function fixture() {
       return result;
     },
   };
-  const sandbox = {exports: {}, Buffer, require(name) {
-    if (name === "firebase-functions/v2/https") return {onCall: (_, handler) => handler, HttpsError};
-    if (name === "firebase-admin/firestore") return {getFirestore: () => db, FieldValue: {serverTimestamp: () => "cancel-time"}};
-    if (name === "firebase-functions/logger") return {error() {}};
-    throw new Error(name);
-  }};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "emergencyCancellation.js"), "utf8"), sandbox);
-  return {records, writes: () => writes, cancel: (overrides = {}) => sandbox.exports.cancelEmergencyInAppAlert({
+  function load(file) {
+    const sandbox = {exports: {}, module: {}, Buffer, require(name) {
+      if (name === "firebase-functions/v2/https") return {onCall: (_, handler) => handler, HttpsError};
+      if (name === "firebase-admin/firestore") return {getFirestore: () => db, FieldValue: {serverTimestamp: () => "cancel-time"}};
+      if (name === "firebase-admin/messaging") return {getMessaging: () => messaging};
+      if (name === "firebase-functions/logger") return {error() {}};
+      if (name === "./emergencyPush") return load("emergencyPush.js");
+      throw new Error(name);
+    }};
+    sandbox.module.exports = sandbox.exports;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, file), "utf8"), sandbox);
+    return sandbox.module.exports;
+  }
+  const sandbox = {exports: load("emergencyCancellation.js")};
+  return {records, sent, writes: () => writes, cancel: (overrides = {}) => sandbox.exports.cancelEmergencyInAppAlert({
     auth: {uid: "sender"}, data: {eventId: EVENT_ID}, ...overrides,
   })};
 }
@@ -96,4 +119,39 @@ test("invalid recipient list prevents writes", async () => { const f = fixture()
 test("cancellation works without current contact or receiving-preference records", async () => {
   const f = fixture(); assert.equal(f.records.has("users/sender/trustedContacts/contact1"), false);
   assert.equal((await f.cancel()).state, "cancelled");
+});
+// ---------------------------------------------------------------
+// Push notifications (best effort, after commit)
+// ---------------------------------------------------------------
+
+test("cancellation pushes the cancelled type to every recipient device", async () => {
+  const f = fixture();
+  f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
+  f.records.set("users/sender/devices/d1", {token: "sender-token", platform: "android"});
+  await f.cancel();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.sent[0].tokens, ["r1"]);
+  assert.deepEqual(f.sent[0].data, {type: "emergency_cancelled"});
+  assert.ok(!JSON.stringify(f.sent[0]).includes(EVENT_ID));
+  assert.equal(f.records.get(NOTICE).cancelPushStatus, "sent");
+  assert.equal(f.records.get(NOTICE).cancelPushedAt, "cancel-time");
+});
+
+test("repeating a cancellation doesn't push again", async () => {
+  const f = fixture(); f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
+  await f.cancel(); await f.cancel();
+  assert.equal(f.sent.length, 1);
+});
+
+test("a push failure doesn't fail the cancellation", async () => {
+  const f = fixture({throwsPush: true}); f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
+  assert.equal((await f.cancel()).state, "cancelled");
+  assert.equal(f.records.get(EVENT).status, "cancelled");
+  assert.equal(f.records.get(NOTICE).cancelPushStatus, "failed");
+});
+
+test("a denied cancellation sends no push", async () => {
+  const f = fixture(); f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
+  await assert.rejects(() => f.cancel({auth: {uid: "intruder"}}), (error) => error.code === "permission-denied");
+  assert.equal(f.sent.length, 0);
 });

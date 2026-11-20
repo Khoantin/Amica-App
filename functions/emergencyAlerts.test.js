@@ -9,7 +9,19 @@ const NOTIFICATION_PATH = `users/recipient/emergencyNotifications/sender_${REQUE
 class HttpsError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
-function fixture() {
+// Fake FCM: records every multicast; tokens listed in `dead` come back unregistered.
+function fakeMessaging({dead = [], throws = false} = {}) {
+  const sent = [];
+  return {sent, async sendEachForMulticast(message) {
+    sent.push(JSON.parse(JSON.stringify(message)));
+    if (throws) throw Object.assign(new Error("FCM unavailable"), {code: "messaging/internal-error"});
+    const responses = message.tokens.map((token) => dead.includes(token) ?
+      {success: false, error: {code: "messaging/registration-token-not-registered"}} : {success: true});
+    return {successCount: responses.filter((r) => r.success).length, responses};
+  }};
+}
+function fixture({push = {}} = {}) {
+  const messaging = fakeMessaging(push);
   const records = new Map([
     ["users/sender", {accountStatus: "active"}],
     ["users/sender/emergencySettings/preset", {message: "TEST: Please check on me.", receiveInApp: false}],
@@ -18,10 +30,23 @@ function fixture() {
     ["users/recipient/emergencySettings/preset", {message: "My preset", receiveInApp: true}],
   ]);
   function reference(documentPath) {
-    return {path: documentPath, collection: (name) => ({doc: (id) => reference(`${documentPath}/${name}/${id}`)})};
+    return {path: documentPath, collection: (name) => collectionRef(`${documentPath}/${name}`),
+      async update(value) {
+        assert.ok(records.has(documentPath), "update of a missing document");
+        records.set(documentPath, {...records.get(documentPath), ...value});
+      },
+      async delete() { records.delete(documentPath); }};
+  }
+  function collectionRef(collectionPath) {
+    return {doc: (id) => reference(`${collectionPath}/${id}`), async get() {
+      const docs = [...records.keys()]
+        .filter((key) => key.startsWith(`${collectionPath}/`) && !key.slice(collectionPath.length + 1).includes("/"))
+        .map((key) => ({ref: reference(key), get: (field) => records.get(key)[field]}));
+      return {docs};
+    }};
   }
   const db = {
-    collection: (name) => ({doc: (id) => reference(`${name}/${id}`)}),
+    collection: (name) => collectionRef(name),
     async runTransaction(callback) {
       const pending = [];
       const transaction = {
@@ -41,15 +66,22 @@ function fixture() {
       return result;
     },
   };
-  const sandbox = {exports: {}, Buffer, require(name) {
-    if (name === "firebase-functions/v2/https") return {onCall: (_options, handler) => handler, HttpsError};
-    if (name === "firebase-admin/firestore") return {getFirestore: () => db,
-      FieldValue: {serverTimestamp: () => ({toMillis: () => Date.now()})}};
-    if (name === "firebase-functions/logger") return {error() {}};
-    throw new Error(`Unexpected import: ${name}`);
-  }};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "emergencyAlerts.js"), "utf8"), sandbox, {filename: "emergencyAlerts.js"});
-  return {records, send: (overrides = {}) => sandbox.exports.sendEmergencyInAppAlert({
+  function load(file) {
+    const sandbox = {exports: {}, module: {}, Buffer, require(name) {
+      if (name === "firebase-functions/v2/https") return {onCall: (_options, handler) => handler, HttpsError};
+      if (name === "firebase-admin/firestore") return {getFirestore: () => db,
+        FieldValue: {serverTimestamp: () => ({toMillis: () => Date.now()})}};
+      if (name === "firebase-admin/messaging") return {getMessaging: () => messaging};
+      if (name === "firebase-functions/logger") return {error() {}};
+      if (name === "./emergencyPush") return load("emergencyPush.js");
+      throw new Error(`Unexpected import: ${name}`);
+    }};
+    sandbox.module.exports = sandbox.exports;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, file), "utf8"), sandbox, {filename: file});
+    return sandbox.module.exports;
+  }
+  const sandbox = {exports: load("emergencyAlerts.js")};
+  return {records, messaging, send: (overrides = {}) => sandbox.exports.sendEmergencyInAppAlert({
     auth: {uid: "sender"}, data: {requestId: REQUEST_ID, contactIds: ["contact1"]}, ...overrides,
   })};
 }
@@ -138,3 +170,86 @@ for (const [label, patch] of [
 }
 test("missing location field rejected", async () => { const loc = location(); delete loc.accuracyMeters; await expectDenied(fixture(), "invalid-argument", dataWith(loc)); });
 test("array location rejected", async () => expectDenied(fixture(), "invalid-argument", dataWith([53, -113])));
+
+// ---------------------------------------------------------------
+// Push notifications (best effort, after commit)
+// ---------------------------------------------------------------
+
+function withDevices(f, devices) {
+  for (const [uid, tokens] of Object.entries(devices)) {
+    tokens.forEach((token, i) => f.records.set(`users/${uid}/devices/device${i}`, {token, platform: "android"}));
+  }
+}
+function addSecondRecipient(f) {
+  f.records.set("users/sender/trustedContacts/contact2", {linkedUserId: "recipient2", emergencyContact: true, emergencyInAppOptIn: true});
+  f.records.set("users/recipient2", {accountStatus: "active"});
+  f.records.set("users/recipient2/emergencySettings/preset", {message: "x", receiveInApp: true});
+}
+const twoContacts = {data: {requestId: REQUEST_ID, contactIds: ["contact1", "contact2"]}};
+
+test("push goes to every device of every recipient with a type-only payload", async () => {
+  const f = fixture(); addSecondRecipient(f);
+  withDevices(f, {recipient: ["r1-a", "r1-b"], recipient2: ["r2-a"], sender: ["sender-token"]});
+  await f.send(twoContacts);
+
+  const tokens = f.messaging.sent.flatMap((m) => m.tokens).sort();
+  assert.deepEqual(tokens, ["r1-a", "r1-b", "r2-a"], "sender's own devices are never pushed");
+  for (const message of f.messaging.sent) {
+    assert.deepEqual(Object.keys(message).sort(), ["android", "data", "tokens"]);
+    assert.deepEqual(message.data, {type: "emergency_alert"});
+    assert.deepEqual(message.android, {priority: "high"});
+    const serialized = JSON.stringify(message);
+    for (const secret of ["sender", REQUEST_ID, "Please check on me", "recipient"]) {
+      assert.ok(!serialized.includes(secret), `payload leaked ${secret}`);
+    }
+  }
+  for (const uid of ["recipient", "recipient2"]) {
+    const notice = f.records.get(`users/${uid}/emergencyNotifications/sender_${REQUEST_ID}`);
+    assert.equal(notice.pushStatus, "sent");
+    assert.ok(notice.pushedAt);
+  }
+});
+
+test("a recipient without devices is recorded as no_device", async () => {
+  const f = fixture(); await f.send();
+  assert.equal(f.messaging.sent.length, 0);
+  assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "no_device");
+});
+
+test("a duplicate retry doesn't push again", async () => {
+  const f = fixture(); withDevices(f, {recipient: ["r1"]});
+  await f.send(); assert.equal(f.messaging.sent.length, 1);
+  assert.equal((await f.send()).duplicate, true);
+  assert.equal(f.messaging.sent.length, 1);
+});
+
+test("a rejected alert sends no push", async () => {
+  const f = fixture(); withDevices(f, {recipient: ["r1"]});
+  f.records.get("users/recipient/emergencySettings/preset").receiveInApp = false;
+  await assert.rejects(() => f.send(), (error) => error.code === "failed-precondition");
+  assert.equal(f.messaging.sent.length, 0);
+});
+
+test("a push failure doesn't fail or change the alert", async () => {
+  const f = fixture({push: {throws: true}}); withDevices(f, {recipient: ["r1"]});
+  const result = await f.send();
+  assert.deepEqual(JSON.parse(JSON.stringify(result)),
+    {eventId: `sender_${REQUEST_ID}`, state: "active", inAppRecordCount: 1, duplicate: false});
+  assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "failed");
+  assert.equal(f.records.get(EVENT_PATH).status, "active");
+});
+
+test("unregistered tokens are deleted and live ones kept", async () => {
+  const f = fixture({push: {dead: ["stale"]}}); withDevices(f, {recipient: ["stale", "live"]});
+  await f.send();
+  assert.equal(f.records.has("users/recipient/devices/device0"), false);
+  assert.equal(f.records.get("users/recipient/devices/device1").token, "live");
+  assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "sent");
+});
+
+test("all tokens unregistered is recorded as failed", async () => {
+  const f = fixture({push: {dead: ["stale"]}}); withDevices(f, {recipient: ["stale"]});
+  await f.send();
+  assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "failed");
+  assert.equal(f.records.has("users/recipient/devices/device0"), false);
+});
