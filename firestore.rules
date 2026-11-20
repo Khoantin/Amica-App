@@ -11,6 +11,28 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Staff helpers: role and status always come from the users doc,
+    // which owners can't change (see the users rules below).
+    function isActiveAdmin() {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      return signedIn()
+      && exists(path)
+      && get(path).data.role == 'admin'
+      && get(path).data.accountStatus == 'active';
+    }
+
+    function isActiveSupport(uid) {
+      let path = /databases/$(database)/documents/users/$(uid);
+      return exists(path)
+      && get(path).data.role == 'support'
+      && get(path).data.accountStatus == 'active';
+    }
+
+    function canReadStaffThread(supportUid) {
+      return (isOwner(supportUid) && isActiveSupport(supportUid))
+      || isActiveAdmin();
+    }
+
     // Messaging helpers: a conversation is only usable while its
     // supportLinks document (same id) exists and is accepted.
     function activeLink(convId) {
@@ -778,6 +800,32 @@ service cloud.firestore {
       // The owner can revoke even after a connection is removed.
       allow delete: if signedIn()
       && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // ADMIN <-> SUPPORT STAFF MESSAGING
+    // Thread id == the support account's uid. Written only by the
+    // sendStaffMessage and markStaffConversationRead Cloud Functions.
+    // Documents store the sender's role, never an admin's uid or name.
+    // ---------------------------------------------------------
+
+    match /staffConversations/{supportUid} {
+      allow read: if canReadStaffThread(supportUid);
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if canReadStaffThread(supportUid);
+        allow write: if false;
+      }
+    }
+
+    // Server-only: sender uids per message, and the send rate limit.
+    match /staffMessageAudit/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /staffMessageLimits/{senderUid} {
+      allow read, write: if false;
     }
 
     // ---------------------------------------------------------
