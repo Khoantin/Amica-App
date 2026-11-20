@@ -1,6 +1,13 @@
 package com.example.androidapp.pages.emergency
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.androidapp.notifications.WeatherNotifications
+import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +58,21 @@ fun EmergencySetupScreen(
 
     val dirty =
         loaded && (selectedIds != savedIds || message != savedMessage)
+
+    // Notification permission is asked for here, never on the weather cover.
+    val context = LocalContext.current
+    val externalInteraction = LocalPrivacyExternalInteraction.current
+    var notificationsAllowed by remember {
+        mutableStateOf(WeatherNotifications.canPost(context))
+    }
+    var notificationsDenied by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        externalInteraction(false)
+        notificationsAllowed = WeatherNotifications.canPost(context)
+        notificationsDenied = !granted
+    }
 
     DisposableEffect(auth, db, repository, reload) {
         var disposed = false
@@ -315,6 +337,52 @@ fun EmergencySetupScreen(
                         text = "Allow other users who have you linked as an emergency contact to send you in-app alerts. This does not enable phone push notifications.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Alert notifications",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        text = "Get a notification when someone sends you an emergency alert. " +
+                                "To keep the app disguised, it always reads \"WeatherNow: New weather update\" " +
+                                "and is hidden on the lock screen. Open the app and unlock it to see the alert.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    when {
+                        notificationsAllowed -> Text("Notifications are on.")
+
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsDenied ->
+                            Button(
+                                onClick = {
+                                    externalInteraction(true)
+                                    try {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    } catch (_: Exception) {
+                                        externalInteraction(false)
+                                        notificationsDenied = true
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Allow notifications")
+                            }
+
+                        else -> Text(
+                            text = "Notifications are off for this app. Turn them on in your phone's settings to be notified of alerts.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
 

@@ -97,14 +97,18 @@ const val ADMIN_ANONYMITY_HINT =
 
 /** Unread count pill used on dashboards and inbox rows. Hidden at zero. */
 @Composable
-internal fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
+internal fun UnreadBadge(
+    count: Int,
+    modifier: Modifier = Modifier,
+    description: String = unreadDescription(count)
+) {
     if (count <= 0) return
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.error,
         contentColor = MaterialTheme.colorScheme.onError,
         modifier = modifier.clearAndSetSemantics {
-            contentDescription = unreadDescription(count)
+            contentDescription = description
         }
     ) {
         Text(

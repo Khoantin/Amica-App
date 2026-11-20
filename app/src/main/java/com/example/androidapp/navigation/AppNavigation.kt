@@ -4,6 +4,9 @@ import com.example.androidapp.pages.guidance.EmergencyGuidancePage
 import com.example.androidapp.pages.guidance.AdminEmergencyGuidancePage
 import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
 import com.example.androidapp.pages.emergency.EmergencySendScreen
+import com.example.androidapp.data.EmergencyInboxRepository
+import com.example.androidapp.notifications.PendingInboxRequest
+import com.example.androidapp.notifications.PushRegistration
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
 import com.example.androidapp.pages.admin.AdminAccountsPage
@@ -211,6 +214,26 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             }
 
             launchSingleTop = true
+        }
+    }
+
+    // ---------------------------------------------------------
+    // NOTIFICATION TAP -> EMERGENCY INBOX (only after unlock)
+    // ---------------------------------------------------------
+
+    // Acts only on a dashboard, which is reachable only after the passcode,
+    // so a tapped notification never bypasses unlock.
+    val inboxRequested by PendingInboxRequest.requested.collectAsState()
+
+    LaunchedEffect(inboxRequested, currentRoute) {
+        if (
+            inboxRequested &&
+            currentRoute in setOf("dashboard", "supportDashboard", "adminDashboard") &&
+            PendingInboxRequest.consume()
+        ) {
+            mainNavController.navigate("emergencyInbox") {
+                launchSingleTop = true
+            }
         }
     }
 
@@ -746,6 +769,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     error = "This account is not active."
                                 } else {
                                     profile = loadedProfile
+                                    // Sign-in and every unlock: keep this device's push token current.
+                                    PushRegistration.registerCurrentUser()
                                 }
                             }.onFailure {
                                 error = "Could not load your account."
@@ -965,6 +990,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                                 adminScope.launch {
                                     try {
+                                        // Remove this phone's push token while still signed in.
+                                        PushRegistration.unregisterBeforeSignOut()
+
                                         // Match the existing account-settings sign-out.
                                         LocalPasswordRepository(appContext).clearPassword()
 
@@ -1174,6 +1202,21 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         mutableStateOf("")
                     }
 
+                    var emergencyUnread by remember {
+                        mutableStateOf(0)
+                    }
+
+                    // Live unread badge while the dashboard is on screen.
+                    DisposableEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid
+                        val registration = uid?.let {
+                            EmergencyInboxRepository.listenUnreadCount(it) { count ->
+                                emergencyUnread = count
+                            }
+                        }
+                        onDispose { registration?.remove() }
+                    }
+
                     LaunchedEffect(Unit) {
                         val uid = AuthRepository()
                             .currentUser
@@ -1197,6 +1240,13 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     DashboardPage(
                         userName = userName,
                         exitButtonViewModel = exitButtonViewModel,
+                        emergencyUnread = emergencyUnread,
+
+                        onEmergencyInboxClick = {
+                            mainNavController.navigate("emergencyInbox") {
+                                launchSingleTop = true
+                            }
+                        },
 
                         onSettingsClick = {
                             mainNavController.navigate("accountSettings")
@@ -1496,6 +1546,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     .edit()
                                     .clear()
                                     .commit()
+
+                                // Remove this phone's push token while still signed in.
+                                PushRegistration.unregisterBeforeSignOut()
 
                                 AuthRepository()
                                     .logout()

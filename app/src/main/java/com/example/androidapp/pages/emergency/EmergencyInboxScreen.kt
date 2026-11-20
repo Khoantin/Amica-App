@@ -67,6 +67,11 @@ fun EmergencyInboxScreen(onBack: () -> Unit) {
                                     cancelledAt = document.getTimestamp("cancelledAt")?.toDate()
                                 )
                             }
+                            // Clears the dashboard badge. The sender can't see `read`,
+                            // so this isn't a response or an acknowledgment.
+                            snapshot.documents
+                                .filter { it.getBoolean("read") == false }
+                                .forEach { it.reference.update("read", true) }
                             loading = false
                         }
                     }.addOnFailureListener {
@@ -103,7 +108,11 @@ fun EmergencyInboxScreen(onBack: () -> Unit) {
                 key(item.id) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(if (item.status == "cancelled") "Emergency alert — Cancelled" else "Emergency alert",
+                            Text(when {
+                                    item.status == "cancelled" -> "Emergency alert — Cancelled"
+                                    !item.read -> "Emergency alert — New"
+                                    else -> "Emergency alert"
+                                },
                                 style = MaterialTheme.typography.titleMedium)
                             if (item.status == "cancelled") {
                                 Text("The sender cancelled this alert. This does not confirm that they are safe.")
