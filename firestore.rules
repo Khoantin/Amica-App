@@ -38,6 +38,8 @@ service cloud.firestore {
 
       // On creation: must be your own document,
       // role must be "user" or "support", and only expected fields are allowed.
+      // The admin-only fields statusUpdatedAt and statusUpdatedBy are not in
+      // the list, so a new profile can't include them.
       // "create" only applies when no document exists yet. Writing over an
       // existing profile (set, or set with merge) is checked as an update.
       allow create: if isOwner(uid)
@@ -58,7 +60,8 @@ service cloud.firestore {
       ]);
 
       // Owner can update normal profile fields,
-      // but cannot change protected fields.
+      // but cannot change protected fields. statusUpdatedAt and
+      // statusUpdatedBy are written only by the setAccountStatus function.
       allow update: if isOwner(uid)
       && !request.resource.data
         .diff(resource.data)
@@ -66,7 +69,9 @@ service cloud.firestore {
         .hasAny([
         'role',
         'accountStatus',
-        'createdAt'
+        'createdAt',
+        'statusUpdatedAt',
+        'statusUpdatedBy'
       ]);
 
       // Owners can't delete their profile. Allowing it would let a
@@ -780,7 +785,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---------------------------------------------------------
+    // ADMIN AUDIT LOG
+    // ---------------------------------------------------------
+
+    // Written only by the setAccountStatus Cloud Function (Admin SDK).
+    // No client, including an admin, can read, list or write it.
+    match /adminAuditLog/{entryId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
+
       allow read, write: if false;
     }
   }

@@ -5,6 +5,8 @@ import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
 import com.example.androidapp.pages.emergency.EmergencySendScreen
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
+import com.example.androidapp.pages.admin.AdminAccountsPage
+import com.example.androidapp.pages.admin.AdminAccountsViewModel
 import com.example.androidapp.pages.admin.AdminRegionalResourcesPage
 import com.example.androidapp.pages.admin.AdminRegionalResourcesViewModel
 import com.example.androidapp.pages.admin.AdminDashboardPage
@@ -846,6 +848,17 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     )
                 }
 
+                composable("adminAccounts") {
+                    val accountsViewModel: AdminAccountsViewModel = viewModel()
+
+                    AdminAccountsPage(
+                        viewModel = accountsViewModel,
+                        onBack = {
+                            returnToAdminDashboard("adminAccounts")
+                        }
+                    )
+                }
+
                 composable("adminRegionalResources") {
                     val resourcesViewModel: AdminRegionalResourcesViewModel = viewModel()
 
@@ -905,6 +918,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         },
                         onManageResources = {
                             mainNavController.navigate("adminRegionalResources") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onManageAccounts = {
+                            mainNavController.navigate("adminAccounts") {
                                 launchSingleTop = true
                             }
                         },

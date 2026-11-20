@@ -140,3 +140,11 @@ exports.listEmergencyGuides =
 
 exports.manageEmergencyGuide =
   adminGuidance.manageEmergencyGuide;
+
+const adminAccounts = require("./adminAccounts");
+
+exports.listAdminAccounts =
+  adminAccounts.listAdminAccounts;
+
+exports.setAccountStatus =
+  adminAccounts.setAccountStatus;
