@@ -1,4 +1,5 @@
 package com.example.androidapp.navigation
+import android.net.Uri
 import com.example.androidapp.pages.guidance.EmergencyGuidancePage
 import com.example.androidapp.pages.guidance.AdminEmergencyGuidancePage
 import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
@@ -102,6 +103,11 @@ import androidx.compose.ui.zIndex
 import com.example.androidapp.pages.quickexit.QuickExitButton
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.pages.messagingpage.MessagingRoot
+import com.example.androidapp.data.StaffMessagingLogic
+import com.example.androidapp.pages.staffmessaging.StaffInboxPage
+import com.example.androidapp.pages.staffmessaging.StaffInboxViewModel
+import com.example.androidapp.pages.staffmessaging.StaffThreadPage
+import com.example.androidapp.pages.staffmessaging.StaffThreadViewModel
 @Composable
 fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
@@ -902,6 +908,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                 composable("adminDashboard") {
                     val adminViewModel: AdminDashboardViewModel = viewModel()
+                    val staffBadge: StaffInboxViewModel = viewModel()
                     val adminScope = rememberCoroutineScope()
                     val appContext = LocalContext.current.applicationContext
 
@@ -909,8 +916,23 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         mutableStateOf(false)
                     }
 
+                    // Live unread badge while the dashboard is on screen.
+                    DisposableEffect(staffBadge) {
+                        staffBadge.start(StaffMessagingLogic.ADMIN)
+                        onDispose { staffBadge.stop() }
+                    }
+
                     AdminDashboardPage(
                         state = adminViewModel.state,
+                        staffUnread = StaffMessagingLogic.totalUnread(
+                            staffBadge.state.threads,
+                            StaffMessagingLogic.ADMIN
+                        ),
+                        onStaffMessages = {
+                            mainNavController.navigate("adminStaffMessages") {
+                                launchSingleTop = true
+                            }
+                        },
                         onManageGuidance = {
                             mainNavController.navigate("adminEmergencyGuidance") {
                                 launchSingleTop = true
@@ -966,6 +988,13 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         mutableStateOf("Support User")
                     }
 
+                    val staffBadge: StaffInboxViewModel = viewModel()
+
+                    DisposableEffect(staffBadge) {
+                        staffBadge.start(StaffMessagingLogic.SUPPORT)
+                        onDispose { staffBadge.stop() }
+                    }
+
                     LaunchedEffect(Unit) {
                         val uid = AuthRepository().currentUser?.uid
                             ?: return@LaunchedEffect
@@ -1011,6 +1040,125 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("documents") {
                                 launchSingleTop = true
                             }
+                        },
+
+                        staffUnread = StaffMessagingLogic.totalUnread(
+                            staffBadge.state.threads,
+                            StaffMessagingLogic.SUPPORT
+                        ),
+
+                        onStaffMessagesClick = {
+                            mainNavController.navigate("supportStaffThread") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                // ---------------------------------------------------------
+                // STAFF MESSAGING (admin <-> support)
+                // Listeners start when a screen appears and stop when it leaves.
+                // ---------------------------------------------------------
+
+                composable("adminStaffMessages") {
+                    val inbox: StaffInboxViewModel = viewModel()
+
+                    DisposableEffect(inbox) {
+                        inbox.start(StaffMessagingLogic.ADMIN)
+                        onDispose { inbox.stop() }
+                    }
+
+                    StaffInboxPage(
+                        state = inbox.state,
+                        onBack = { returnToAdminDashboard("adminStaffMessages") },
+                        onQueryChange = inbox::onQueryChange,
+                        onOpenThread = { supportUid, supportName ->
+                            inbox.closePicker()
+                            // Header name until the thread exists and carries it.
+                            mainNavController.currentBackStackEntry
+                                ?.savedStateHandle
+                                ?.set("staffSupportName", supportName)
+                            mainNavController.navigate(
+                                "adminStaffThread/${Uri.encode(supportUid)}"
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onNewMessage = inbox::openPicker,
+                        onClosePicker = inbox::closePicker,
+                        onRetry = {
+                            inbox.stop()
+                            inbox.start(StaffMessagingLogic.ADMIN)
+                        }
+                    )
+                }
+
+                composable("adminStaffThread/{supportUid}") { entry ->
+                    val supportUid = entry.arguments?.getString("supportUid").orEmpty()
+                    val thread: StaffThreadViewModel = viewModel()
+
+                    val passedName = remember(entry) {
+                        mainNavController.previousBackStackEntry
+                            ?.savedStateHandle
+                            ?.get<String>("staffSupportName")
+                    }
+
+                    DisposableEffect(thread, supportUid) {
+                        thread.start(StaffMessagingLogic.ADMIN, supportUid)
+                        onDispose { thread.stop() }
+                    }
+
+                    StaffThreadPage(
+                        state = thread.state,
+                        supportName = thread.state.thread?.supportDisplayName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: passedName.orEmpty(),
+                        onBack = {
+                            val backToInbox = mainNavController.popBackStack(
+                                route = "adminStaffMessages",
+                                inclusive = false
+                            )
+                            if (!backToInbox) {
+                                returnToAdminDashboard("adminStaffThread/{supportUid}")
+                            }
+                        },
+                        onSend = thread::send,
+                        onRetry = thread::retry,
+                        onDiscard = thread::discard,
+                        onRetryLoad = {
+                            thread.stop()
+                            thread.start(StaffMessagingLogic.ADMIN, supportUid)
+                        }
+                    )
+                }
+
+                composable("supportStaffThread") {
+                    val thread: StaffThreadViewModel = viewModel()
+
+                    DisposableEffect(thread) {
+                        thread.start(StaffMessagingLogic.SUPPORT, null)
+                        onDispose { thread.stop() }
+                    }
+
+                    StaffThreadPage(
+                        state = thread.state,
+                        supportName = "",
+                        onBack = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("supportDashboard") {
+                                    popUpTo("supportStaffThread") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onSend = thread::send,
+                        onRetry = thread::retry,
+                        onDiscard = thread::discard,
+                        onRetryLoad = {
+                            thread.stop()
+                            thread.start(StaffMessagingLogic.SUPPORT, null)
                         }
                     )
                 }

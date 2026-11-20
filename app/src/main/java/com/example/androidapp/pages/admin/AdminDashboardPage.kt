@@ -66,6 +66,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.data.AdminDashboardStats
+import com.example.androidapp.pages.staffmessaging.UnreadBadge
+import com.example.androidapp.pages.staffmessaging.unreadDescription
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -82,7 +84,9 @@ fun AdminDashboardPage(
     onLogout: () -> Unit,
     onManageResources: () -> Unit,
     onManageGuidance: () -> Unit = {},
-    onManageAccounts: () -> Unit = {}
+    onManageAccounts: () -> Unit = {},
+    onStaffMessages: () -> Unit = {},
+    staffUnread: Int = 0
 ) {
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -166,7 +170,8 @@ fun AdminDashboardPage(
                     title = "Staff messages",
                     description = "Message support staff",
                     icon = Icons.Outlined.ChatBubbleOutline,
-                    onClick = null,
+                    onClick = onStaffMessages,
+                    badgeCount = staffUnread,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
@@ -410,7 +415,8 @@ private fun AdminToolCard(
     description: String,
     icon: ImageVector,
     onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0
 ) {
     val available = onClick != null
 
@@ -433,6 +439,8 @@ private fun AdminToolCard(
 
                 if (!available) {
                     ComingSoonBadge()
+                } else {
+                    UnreadBadge(badgeCount)
                 }
             }
 
@@ -458,7 +466,8 @@ private fun AdminToolCard(
             shape = CardShape,
             colors = tileColors(),
             modifier = modifier.semantics {
-                contentDescription = "$title. $description"
+                contentDescription = "$title. $description" +
+                    if (badgeCount > 0) ". ${unreadDescription(badgeCount)}" else ""
             }
         ) {
             body()
@@ -652,7 +661,8 @@ private fun AdminDashboardLoadedPreview() {
             onRefresh = {},
             onLogout = {},
             onManageResources = {},
-            onManageGuidance = {}
+            onManageGuidance = {},
+            staffUnread = 3
         )
     }
 }
