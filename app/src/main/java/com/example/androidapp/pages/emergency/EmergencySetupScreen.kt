@@ -334,7 +334,7 @@ fun EmergencySetupScreen(
                     }
 
                     Text(
-                        text = "Allow other users who have you linked as an emergency contact to send you in-app alerts. This does not enable phone push notifications.",
+                        text = "Allow other users who have you linked as an emergency contact to send you emergency alerts. You get a discreet notification that looks like a weather update.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
