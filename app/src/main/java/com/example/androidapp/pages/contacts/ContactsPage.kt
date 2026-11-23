@@ -190,6 +190,11 @@ fun ContactsPage(
                                     selectedContactId = contact.id
                                     showDeleteDialog = true
                                 }
+                            },
+                            linkBusy = viewModel.saving,
+                            linkNotice = viewModel.linkNotice,
+                            onLinkChange = { link ->
+                                if (contact != null) viewModel.setLinked(contact.id, link)
                             }
                         )
                     }
@@ -482,6 +487,7 @@ private fun ContactCard(
             }
 
             ContactsSupportingText(contact.phone)
+            ContactsSupportingText(if (contact.linked) "Linked app account" else "Not linked")
 
             ContactTypeChips(
                 types = contact.types
@@ -605,7 +611,7 @@ fun ContactEditorScreen(
         )
 
         ContactsSupportingText(
-            "Editing phone or email does not change an existing linked app account. A changed phone or email disables its emergency delivery channel until enabled again."
+            "Editing phone or email does not change an existing linked app account. Unlink it from the contact's details if it now belongs to someone else. A changed phone or email disables its emergency delivery channel until enabled again."
         )
 
         ContactsSectionTitle("Contact Type")
@@ -756,7 +762,10 @@ fun ContactDetailsScreen(
     contact: ContactEntry?,
     onBackClick: () -> Unit,
     onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: () -> Unit,
+    linkBusy: Boolean = false,
+    linkNotice: String? = null,
+    onLinkChange: (Boolean) -> Unit = {}
 ) {
     ContactsScreenLayout(
         title = "Contact Details",
@@ -798,6 +807,15 @@ fun ContactDetailsScreen(
                     value = contact.relationship
                 )
             }
+
+            ContactsSectionTitle("App account")
+            ContactLinkSection(
+                linked = contact.linked,
+                enabled = !linkBusy,
+                onLink = { onLinkChange(true) },
+                onUnlink = { onLinkChange(false) }
+            )
+            linkNotice?.let { ContactsSupportingText(it) }
 
             ContactsSectionTitle("Contact Type")
 

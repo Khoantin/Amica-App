@@ -3,6 +3,8 @@ package com.example.androidapp.pages.contacts
 import android.util.Patterns
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.ContactLinkRepository
+import com.example.androidapp.data.toContactLinkMessage
 import com.example.androidapp.data.toFriendlyFirestoreMessage
 import java.util.UUID
 import androidx.compose.runtime.getValue
@@ -26,13 +28,15 @@ data class ContactEntry(
     val createdAt: Long,
     val updatedAt: Long,
     val accessGiven: Boolean = false,
-    val safeToStay: Boolean = false
+    val safeToStay: Boolean = false,
+    val linked: Boolean = false
 )
 
 class ContactsViewModel : ViewModel() {
     // Lazy initialization also allows the standalone UI previews to render.
     private val auth by lazy { FirebaseAuth.getInstance() }
     private val contactRepository by lazy { TrustedContactRepository() }
+    private val linkRepository by lazy { ContactLinkRepository() }
     private var savedContacts: List<TrustedContact> = emptyList()
     private var authListener: FirebaseAuth.AuthStateListener? = null
     private var generation = 0
@@ -46,6 +50,8 @@ class ContactsViewModel : ViewModel() {
     var saving by mutableStateOf(false)
         private set
     var operationError by mutableStateOf<String?>(null)
+        private set
+    var linkNotice by mutableStateOf<String?>(null)
         private set
     var searchQuery by mutableStateOf("")
         private set
@@ -85,6 +91,7 @@ class ContactsViewModel : ViewModel() {
             savedContacts = emptyList()
             saving = false
             operationError = null
+            linkNotice = null
             searchQuery = ""
             selectedTab = 0
             clearDraft()
@@ -104,6 +111,7 @@ class ContactsViewModel : ViewModel() {
         loading = false
         saving = false
         operationError = null
+        linkNotice = null
         clearDraft()
     }
 
@@ -154,7 +162,8 @@ class ContactsViewModel : ViewModel() {
             types = types, privateNotes = contact.privateNotes,
             createdAt = contact.contactCreatedAtMillis,
             updatedAt = contact.contactUpdatedAtMillis.takeIf { it > 0 } ?: contact.contactCreatedAtMillis,
-            accessGiven = contact.accessGiven, safeToStay = contact.safeToStay
+            accessGiven = contact.accessGiven, safeToStay = contact.safeToStay,
+            linked = !contact.linkedUserId.isNullOrBlank()
         )
     }
 
@@ -218,7 +227,8 @@ class ContactsViewModel : ViewModel() {
         }
         val name = draftName.trim()
         val phone = draftPhone.trim()
-        val email = draftEmail.trim()
+        // Linking compares emails, so store them in one form.
+        val email = draftEmail.trim().lowercase()
         val relationship = draftRelationship.trim()
         val notes = draftPrivateNotes.trim()
         val types = draftTypes.toSet()
@@ -284,6 +294,37 @@ class ContactsViewModel : ViewModel() {
                     savedContacts = savedContacts.filterNot { it.id == id }
                     onDeleted()
                 }.onFailure { operationError = it.toFriendlyFirestoreMessage() }
+            }
+        }
+    }
+
+    /** Link or unlink [id] through the linking functions, then reload. */
+    fun setLinked(id: String, link: Boolean) {
+        if (saving) return
+        val uid = accountUid
+        if (uid == null || auth.currentUser?.uid != uid) {
+            operationError = "Please sign in again."
+            return
+        }
+        val version = generation
+        saving = true
+        operationError = null
+        linkNotice = null
+        fun finish(notice: String?, error: String?) {
+            if (generation != version || auth.currentUser?.uid != uid) return
+            saving = false
+            linkNotice = notice
+            if (error != null) operationError = error else loadContacts()
+        }
+        if (link) {
+            linkRepository.link(id) { result ->
+                result.onSuccess { finish(it.message, null) }
+                    .onFailure { finish(null, it.toContactLinkMessage()) }
+            }
+        } else {
+            linkRepository.unlink(id) { result ->
+                result.onSuccess { finish("Unlinked. In-app alerts to this contact are off.", null) }
+                    .onFailure { finish(null, it.toContactLinkMessage()) }
             }
         }
     }
