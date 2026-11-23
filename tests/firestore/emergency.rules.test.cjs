@@ -10,6 +10,11 @@ const {
 
 const {
   doc,
+  collection,
+  query,
+  where,
+  orderBy,
+  getDocs,
   getDoc,
   setDoc,
   updateDoc,
@@ -503,4 +508,97 @@ test("link attempt counters are server-only", async () => {
   });
   await assertFails(getDoc(reference("owner", "contactLinkLimits/owner")));
   await assertFails(setDoc(reference("owner", "contactLinkLimits/owner"), {count: 0}));
+});
+
+// ---------------------------------------------------------
+// E3a: per-recipient timeline and the owner's alert history
+// ---------------------------------------------------------
+
+const timelineDoc = (uid) => `${eventPath}/recipients/${uid}`;
+
+async function seedTimeline() {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const uid of ["recipient", "recipient2"]) {
+      await setDoc(doc(db, timelineDoc(uid)), {recipientUid: uid, deliveredAt: Timestamp.fromMillis(1000),
+        pushStatus: "sent", pushedAt: Timestamp.fromMillis(1000), seenAt: null, response: null,
+        respondedAt: null, updatedAt: Timestamp.fromMillis(1000)});
+    }
+  });
+}
+const timelineCollection = (uid) => collection(database(uid), eventPath, "recipients");
+
+test("sender reads and lists every recipient's timeline", async () => {
+  await seedTimeline();
+  await assertSucceeds(getDoc(reference("sender", timelineDoc("recipient"))));
+  await assertSucceeds(getDoc(reference("sender", timelineDoc("recipient2"))));
+  const all = await assertSucceeds(getDocs(timelineCollection("sender")));
+  if (all.size !== 2) throw new Error(`expected 2 timeline docs, got ${all.size}`);
+});
+
+test("a recipient reads only their own timeline doc", async () => {
+  await seedTimeline();
+  await assertSucceeds(getDoc(reference("recipient", timelineDoc("recipient"))));
+  await assertFails(getDoc(reference("recipient", timelineDoc("recipient2"))));
+  await assertFails(getDocs(timelineCollection("recipient")));
+});
+
+test("others can't read timeline docs", async () => {
+  await seedTimeline();
+  await assertFails(getDoc(reference("stranger", timelineDoc("recipient"))));
+  await assertFails(getDocs(timelineCollection("stranger")));
+  await assertFails(getDoc(reference(null, timelineDoc("recipient"))));
+});
+
+test("no client can write timeline docs", async () => {
+  await seedTimeline();
+  for (const uid of ["sender", "recipient"]) {
+    await assertFails(setDoc(reference(uid, timelineDoc("recipient")), {recipientUid: "recipient", seenAt: serverTimestamp()}));
+    await assertFails(updateDoc(reference(uid, timelineDoc("recipient")), {response: "on_my_way"}));
+    await assertFails(deleteDoc(reference(uid, timelineDoc("recipient"))));
+    await assertFails(setDoc(reference(uid, `${eventPath}/recipients/new`), {recipientUid: "new"}));
+  }
+});
+
+test("server-only rate-limit docs under an event can't be read", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `${eventPath}/responseLimits/recipient`), {count: 3});
+  });
+  for (const uid of ["sender", "recipient"]) {
+    await assertFails(getDoc(reference(uid, `${eventPath}/responseLimits/recipient`)));
+  }
+});
+
+test("owner lists their own events, newest first", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "emergencyEvents/other-owner"),
+      {ownerId: "someoneElse", recipientIds: ["sender"], triggerType: "emergency_button",
+        status: "active", startedAt: Timestamp.fromMillis(5000)});
+  });
+  const history = await assertSucceeds(getDocs(query(collection(database("sender"), "emergencyEvents"),
+    where("ownerId", "==", "sender"), orderBy("startedAt", "desc"))));
+  if (history.size !== 2 || history.docs.some((d) => d.get("ownerId") !== "sender")) {
+    throw new Error("history should hold exactly the sender's two events");
+  }
+});
+
+test("listing events without the owner filter is denied", async () => {
+  await assertFails(getDocs(collection(database("sender"), "emergencyEvents")));
+  await assertFails(getDocs(query(collection(database("sender"), "emergencyEvents"),
+    where("ownerId", "==", "someoneElse"))));
+  await assertFails(getDocs(query(collection(database("recipient"), "emergencyEvents"),
+    where("recipientIds", "array-contains", "recipient"))));
+});
+
+test("a recipient can still get an event by id", async () => {
+  await assertSucceeds(getDoc(reference("recipient", eventPath)));
+});
+
+test("recipient cannot change the sender name on a notification", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), noticePath), {senderName: "Sam"});
+  });
+  await assertFails(updateDoc(reference("recipient", noticePath), {senderName: "Someone else"}));
+  await assertFails(updateDoc(reference("recipient", noticePath), {read: true, senderName: "X"}));
+  await assertSucceeds(updateDoc(reference("recipient", noticePath), {read: true}));
 });
