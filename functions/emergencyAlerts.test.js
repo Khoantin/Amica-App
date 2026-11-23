@@ -7,7 +7,7 @@ const REQUEST_ID = "12345678-1234-4123-8123-123456789abc";
 const EVENT_PATH = `emergencyEvents/sender_${REQUEST_ID}`;
 const NOTIFICATION_PATH = `users/recipient/emergencyNotifications/sender_${REQUEST_ID}`;
 class HttpsError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  constructor(code, message, details) { super(message); this.code = code; this.details = details; }
 }
 // Fake FCM: records every multicast; tokens listed in `dead` come back unregistered.
 function fakeMessaging({dead = [], throws = false} = {}) {
@@ -307,4 +307,145 @@ test("all tokens unregistered is recorded as failed", async () => {
   await f.send();
   assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "failed");
   assert.equal(f.records.has("users/recipient/devices/device0"), false);
+});
+
+// ---------------------------------------------------------------
+// E3a: delivery timeline, sender name, message override, reasons
+// ---------------------------------------------------------------
+
+const TIMELINE_PATH = `${EVENT_PATH}/recipients/recipient`;
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("a recipients timeline doc is created with the event", async () => {
+  const f = fixture(); await f.send();
+  const timeline = f.records.get(TIMELINE_PATH);
+  assert.deepEqual(Object.keys(timeline).sort(), ["deliveredAt", "pushStatus", "pushedAt", "recipientUid",
+    "respondedAt", "response", "seenAt", "updatedAt"]);
+  assert.equal(timeline.recipientUid, "recipient");
+  assert.ok(timeline.deliveredAt);
+  assert.equal(timeline.seenAt, null); assert.equal(timeline.response, null); assert.equal(timeline.respondedAt, null);
+  // No devices: the push outcome is mirrored onto the timeline.
+  assert.equal(timeline.pushStatus, "no_device"); assert.ok(timeline.pushedAt);
+});
+
+test("each recipient gets their own timeline doc, with the push outcome", async () => {
+  const f = fixture(); addSecondRecipient(f); withDevices(f, {recipient: ["r1"]});
+  await f.send(twoContacts);
+  assert.equal(f.records.get(TIMELINE_PATH).pushStatus, "sent");
+  assert.equal(f.records.get(`${EVENT_PATH}/recipients/recipient2`).pushStatus, "no_device");
+});
+
+test("a rejected alert creates no timeline docs", async () => {
+  const f = fixture(); f.records.get("users/recipient/emergencySettings/preset").receiveInApp = false;
+  await assert.rejects(() => f.send(), (error) => error.code === "failed-precondition");
+  assert.equal([...f.records.keys()].some((k) => k.includes("/recipients/")), false);
+});
+
+test("a timeline write failure doesn't fail the alert", async () => {
+  const f = fixture(); withDevices(f, {recipient: ["r1"]});
+  const realSet = f.records.set.bind(f.records);
+  f.records.set = (key, value) => {
+    if (key === TIMELINE_PATH && value.pushStatus) throw new Error("write failed");
+    return realSet(key, value);
+  };
+  assert.equal((await f.send()).duplicate, false);
+  assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "sent");
+});
+
+test("the notification stores the sender's trimmed display name only", async () => {
+  const f = fixture(); f.records.get("users/sender").displayName = "  Sam Rivera  ";
+  f.records.get("users/sender").phoneNumber = "+17805550100";
+  await f.send();
+  const notice = f.records.get(NOTIFICATION_PATH);
+  assert.equal(notice.senderName, "Sam Rivera");
+  assert.ok(!JSON.stringify(notice).includes("+1780"));
+});
+
+test("a long sender name is cut to 80 characters without splitting an emoji", async () => {
+  const f = fixture(); f.records.get("users/sender").displayName = "a".repeat(79) + "😀😀";
+  await f.send();
+  assert.equal(f.records.get(NOTIFICATION_PATH).senderName, "a".repeat(79) + "😀");
+});
+
+test("a missing display name is stored as an empty sender name", async () => {
+  const f = fixture(); await f.send();
+  assert.equal(f.records.get(NOTIFICATION_PATH).senderName, "");
+});
+
+const withMessage = (message, extra = {}) => ({data: {requestId: REQUEST_ID, contactIds: ["contact1"], message, ...extra}});
+
+test("a message override is used for this alert only", async () => {
+  const f = fixture(); await f.send(withMessage("  Call me now  "));
+  assert.equal(f.records.get(EVENT_PATH).message, "Call me now");
+  assert.equal(f.records.get(NOTIFICATION_PATH).message, "Call me now");
+  assert.equal(f.records.get("users/sender/emergencySettings/preset").message, "TEST: Please check on me.");
+});
+
+test("an override works even without a saved message", async () => {
+  const f = fixture(); f.records.get("users/sender/emergencySettings/preset").message = " ";
+  assert.equal((await f.send(withMessage("Help"))).duplicate, false);
+});
+
+for (const [label, message] of [["blank", "   "], ["too long", "x".repeat(1001)], ["not text", 42]]) {
+  test(`a ${label} message override is rejected without writes`, async () =>
+    expectDenied(fixture(), "invalid-argument", withMessage(message)));
+}
+
+test("an explicit null message means the saved message", async () => {
+  const f = fixture(); await f.send(withMessage(null));
+  assert.equal(f.records.get(EVENT_PATH).message, "TEST: Please check on me.");
+});
+
+test("retrying with the same override is a duplicate", async () => {
+  const f = fixture(); await f.send(withMessage("Call me"));
+  assert.equal((await f.send(withMessage("Call me"))).duplicate, true);
+});
+
+test("a retry can't change or drop the override", async () => {
+  const f = fixture(); await f.send(withMessage("Call me"));
+  await expectDenied(f, "failed-precondition", withMessage("Something else"));
+  await expectDenied(f, "failed-precondition");
+});
+
+test("a retry can't add an override to an alert sent with the saved message", async () => {
+  const f = fixture(); await f.send();
+  await expectDenied(f, "failed-precondition", withMessage("Call me"));
+});
+
+test("a retry still matches after the saved message changes", async () => {
+  const f = fixture(); await f.send();
+  f.records.get("users/sender/emergencySettings/preset").message = "New preset";
+  assert.equal((await f.send()).duplicate, true);
+});
+
+async function expectReason(f, contactId, reason, overrides = {}) {
+  const before = [...f.records.entries()];
+  await assert.rejects(() => f.send(overrides), (error) => {
+    assert.equal(error.code, "failed-precondition");
+    assert.deepEqual(plain(error.details), {contactId, reason});
+    return true;
+  });
+  assert.deepEqual([...f.records.entries()], before, "all or nothing");
+}
+const contact1 = (f) => f.records.get("users/sender/trustedContacts/contact1");
+
+test("reason not_emergency_contact", async () => { const f = fixture(); contact1(f).emergencyContact = false; await expectReason(f, "contact1", "not_emergency_contact"); });
+test("reason not_emergency_contact for a deleted contact", async () => expectReason(fixture(), "gone", "not_emergency_contact", {data: {requestId: REQUEST_ID, contactIds: ["gone"]}}));
+test("reason in_app_off", async () => { const f = fixture(); contact1(f).emergencyInAppOptIn = false; await expectReason(f, "contact1", "in_app_off"); });
+test("reason not_linked", async () => { const f = fixture(); delete contact1(f).linkedUserId; await expectReason(f, "contact1", "not_linked"); });
+test("reason not_linked for a self-link", async () => { const f = fixture(); contact1(f).linkedUserId = "sender"; await expectReason(f, "contact1", "not_linked"); });
+test("reason recipient_inactive", async () => { const f = fixture(); f.records.get("users/recipient").accountStatus = "suspended"; await expectReason(f, "contact1", "recipient_inactive"); });
+test("reason recipient_inactive for a missing profile", async () => { const f = fixture(); f.records.delete("users/recipient"); await expectReason(f, "contact1", "recipient_inactive"); });
+test("reason recipient_not_receiving", async () => { const f = fixture(); f.records.get("users/recipient/emergencySettings/preset").receiveInApp = false; await expectReason(f, "contact1", "recipient_not_receiving"); });
+
+test("a recipient refusal names the contact the sender chose for them", async () => {
+  const f = fixture(); addSecondRecipient(f);
+  f.records.get("users/recipient2").accountStatus = "disabled";
+  await expectReason(f, "contact2", "recipient_inactive", twoContacts);
+});
+
+test("the first ineligible contact is named, and nothing is created", async () => {
+  const f = fixture(); addSecondRecipient(f);
+  f.records.get("users/sender/trustedContacts/contact2").emergencyInAppOptIn = false;
+  await expectReason(f, "contact2", "in_app_off", twoContacts);
 });
