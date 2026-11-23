@@ -20,6 +20,8 @@ import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
+import com.example.androidapp.data.isLinkNeedsVerification
+import com.example.androidapp.pages.emailverification.VerifyEmailCard
 import com.example.androidapp.pages.contacts.ContactLinkSection
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -59,6 +61,7 @@ fun EmergencySetupScreen(
     var generation by remember { mutableStateOf(0) }
     var activeUid by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
+    var needsVerification by remember { mutableStateOf(false) }
 
     val dirty =
         loaded && (selectedIds != savedIds || message != savedMessage)
@@ -98,6 +101,7 @@ fun EmergencySetupScreen(
             error = null
             notice = null
             showDiscard = false
+            needsVerification = false
             loading = uid != null
 
             fun isCurrent(): Boolean =
@@ -203,7 +207,12 @@ fun EmergencySetupScreen(
             linkRepository.link(contactId) { result ->
                 if (!isCurrent()) return@link
                 result.onSuccess { refresh(it.message) }
-                    .onFailure { saving = false; error = it.toContactLinkMessage() }
+                    .onFailure {
+                        saving = false
+                        // The verify card explains this and offers the fix.
+                        if (it.isLinkNeedsVerification()) needsVerification = true
+                        else error = it.toContactLinkMessage()
+                    }
             }
         } else {
             linkRepository.unlink(contactId) { result ->
@@ -275,6 +284,12 @@ fun EmergencySetupScreen(
         )
 
         Text("Choose trusted contacts and prepare your help message.")
+
+        VerifyEmailCard(
+            forceShow = needsVerification,
+            onVerified = { needsVerification = false }
+        )
+
         OutlinedButton(
             onClick = onOpenInbox,
             enabled = !saving && !dirty,

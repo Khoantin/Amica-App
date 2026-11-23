@@ -39,6 +39,11 @@ class ContactLinkRepository(
     }
 }
 
+/** The link failed because the caller's own email isn't verified: show the verify card. */
+fun Throwable.isLinkNeedsVerification(): Boolean =
+    this is FirebaseFunctionsException &&
+            EmailVerificationLogic.isLinkNeedsVerification(code.name, message)
+
 fun Throwable.toContactLinkMessage(): String {
     if (this !is FirebaseFunctionsException) return "Couldn't reach the server. Check your connection and try again."
     return when (code) {

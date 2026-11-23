@@ -5,6 +5,7 @@ import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
+import com.example.androidapp.data.isLinkNeedsVerification
 import com.example.androidapp.data.toFriendlyFirestoreMessage
 import java.util.UUID
 import androidx.compose.runtime.getValue
@@ -53,6 +54,9 @@ class ContactsViewModel : ViewModel() {
         private set
     var linkNotice by mutableStateOf<String?>(null)
         private set
+    /** The link function saw an unverified email; keep the verify card up. */
+    var needsEmailVerification by mutableStateOf(false)
+        private set
     var searchQuery by mutableStateOf("")
         private set
     var selectedTab by mutableStateOf(0)
@@ -92,6 +96,7 @@ class ContactsViewModel : ViewModel() {
             saving = false
             operationError = null
             linkNotice = null
+            needsEmailVerification = false
             searchQuery = ""
             selectedTab = 0
             clearDraft()
@@ -319,7 +324,15 @@ class ContactsViewModel : ViewModel() {
         if (link) {
             linkRepository.link(id) { result ->
                 result.onSuccess { finish(it.message, null) }
-                    .onFailure { finish(null, it.toContactLinkMessage()) }
+                    .onFailure {
+                        if (it.isLinkNeedsVerification() && generation == version) {
+                            // The verify card explains it and offers the fix.
+                            needsEmailVerification = true
+                            finish(null, null)
+                        } else {
+                            finish(null, it.toContactLinkMessage())
+                        }
+                    }
             }
         } else {
             linkRepository.unlink(id) { result ->
@@ -328,6 +341,8 @@ class ContactsViewModel : ViewModel() {
             }
         }
     }
+
+    fun emailVerified() { needsEmailVerification = false }
 
     fun discardDraft() { if (!saving) clearDraft() }
     private fun markChanged() {
