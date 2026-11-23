@@ -21,10 +21,12 @@ function fixture({throwsPush = false} = {}) {
       status: "active", message: "TEST", location: {latitude: 53, longitude: -113}, startedAt: "original"}],
     [NOTICE, {eventId: EVENT_ID, senderUid: "sender", type: "emergency_button", message: "TEST",
       read: true, createdAt: "original", location: {latitude: 53, longitude: -113}}],
+    ["users/recipient", {role: "user", accountStatus: "active"}],
   ]);
   let writes = 0;
   function ref(p) {
     return {path: p, collection: (name) => coll(`${p}/${name}`),
+      async get() { const data = records.get(p); return {exists: !!data, get: (key) => data?.[key]}; },
       async update(data) { assert.ok(records.has(p)); records.set(p, {...records.get(p), ...data}); },
       async delete() { records.delete(p); }};
   }
@@ -56,7 +58,7 @@ function fixture({throwsPush = false} = {}) {
       if (name === "firebase-functions/v2/https") return {onCall: (_, handler) => handler, HttpsError};
       if (name === "firebase-admin/firestore") return {getFirestore: () => db, FieldValue: {serverTimestamp: () => "cancel-time"}};
       if (name === "firebase-admin/messaging") return {getMessaging: () => messaging};
-      if (name === "firebase-functions/logger") return {error() {}};
+      if (name === "firebase-functions/logger") return {error() {}, warn() {}};
       if (name === "./emergencyPush") return load("emergencyPush.js");
       throw new Error(name);
     }};
@@ -148,6 +150,14 @@ test("a push failure doesn't fail the cancellation", async () => {
   assert.equal((await f.cancel()).state, "cancelled");
   assert.equal(f.records.get(EVENT).status, "cancelled");
   assert.equal(f.records.get(NOTICE).cancelPushStatus, "failed");
+});
+
+test("a recipient suspended since the alert gets no cancellation push", async () => {
+  const f = fixture(); f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
+  f.records.get("users/recipient").accountStatus = "suspended";
+  assert.equal((await f.cancel()).state, "cancelled");
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.records.get(NOTICE).cancelPushStatus, "inactive");
 });
 
 test("a denied cancellation sends no push", async () => {

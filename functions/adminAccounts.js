@@ -236,6 +236,19 @@ async function syncAuth(targetUid, newStatus) {
   }
 }
 
+// A deactivated account's phones must stop receiving emergency pushes.
+// Best effort: emergencyPush also skips non-active recipients, so a failure
+// here is logged and never fails the status change. Runs on repeat calls too.
+async function removePushDevices(targetRef) {
+  try {
+    const devices = await targetRef.collection("devices").get();
+    await Promise.all(devices.docs.map((doc) => doc.ref.delete()));
+  } catch (error) {
+    logger.error("Account status saved but removing push devices failed.",
+      {code: String(error?.code || "unknown")});
+  }
+}
+
 exports.setAccountStatus = onCall(options, async (request) => {
   let statusSaved = false;
 
@@ -321,6 +334,8 @@ exports.setAccountStatus = onCall(options, async (request) => {
     });
 
     statusSaved = true;
+
+    if (newStatus !== "active") await removePushDevices(targetRef);
 
     let authUserFound = true;
 

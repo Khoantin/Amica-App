@@ -29,6 +29,7 @@ function createFakes({
   authFailures = 0,
   authMissing = false,
   activeAdminQueryOverride = null,
+  devicesFail = false,
 } = {}) {
   const store = new Map();
   for (const [id, data] of Object.entries(users)) {
@@ -38,7 +39,7 @@ function createFakes({
     store.set(docPath, {...data});
   }
 
-  const log = {selects: [], commits: 0, authCalls: []};
+  const log = {selects: [], commits: 0, authCalls: [], errors: []};
   let autoId = 0;
   let remainingAuthFailures = authFailures;
 
@@ -53,6 +54,7 @@ function createFakes({
 
     return {
       id,
+      ref: docRef(docPath),
       exists: data !== undefined,
       data: () => (visible ? {...visible} : undefined),
       get: (field) => (visible ? visible[field] : undefined),
@@ -65,6 +67,10 @@ function createFakes({
       path: docPath,
       id: docPath.split("/").pop(),
       get: async () => snapshotFor(docPath),
+      collection: (name) => collection(`${docPath}/${name}`),
+      delete: async () => {
+        store.delete(docPath);
+      },
     };
   }
 
@@ -91,7 +97,12 @@ function createFakes({
         return next({fields});
       },
       limit: (max) => next({max}),
-      get: async () => runQuery(collectionPath, state),
+      get: async () => {
+        if (devicesFail && collectionPath.endsWith("/devices")) {
+          throw Object.assign(new Error("Firestore unavailable"), {code: "unavailable"});
+        }
+        return runQuery(collectionPath, state);
+      },
     };
   }
 
@@ -217,7 +228,10 @@ function load(config) {
         return {getAuth: () => fakes.auth};
       }
       if (name === "firebase-functions/logger") {
-        return {error: () => {}, warn: () => {}};
+        return {
+          error: (text, fields) => fakes.log.errors.push(plain({text, fields})),
+          warn: () => {},
+        };
       }
       throw new Error(`Unexpected dependency: ${name}`);
     },
@@ -738,6 +752,64 @@ test("status: a profile with no Auth user is still updated", async () => {
   assert.equal(result.authUserFound, false);
   assert.equal(store.get("users/user-1").accountStatus, "suspended");
   assert.equal(auditRecords(store).length, 1);
+});
+
+// =================================================================
+// setAccountStatus: push devices
+// =================================================================
+
+const deviceDocs = {
+  "users/user-1/devices/phone": {token: "t1", platform: "android"},
+  "users/user-1/devices/tablet": {token: "t2", platform: "android"},
+  "users/user-2/devices/phone": {token: "other", platform: "android"},
+};
+const deviceKeys = (store) => [...store.keys()].filter((key) => key.includes("/devices/")).sort();
+
+for (const newStatus of ["suspended", "disabled"]) {
+  test(`status: ${newStatus} removes only the target's push devices`, async () => {
+    const {handlers, store} = load({users: baseUsers(), docs: deviceDocs});
+    await handlers.setAccountStatus(statusRequest({newStatus}));
+    assert.deepEqual(deviceKeys(store), ["users/user-2/devices/phone"]);
+  });
+}
+
+test("status: reactivating keeps push devices", async () => {
+  const users = baseUsers();
+  users["user-1"].accountStatus = "suspended";
+  const {handlers, store} = load({users, docs: deviceDocs});
+  await handlers.setAccountStatus(statusRequest({newStatus: "active"}));
+  assert.equal(deviceKeys(store).length, 3);
+});
+
+test("status: repeating a suspension still removes devices registered since", async () => {
+  const users = baseUsers();
+  users["user-1"].accountStatus = "suspended";
+  const {handlers, store} = load({users, docs: deviceDocs});
+  const result = await handlers.setAccountStatus(statusRequest());
+  assert.equal(result.changed, false);
+  assert.deepEqual(deviceKeys(store), ["users/user-2/devices/phone"]);
+});
+
+test("status: a device cleanup failure is logged and never fails the change", async () => {
+  const {handlers, store, log} = load({users: baseUsers(), docs: deviceDocs, devicesFail: true});
+  const result = await handlers.setAccountStatus(statusRequest());
+
+  assert.equal(result.saved, true);
+  assert.equal(store.get("users/user-1").accountStatus, "suspended");
+  assert.equal(log.authCalls.length, 2, "Auth is still synced");
+  assert.deepEqual(log.errors, [{
+    text: "Account status saved but removing push devices failed.",
+    fields: {code: "unavailable"},
+  }]);
+});
+
+test("status: a rejected change removes no devices", async () => {
+  const {handlers, store} = load({users: baseUsers(), docs: deviceDocs});
+  await expectCode(
+    handlers.setAccountStatus({...statusRequest(), auth: {uid: "support-1"}}),
+    "permission-denied"
+  );
+  assert.equal(deviceKeys(store).length, 3);
 });
 
 // =================================================================

@@ -8,10 +8,14 @@ const DEAD_TOKEN_CODES = new Set([
   "messaging/invalid-registration-token",
 ]);
 
+// Matches the roles the app can sign in as (roleHome).
+const VALID_ROLES = new Set(["user", "support", "admin"]);
+
 /**
  * Best-effort, disguise-safe push to every device of every recipient.
  * The payload is data-only and holds just {type}: no event id, uid, name,
- * message or location. Never throws. Records the outcome on each
+ * message or location. Recipients whose profile isn't an active, known role
+ * are skipped ("inactive"). Never throws. Records the outcome on each
  * recipient's emergencyNotifications/{eventId} doc for the delivery timeline.
  */
 async function pushToRecipients({recipients, eventId, type, statusField, timeField}) {
@@ -22,12 +26,18 @@ async function pushToRecipients({recipients, eventId, type, statusField, timeFie
     let status = "failed";
 
     try {
-      const devices = await user.collection("devices").get();
-      const targets = devices.docs
+      // A suspended, disabled or broken account gets no push, even if a
+      // device doc survived the status change.
+      const profile = await user.get();
+      const active = profile.exists && VALID_ROLES.has(profile.get("role")) &&
+        profile.get("accountStatus") === "active";
+      const targets = !active ? [] : (await user.collection("devices").get()).docs
         .map((doc) => ({ref: doc.ref, token: doc.get("token")}))
         .filter((device) => typeof device.token === "string" && device.token.length > 0);
 
-      if (targets.length === 0) {
+      if (!active) {
+        status = "inactive";
+      } else if (targets.length === 0) {
         status = "no_device";
       } else {
         const response = await getMessaging().sendEachForMulticast({
@@ -36,6 +46,13 @@ async function pushToRecipients({recipients, eventId, type, statusField, timeFie
           android: {priority: "high"},
         });
         status = response.successCount > 0 ? "sent" : "failed";
+
+        // Only FCM's reason is logged, never the token, uid or event id.
+        response.responses.forEach((result, index) => {
+          if (result.success) return;
+          const message = String(result.error?.message || "").split(targets[index].token).join("[token]");
+          logger.warn("Emergency push token rejected.", {code: String(result.error?.code || "unknown"), message});
+        });
 
         await Promise.all(response.responses.map((result, index) =>
           !result.success && DEAD_TOKEN_CODES.has(result.error?.code) ?

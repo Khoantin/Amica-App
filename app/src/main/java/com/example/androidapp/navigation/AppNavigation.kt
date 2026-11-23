@@ -111,6 +111,26 @@ import com.example.androidapp.pages.staffmessaging.StaffInboxPage
 import com.example.androidapp.pages.staffmessaging.StaffInboxViewModel
 import com.example.androidapp.pages.staffmessaging.StaffThreadPage
 import com.example.androidapp.pages.staffmessaging.StaffThreadViewModel
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+
+/**
+ * Clears the local passcode and settings, removes this phone's push token
+ * while still signed in, then signs out. Logout runs in `finally`, so leaving
+ * the screen mid-unregister can never leave the account signed in without a
+ * passcode.
+ */
+private suspend fun safeSignOut(appContext: Context) {
+    try {
+        LocalPasswordRepository(appContext).clearPassword()
+        appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        PushRegistration.unregisterBeforeSignOut()
+    } finally {
+        AuthRepository().logout()
+    }
+}
+
 @Composable
 fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
@@ -797,12 +817,36 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         }
                     }
 
+                    val roleHomeScope = rememberCoroutineScope()
+                    val roleHomeContext = LocalContext.current.applicationContext
+                    var signingOut by remember { mutableStateOf(false) }
+
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
                         if (error != null) {
-                            Text(error!!)
+                            // Without a way out, a suspended account would stay signed in here.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(error!!)
+                                Button(
+                                    onClick = {
+                                        signingOut = true
+                                        roleHomeScope.launch {
+                                            try {
+                                                safeSignOut(roleHomeContext)
+                                            } finally {
+                                                mainNavController.navigate("weather") {
+                                                    popUpTo(mainNavController.graph.id) { inclusive = true }
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !signingOut,
+                                    modifier = Modifier.padding(top = 16.dp)
+                                ) { Text("Sign out") }
+                            }
                         } else {
                             CircularProgressIndicator()
                         }
@@ -1539,37 +1583,10 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                             scope.launch {
                                 try {
-                                    LocalPasswordRepository(
-                                        appContext
-                                    ).clearPassword()
-
-                                    appContext
-                                        .getSharedPreferences(
-                                            "app_settings",
-                                            Context.MODE_PRIVATE
-                                        )
-                                        .edit()
-                                        .clear()
-                                        .commit()
-
-                                    // Remove this phone's push token while still signed in.
-                                    PushRegistration.unregisterBeforeSignOut()
+                                    safeSignOut(appContext)
                                 } finally {
-                                    // Runs even if the screen leaves mid-unregister, so the
-                                    // passcode is never cleared while the account stays signed in.
-                                    AuthRepository()
-                                        .logout()
-
-                                    mainNavController.navigate(
-                                        "weather"
-                                    ) {
-
-                                        popUpTo(
-                                            mainNavController.graph.id
-                                        ) {
-                                            inclusive = true
-                                        }
-
+                                    mainNavController.navigate("weather") {
+                                        popUpTo(mainNavController.graph.id) { inclusive = true }
                                         launchSingleTop = true
                                     }
                                 }

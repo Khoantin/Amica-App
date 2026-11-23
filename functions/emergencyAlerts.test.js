@@ -16,21 +16,27 @@ function fakeMessaging({dead = [], throws = false} = {}) {
     sent.push(JSON.parse(JSON.stringify(message)));
     if (throws) throw Object.assign(new Error("FCM unavailable"), {code: "messaging/internal-error"});
     const responses = message.tokens.map((token) => dead.includes(token) ?
-      {success: false, error: {code: "messaging/registration-token-not-registered"}} : {success: true});
+      {success: false, error: {code: "messaging/registration-token-not-registered",
+        message: `Requested entity was not found for ${token}.`}} : {success: true});
     return {successCount: responses.filter((r) => r.success).length, responses};
   }};
 }
 function fixture({push = {}} = {}) {
   const messaging = fakeMessaging(push);
+  const logs = [];
   const records = new Map([
     ["users/sender", {accountStatus: "active"}],
     ["users/sender/emergencySettings/preset", {message: "TEST: Please check on me.", receiveInApp: false}],
     ["users/sender/trustedContacts/contact1", {linkedUserId: "recipient", emergencyContact: true, emergencyInAppOptIn: true}],
-    ["users/recipient", {accountStatus: "active"}],
+    ["users/recipient", {role: "user", accountStatus: "active"}],
     ["users/recipient/emergencySettings/preset", {message: "My preset", receiveInApp: true}],
   ]);
   function reference(documentPath) {
     return {path: documentPath, collection: (name) => collectionRef(`${documentPath}/${name}`),
+      async get() {
+        const value = records.get(documentPath);
+        return {exists: records.has(documentPath), get: (field) => value?.[field]};
+      },
       async update(value) {
         assert.ok(records.has(documentPath), "update of a missing document");
         records.set(documentPath, {...records.get(documentPath), ...value});
@@ -72,7 +78,8 @@ function fixture({push = {}} = {}) {
       if (name === "firebase-admin/firestore") return {getFirestore: () => db,
         FieldValue: {serverTimestamp: () => ({toMillis: () => Date.now()})}};
       if (name === "firebase-admin/messaging") return {getMessaging: () => messaging};
-      if (name === "firebase-functions/logger") return {error() {}};
+      if (name === "firebase-functions/logger") return {error() {},
+        warn: (text, fields) => logs.push(JSON.parse(JSON.stringify({text, fields})))};
       if (name === "./emergencyPush") return load("emergencyPush.js");
       throw new Error(`Unexpected import: ${name}`);
     }};
@@ -81,7 +88,7 @@ function fixture({push = {}} = {}) {
     return sandbox.module.exports;
   }
   const sandbox = {exports: load("emergencyAlerts.js")};
-  return {records, messaging, send: (overrides = {}) => sandbox.exports.sendEmergencyInAppAlert({
+  return {records, messaging, logs, loadPush: () => load("emergencyPush.js"), send: (overrides = {}) => sandbox.exports.sendEmergencyInAppAlert({
     auth: {uid: "sender"}, data: {requestId: REQUEST_ID, contactIds: ["contact1"]}, ...overrides,
   })};
 }
@@ -182,7 +189,7 @@ function withDevices(f, devices) {
 }
 function addSecondRecipient(f) {
   f.records.set("users/sender/trustedContacts/contact2", {linkedUserId: "recipient2", emergencyContact: true, emergencyInAppOptIn: true});
-  f.records.set("users/recipient2", {accountStatus: "active"});
+  f.records.set("users/recipient2", {role: "support", accountStatus: "active"});
   f.records.set("users/recipient2/emergencySettings/preset", {message: "x", receiveInApp: true});
 }
 const twoContacts = {data: {requestId: REQUEST_ID, contactIds: ["contact1", "contact2"]}};
@@ -245,6 +252,54 @@ test("unregistered tokens are deleted and live ones kept", async () => {
   assert.equal(f.records.has("users/recipient/devices/device0"), false);
   assert.equal(f.records.get("users/recipient/devices/device1").token, "live");
   assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "sent");
+});
+
+test("rejected tokens log FCM's code and message only", async () => {
+  const f = fixture({push: {dead: ["stale-token-xyz"]}}); withDevices(f, {recipient: ["stale-token-xyz", "live"]});
+  await f.send();
+  assert.deepEqual(f.logs, [{text: "Emergency push token rejected.", fields: {
+    code: "messaging/registration-token-not-registered",
+    message: "Requested entity was not found for [token].",
+  }}]);
+  const serialized = JSON.stringify(f.logs);
+  for (const secret of ["stale-token-xyz", "live", "recipient", "sender", REQUEST_ID]) {
+    assert.ok(!serialized.includes(secret), `log leaked ${secret}`);
+  }
+});
+
+// The alert's own transaction already rejects inactive recipients, so these
+// call pushToRecipients directly to cover a status change after the commit.
+async function pushDirect(f, recipients) {
+  const push = f.loadPush();
+  await push.pushToRecipients({recipients, eventId: `sender_${REQUEST_ID}`,
+    type: "emergency_alert", statusField: "pushStatus", timeField: "pushedAt"});
+}
+for (const [label, profile] of [
+  ["suspended", {role: "user", accountStatus: "suspended"}],
+  ["disabled", {role: "support", accountStatus: "disabled"}],
+  ["unknown-role", {role: "legacy", accountStatus: "active"}],
+  ["role-less", {accountStatus: "active"}],
+  ["missing", null],
+]) {
+  test(`a ${label} recipient gets no push and is recorded as inactive`, async () => {
+    const f = fixture(); withDevices(f, {recipient: ["r1"]});
+    f.records.set(NOTIFICATION_PATH, {read: false});
+    if (profile) f.records.set("users/recipient", profile); else f.records.delete("users/recipient");
+    await pushDirect(f, ["recipient"]);
+    assert.equal(f.messaging.sent.length, 0);
+    assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "inactive");
+    assert.equal(f.records.get("users/recipient/devices/device0").token, "r1", "devices are left alone");
+  });
+}
+test("an inactive recipient doesn't block pushes to active ones", async () => {
+  const f = fixture(); addSecondRecipient(f); withDevices(f, {recipient: ["r1"], recipient2: ["r2"]});
+  f.records.set(NOTIFICATION_PATH, {read: false});
+  f.records.set(`users/recipient2/emergencyNotifications/sender_${REQUEST_ID}`, {read: false});
+  f.records.get("users/recipient").accountStatus = "suspended";
+  await pushDirect(f, ["recipient", "recipient2"]);
+  assert.deepEqual(f.messaging.sent.flatMap((m) => m.tokens), ["r2"]);
+  assert.equal(f.records.get(NOTIFICATION_PATH).pushStatus, "inactive");
+  assert.equal(f.records.get(`users/recipient2/emergencyNotifications/sender_${REQUEST_ID}`).pushStatus, "sent");
 });
 
 test("all tokens unregistered is recorded as failed", async () => {
