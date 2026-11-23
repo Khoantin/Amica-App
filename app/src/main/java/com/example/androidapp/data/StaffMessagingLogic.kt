@@ -59,8 +59,7 @@ object StaffMessagingLogic {
     const val TEXT_MAX = 2000
 
     /** How support staff see every admin. Admins never learn which admin wrote. */
-    const val ADMIN_LABEL_FOR_SUPPORT = "D.E.A.L.S. Administrator"
-    const val ADMIN_LABEL_FOR_ADMIN = "Administration"
+    const val ADMIN_LABEL = "Amica Administrator"
 
     /** Trimmed text when it can be sent (same rule as sendStaffMessage), else null. */
     fun sendableText(draft: String): String? =
@@ -68,15 +67,13 @@ object StaffMessagingLogic {
 
     fun senderLabel(senderRole: String, viewerRole: String, supportName: String): String =
         when {
-            senderRole == ADMIN && viewerRole == ADMIN -> ADMIN_LABEL_FOR_ADMIN
-            senderRole == ADMIN -> ADMIN_LABEL_FOR_SUPPORT
+            senderRole == ADMIN -> ADMIN_LABEL
             viewerRole == SUPPORT -> "You"
             else -> supportName.ifBlank { "Support staff" }
         }
 
-    /** Inbox preview for admins: "You:" when an admin sent the last message. */
     fun adminPreview(thread: StaffThread): String =
-        if (thread.lastSenderRole == ADMIN) "You: ${thread.lastMessagePreview}"
+        if (thread.lastSenderRole == ADMIN) "$ADMIN_LABEL: ${thread.lastMessagePreview}"
         else thread.lastMessagePreview
 
     fun unreadFor(thread: StaffThread, viewerRole: String): Int =

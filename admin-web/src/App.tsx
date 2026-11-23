@@ -1,16 +1,18 @@
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
+  browserSessionPersistence,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signOut,
-  type User,
 } from "firebase/auth";
 
 import { httpsCallable } from "firebase/functions";
 
 import { auth, functions } from "./lib/firebase";
+import { watchAdminInactivity } from "./lib/adminInactivity";
 import DashboardPage from "./pages/DashboardPage";
 
 import "./App.css";
@@ -19,27 +21,53 @@ type AuthStatus = "checking" | "loggedOut" | "authorized";
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus>("checking");
-  const [admin, setAdmin] = useState<User | null>(null);
+  const authCheck = useRef(0);
+  const logoutState = useRef<"pending" | "failed" | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [logoutPending, setLogoutPending] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
+
+  const handleLogout = useCallback(async (message = "") => {
+    if (logoutState.current === "pending") return;
+    logoutState.current = "pending";
+    authCheck.current++;
+    setStatus("loggedOut");
+    setPassword("");
+    setError(message);
+    setLogoutPending(true);
+
+    try {
+      await signOut(auth);
+      logoutState.current = null;
+      setLogoutFailed(false);
+    } catch (err) {
+      console.error("Logout failed:", err);
+      logoutState.current = "failed";
+      setError("Unable to sign out. Please try again.");
+      setLogoutFailed(true);
+    } finally {
+      setLogoutPending(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let currentCheck = 0;
-
+    let observing = true;
     const unsubscribe = onAuthStateChanged(
       auth,
       async (user) => {
-        const checkId = ++currentCheck;
+        if (!observing) return;
+        const checkId = ++authCheck.current;
 
         if (!user) {
-          setAdmin(null);
           setStatus("loggedOut");
           return;
         }
+        if (logoutState.current) return;
 
         setStatus("checking");
         setError("");
@@ -54,9 +82,8 @@ export default function App() {
 
           await checkAdmin({});
 
-          if (checkId !== currentCheck) return;
+          if (!observing || checkId !== authCheck.current) return;
 
-          setAdmin(user);
           setStatus("authorized");
         } catch (err) {
           console.error(
@@ -64,33 +91,49 @@ export default function App() {
             err
           );
 
-          if (checkId !== currentCheck) return;
-
-          setAdmin(null);
-          setStatus("loggedOut");
-
-          setError(
-            "An active administrator account is required."
-          );
-
-          await signOut(auth);
+          if (!observing || checkId !== authCheck.current) return;
+          await handleLogout("An active administrator account is required.");
         }
       }
     );
 
     return () => {
-      currentCheck++;
+      observing = false;
       unsubscribe();
     };
-  }, []);
+  }, [handleLogout]);
+
+  useEffect(() => {
+    if (status !== "authorized") return;
+    return watchAdminInactivity(document, () => {
+      void handleLogout("Signed out after 15 minutes of inactivity.");
+    });
+  }, [status, handleLogout]);
 
   async function handleLogin(
     e: FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
+    if (loading || logoutState.current) return;
 
     setError("");
     setLoading(true);
+
+    try {
+      // Firebase can initialize in memory when session storage is unavailable.
+      // Verify it is writable before sending credentials to Firebase.
+      const storage = window.sessionStorage;
+      const probe = "amica-admin:session-check";
+      storage.setItem(probe, "1");
+      storage.removeItem(probe);
+      await setPersistence(auth, browserSessionPersistence);
+    } catch (err) {
+      console.error("Session persistence configuration failed:", err);
+      setPassword("");
+      setError("Unable to start a browser session. Enable session storage and try again.");
+      setLoading(false);
+      return;
+    }
 
     try {
       await signInWithEmailAndPassword(
@@ -114,20 +157,6 @@ export default function App() {
     }
   }
 
-  async function handleLogout() {
-    setAdmin(null);
-    setStatus("loggedOut");
-    setPassword("");
-    setError("");
-
-    try {
-      await signOut(auth);
-    } catch (err) {
-      console.error("Logout failed:", err);
-      setError("Unable to sign out. Please try again.");
-    }
-  }
-
   if (status === "checking") {
     return (
       <main className="auth-loading">
@@ -136,9 +165,9 @@ export default function App() {
     );
   }
 
-  if (status === "authorized" && admin) {
+  if (status === "authorized") {
     return (
-      <DashboardPage onLogout={handleLogout} />
+      <DashboardPage onLogout={() => handleLogout()} />
     );
   }
 
@@ -199,13 +228,18 @@ export default function App() {
           </p>
         )}
 
-        <button
+        {logoutFailed ? (
+          <button className="login-button" type="button" disabled={logoutPending}
+            onClick={() => void handleLogout()}>
+            Retry sign out
+          </button>
+        ) : <button
           className="login-button"
           type="submit"
-          disabled={loading}
+          disabled={loading || logoutPending}
         >
           {loading ? "Signing in..." : "Sign In"}
-        </button>
+        </button>}
 
         <p className="login-footer">
           Authorized administrators only

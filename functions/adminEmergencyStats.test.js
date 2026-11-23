@@ -15,12 +15,6 @@ const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
 const timestamp = (millis) => ({toMillis: () => millis});
 
-class FixedDate extends Date {
-  static now() {
-    return NOW;
-  }
-}
-
 // Fake Firestore: profiles can be read with get(), but event queries only
 // support count(). Reading event documents would throw and fail the test.
 function load({users = {}, events = []} = {}) {
@@ -36,7 +30,6 @@ function load({users = {}, events = []} = {}) {
             const actual = event[field];
             if (op === "==") return actual === value;
             if (op === ">=") return actual !== undefined && actual.toMillis() >= value.toMillis();
-            if (op === "<") return actual !== undefined && actual.toMillis() < value.toMillis();
             throw new Error(`Unexpected operator ${op}`);
           }));
           return {data: () => ({count: matches.length})};
@@ -60,7 +53,7 @@ function load({users = {}, events = []} = {}) {
 
   const sandbox = {
     exports: {},
-    Date: FixedDate,
+    Date: {now: () => NOW},
     require: (name) => {
       if (name === "firebase-functions/v2/https") {
         return {onCall: (_o, handler) => handler, HttpsError: TestHttpsError};
@@ -134,15 +127,6 @@ test("counts events by status, window and trigger", async () => {
     startedLast30Days: 5,
     cancelledLast30Days: 2,
     byTrigger: {emergency_button: 3, voice_duress: 2},
-    dailyActivity: [
-      {date: "2027-01-09", count: 0},
-      {date: "2027-01-10", count: 0},
-      {date: "2027-01-11", count: 0},
-      {date: "2027-01-12", count: 1},
-      {date: "2027-01-13", count: 0},
-      {date: "2027-01-14", count: 0},
-      {date: "2027-01-15", count: 1},
-    ],
     generatedAtMillis: NOW,
   });
 });
@@ -151,23 +135,6 @@ test("an empty collection returns zeros", async () => {
   const result = await load({users: ADMIN}).call("admin");
   assert.equal(result.activeNow + result.startedLast7Days + result.startedLast30Days +
     result.cancelledLast30Days + result.byTrigger.emergency_button + result.byTrigger.voice_duress, 0);
-  assert.equal(result.dailyActivity.length, 7);
-  assert.ok(result.dailyActivity.every(({count}) => count === 0));
-});
-
-test("daily activity counts UTC midnight in only the new bucket", async () => {
-  const today = Date.UTC(2027, 0, 15);
-  const firstDay = today - 6 * DAY;
-  const {call} = load({users: ADMIN, events: [
-    {startedAt: timestamp(firstDay - 1)},
-    {startedAt: timestamp(firstDay)},
-    {startedAt: timestamp(today - 1)},
-    {startedAt: timestamp(today)},
-    {startedAt: timestamp(today + DAY)},
-  ]});
-
-  const result = await call("admin");
-  assert.deepEqual(Array.from(result.dailyActivity, ({count}) => count), [1, 0, 0, 0, 0, 1, 1]);
 });
 
 test("returns only counts, never event details", async () => {
@@ -176,15 +143,9 @@ test("returns only counts, never event details", async () => {
 
   // JSON round-trip: the result object comes from the vm realm.
   const plain = JSON.parse(JSON.stringify(result));
-  assert.deepEqual(Object.keys(plain).sort(), ["activeNow", "byTrigger", "cancelledLast30Days", "dailyActivity",
+  assert.deepEqual(Object.keys(plain).sort(), ["activeNow", "byTrigger", "cancelledLast30Days",
     "generatedAtMillis", "startedLast30Days", "startedLast7Days"]);
   assert.deepEqual(Object.keys(plain.byTrigger).sort(), ["emergency_button", "voice_duress"]);
-  assert.equal(plain.dailyActivity.length, 7);
-  for (const bucket of plain.dailyActivity) {
-    assert.deepEqual(Object.keys(bucket).sort(), ["count", "date"]);
-    assert.match(bucket.date, /^\d{4}-\d{2}-\d{2}$/);
-    assert.equal(typeof bucket.count, "number");
-  }
   for (const value of [...Object.values(plain), ...Object.values(plain.byTrigger)]) {
     if (typeof value === "object") continue;
     assert.equal(typeof value, "number");
@@ -193,7 +154,7 @@ test("returns only counts, never event details", async () => {
   for (const secret of ["owner-secret", "recipient-secret", "help-secret", "53.5"]) {
     assert.ok(!serialized.includes(secret), `leaked ${secret}`);
   }
-  assert.equal(aggregations.length, 13, "six summary and seven daily count() aggregations, no document reads");
+  assert.equal(aggregations.length, 6, "six count() aggregations, no document reads");
 });
 
 test("query failures become a generic internal error", async () => {

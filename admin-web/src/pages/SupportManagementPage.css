@@ -60,6 +60,55 @@
   text-align: left;
 }
 
+.sm-inbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.sm-unread {
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--amica-peach);
+  color: #173b36;
+  font-size: 0.8rem;
+}
+
+.sm-preview,
+.sm-directory time {
+  display: block;
+  margin-top: 4px;
+  color: #526661;
+}
+
+.sm-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sm-directory time {
+  font-size: 0.825rem;
+}
+
+.sm-directory-picker {
+  border-top: 1px solid var(--amica-border);
+  padding-top: 12px;
+}
+
+.sm-directory-picker h4 {
+  margin: 0;
+}
+
+.sm-reminder {
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--amica-peach);
+  color: #173b36;
+}
+
 .sm-directory small {
   display: block;
   margin-top: 4px;
