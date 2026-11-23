@@ -6,7 +6,9 @@ import { auth, functions } from "../lib/firebase";
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
 import StatCard from "../components/StatCard";
+
 import AccountsPage from "./AccountsPage";
+import EmergenciesPage from "./EmergenciesPage";
 
 type DashboardStats = {
   totalAccounts: number;
@@ -121,8 +123,15 @@ export default function DashboardPage({
           adminEmail={auth.currentUser?.email ?? undefined}
         />
 
+        {/* Account Management */}
         {activePage === "accounts" ? (
           <AccountsPage />
+
+        /* Emergency Management */
+        ) : activePage === "emergencies" ? (
+          <EmergenciesPage />
+
+        /* Dashboard */
         ) : activePage === "dashboard" ? (
           <main
             style={{
@@ -299,10 +308,11 @@ export default function DashboardPage({
             </p>
           </main>
         ) : (
+          /* Other pages under development */
           <main style={{ padding: 32 }}>
             <div style={panelStyle}>
               <h2 style={{ color: "#173B36" }}>
-                {pageTitles[activePage]}
+                {pageTitles[activePage] || "Coming Soon"}
               </h2>
 
               <p style={{ color: "#75827E" }}>
@@ -357,3 +367,4 @@ const headingStyle = {
   marginBottom: 16,
   fontSize: 18,
 };
+
