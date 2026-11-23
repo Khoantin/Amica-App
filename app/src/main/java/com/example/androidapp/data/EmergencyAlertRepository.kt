@@ -77,7 +77,7 @@ object EmergencyPendingLocationCipher {
     fun decryptMessage(uid: String, requestId: String, encoded: String): String =
         decryptBytes("$uid:$requestId:message", encoded)
 
-    private fun encryptBytes(aad: String, plain: String): String {
+    internal fun encryptBytes(aad: String, plain: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))
         cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
@@ -86,7 +86,7 @@ object EmergencyPendingLocationCipher {
                 Base64.encodeToString(encrypted, Base64.NO_WRAP)
     }
 
-    private fun decryptBytes(aad: String, encoded: String): String {
+    internal fun decryptBytes(aad: String, encoded: String): String {
         val parts = encoded.split('.')
         check(parts.size == 2)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

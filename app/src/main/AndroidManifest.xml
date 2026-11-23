@@ -11,6 +11,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Emergency texts from the device (E4). Requested only in Emergency setup. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- SEND_SMS would otherwise imply telephony is required, hiding the app
+         from tablets. Without telephony, texts fall back to "Send by text instead". -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -64,6 +72,12 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- SmsManager sent/delivered results for emergency texts. Not exported:
+             only this app's explicit, immutable PendingIntents reach it. -->
+        <receiver
+            android:name=".data.EmergencySmsResultReceiver"
+            android:exported="false" />
 
         <service
             android:name=".security.voice.VoiceLocationService"
