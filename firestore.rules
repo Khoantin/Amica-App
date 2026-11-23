@@ -255,6 +255,8 @@ service cloud.firestore {
         allow create: if false;
 
         // Recipient may only mark an existing unread alert as read.
+        // pushStatus, pushedAt, cancelPushStatus and cancelPushedAt are
+        // written only by the backend; hasOnly(['read']) keeps them so.
         allow update: if isOwner(uid)
         && request.resource.data.diff(resource.data)
           .affectedKeys().hasOnly(['read'])
@@ -262,6 +264,24 @@ service cloud.firestore {
         && request.resource.data.read == true;
 
         allow delete: if false;
+      }
+
+      // PUSH DEVICES (one doc per app installation)
+      // The backend reads tokens to send disguise-safe emergency pushes and
+      // deletes ones FCM reports as unregistered. Nobody but the owner can
+      // read or write them.
+      match /devices/{deviceId} {
+        allow read, delete: if isOwner(uid);
+
+        allow create, update: if isOwner(uid)
+        && deviceId.size() <= 128
+        && request.resource.data.keys().hasAll(['token', 'platform', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 0
+        && request.resource.data.token.size() <= 4096
+        && request.resource.data.platform == 'android'
+        && request.resource.data.updatedAt == request.time;
       }
 
       // -------------------------------------------------------

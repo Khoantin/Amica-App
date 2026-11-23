@@ -551,8 +551,9 @@ fun EmergencySendScreen(
         )
 
         Text(
-            "In-app alerts only. Recipients must open their emergency inbox " +
-                    "and refresh. Location is optional. No phone push notification, SMS, or email is sent."
+            "Recipients get a discreet notification (it looks like a weather update) " +
+                    "and see your alert in their emergency inbox. Location is optional. " +
+                    "SMS and email are not sent yet."
         )
 
         if (sending || cancelling) {

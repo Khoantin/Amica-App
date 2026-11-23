@@ -58,6 +58,14 @@
         </activity>
 
         <service
+            android:name=".notifications.WeatherUpdateMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".security.voice.VoiceLocationService"
             android:exported="false"
             android:foregroundServiceType="location"

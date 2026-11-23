@@ -80,6 +80,9 @@ dependencies {
     implementation(
         libs.firebase.functions
     )
+    implementation(
+        libs.firebase.messaging
+    )
 
 
     // ---------------------------------------------------------

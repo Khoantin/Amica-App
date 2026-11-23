@@ -1,6 +1,7 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
+const {pushToRecipients} = require("./emergencyPush");
 
 function validDocumentId(value) {
   return typeof value === "string" && value.length > 0 &&
@@ -54,8 +55,9 @@ exports.sendEmergencyInAppAlert = onCall(
     const eventRef = db.collection("emergencyEvents").doc(eventId);
     const limitRef = db.collection("emergencyRateLimits").doc(uid);
 
+    let outcome;
     try {
-      return await db.runTransaction(async (transaction) => {
+      outcome = await db.runTransaction(async (transaction) => {
         const owner = await transaction.get(ownerRef);
         if (!owner.exists || owner.get("accountStatus") !== "active") {
           throw new HttpsError("permission-denied", "An active account is required.");
@@ -68,8 +70,8 @@ exports.sendEmergencyInAppAlert = onCall(
               JSON.stringify(parseLocation(previous.location)) !== JSON.stringify(location)) {
             throw new HttpsError("failed-precondition", "This request ID was already used for a different alert.");
           }
-          return {eventId, state: previous.status,
-            inAppRecordCount: previous.recipientIds.length, duplicate: true};
+          return {recipients: [], result: {eventId, state: previous.status,
+            inAppRecordCount: previous.recipientIds.length, duplicate: true}};
         }
         // A snapshot is device-reported, not proof of a verified current position.
         // Retrying may deliver an older snapshot; always retain its original time.
@@ -122,12 +124,21 @@ exports.sendEmergencyInAppAlert = onCall(
           });
         }
         transaction.set(limitRef, {lastCreatedAt: timestamp});
-        return {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false};
+        return {recipients,
+          result: {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false}};
       });
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Emergency in-app alert failed.", {code: String(error.code || "unknown")});
       throw new HttpsError("internal", "Could not confirm the alert. Retry the same request.");
     }
+
+    // Only after the commit, and never for a duplicate retry. Push is best
+    // effort: it can't fail or change the result of a confirmed alert.
+    if (!outcome.result.duplicate) {
+      await pushToRecipients({recipients: outcome.recipients, eventId, type: "emergency_alert",
+        statusField: "pushStatus", timeField: "pushedAt"}).catch(() => {});
+    }
+    return outcome.result;
   }
 );

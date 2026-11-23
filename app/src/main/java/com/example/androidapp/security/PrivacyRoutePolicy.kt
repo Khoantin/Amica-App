@@ -19,7 +19,10 @@ object PrivacyRoutePolicy {
             "accountSetup/contacts",
             "adminStaffMessages",
             "adminStaffThread/{supportUid}",
-            "supportStaffThread"
+            "supportStaffThread",
+            "emergencySetup",
+            "emergencySend",
+            "emergencyInbox"
         )
 
     fun levelFor(

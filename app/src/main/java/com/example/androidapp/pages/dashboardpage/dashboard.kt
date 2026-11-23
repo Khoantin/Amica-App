@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.ui.Alignment
+import com.example.androidapp.pages.staffmessaging.UnreadBadge
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +67,8 @@ fun DashboardPage(
     onLocationSharingClick: () -> Unit = {},
     onIncomingLocationSharingClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
+    onEmergencyInboxClick: () -> Unit = {},
+    emergencyUnread: Int = 0,
     onQuickExit: () -> Unit = {},
     userName: String = ""
 ) {
@@ -218,6 +224,30 @@ fun DashboardPage(
                     )
             )
 
+
+            // -------------------------------------------------
+            // EMERGENCY INBOX (alerts received from contacts)
+            // -------------------------------------------------
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                DashboardTile(
+                    title = "Emergency inbox",
+                    subtitle = "Alerts from people who trust you",
+                    icon = Icons.Outlined.NotificationsActive,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onEmergencyInboxClick
+                )
+
+                UnreadBadge(
+                    count = emergencyUnread,
+                    description = unreadAlertsDescription(emergencyUnread),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // -------------------------------------------------
             // NOTES + MESSAGES
@@ -643,3 +673,6 @@ fun DashboardPagePreview() {
         )
     }
 }
+
+private fun unreadAlertsDescription(count: Int) =
+    if (count == 1) "1 unread alert" else "$count unread alerts"
