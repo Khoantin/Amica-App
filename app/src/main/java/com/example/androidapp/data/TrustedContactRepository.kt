@@ -403,6 +403,43 @@ class TrustedContactRepository(
             }
     }
 
+    /**
+     * Turns the device-SMS channel on or off for one emergency contact.
+     * Only the flag is stored; sending and SMS status stay on the phone.
+     */
+    fun setContactEmergencySms(
+        uid: String,
+        contactId: String,
+        enabled: Boolean,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        if (uid.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid ||
+            contactId.isBlank() || contactId.contains("/")) {
+            onResult(Result.failure(IllegalArgumentException("A signed-in account and contact are required.")))
+            return
+        }
+        val contactRef = contactsCollection(uid).document(contactId)
+        db.runTransaction { transaction ->
+            val contact = transaction.get(contactRef)
+            if (!contact.exists()) {
+                throw IllegalStateException("This contact no longer exists. Reload your contacts.")
+            }
+            if (enabled) {
+                if (contact.getBoolean("emergencyContact") != true) {
+                    throw IllegalStateException("Save this contact as an emergency contact first.")
+                }
+                // Same check as firestore.rules.
+                if (!Regex("^[+][1-9][0-9]{7,14}$").matches(contact.getString("phoneNumber") ?: "")) {
+                    throw IllegalStateException("Add a phone number with country code (e.g. +1…) first.")
+                }
+            }
+            transaction.update(contactRef, "emergencySmsRecipient", enabled)
+            Unit
+        }
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun setReceiveEmergencyInApp(
         uid: String,
         enabled: Boolean,
