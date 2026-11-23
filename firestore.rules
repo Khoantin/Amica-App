@@ -181,13 +181,21 @@ service cloud.firestore {
 
         allow delete: if isOwner(uid);
 
+        // linkedUserId grants the linked account read access, so only the
+        // linkTrustedContact / unlinkTrustedContact functions may set or
+        // clear it. A new contact can't carry one (null is accepted for older
+        // app builds), and an edit must leave the stored value as it is, so
+        // links set earlier (including in the console) keep working.
         allow create: if isOwner(uid)
         && allowedContactFields(request.resource.data)
-        && validEmergencyContact(request.resource.data);
+        && validEmergencyContact(request.resource.data)
+        && request.resource.data.get('linkedUserId', null) == null;
 
         allow update: if isOwner(uid)
         && allowedContactFields(request.resource.data)
-        && validEmergencyContact(request.resource.data);
+        && validEmergencyContact(request.resource.data)
+        && request.resource.data.get('linkedUserId', null)
+          == resource.data.get('linkedUserId', null);
       }
 
       // PERSONAL SUPPORT HOTLINES

@@ -14,6 +14,7 @@ const {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   serverTimestamp,
   Timestamp,
 } = require("firebase/firestore");
@@ -409,3 +410,97 @@ for (const documentPath of privatePairingPaths) {
     });
   }
 }
+// ---------------------------------------------------------
+// Trusted contact linking: only Cloud Functions set linkedUserId
+// ---------------------------------------------------------
+
+const linkedContactPath = "users/owner/trustedContacts/linked";
+const plainContactPath = "users/owner/trustedContacts/plain";
+
+async function seedContacts() {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    // As if set by linkTrustedContact or by hand in the console.
+    await setDoc(doc(db, linkedContactPath), {
+      name: "Linked", email: "friend@example.com", linkedUserId: "friend",
+      emergencyContact: true, emergencyInAppOptIn: false,
+    });
+    await setDoc(doc(db, plainContactPath), {name: "Plain", email: "plain@example.com"});
+  });
+}
+
+test("owner can create a contact without linkedUserId", async () => {
+  await assertSucceeds(setDoc(reference("owner", "users/owner/trustedContacts/new"),
+    {name: "New", email: "new@example.com"}));
+});
+
+test("owner can create a contact with linkedUserId null (older app builds)", async () => {
+  await assertSucceeds(setDoc(reference("owner", "users/owner/trustedContacts/new"),
+    {name: "New", linkedUserId: null}));
+});
+
+test("owner cannot create a contact that is already linked", async () => {
+  await assertFails(setDoc(reference("owner", "users/owner/trustedContacts/new"),
+    {name: "New", linkedUserId: "friend"}));
+});
+
+test("owner can still edit a linked contact's normal fields", async () => {
+  await seedContacts();
+  await assertSucceeds(updateDoc(reference("owner", linkedContactPath),
+    {name: "Renamed", email: "friend2@example.com", privateNotes: "note"}));
+  const after = await getDoc(reference("owner", linkedContactPath));
+  if (after.get("linkedUserId") !== "friend") throw new Error("link was lost");
+});
+
+test("owner can turn on in-app delivery for a linked contact", async () => {
+  await seedContacts();
+  await assertSucceeds(updateDoc(reference("owner", linkedContactPath), {emergencyInAppOptIn: true}));
+});
+
+test("a merge save that omits linkedUserId keeps the link", async () => {
+  await seedContacts();
+  await assertSucceeds(setDoc(reference("owner", linkedContactPath),
+    {name: "Linked", phoneNumber: "+17805550100"}, {merge: true}));
+});
+
+test("owner cannot point linkedUserId at another account", async () => {
+  await seedContacts();
+  await assertFails(updateDoc(reference("owner", linkedContactPath), {linkedUserId: "stranger"}));
+});
+
+test("owner cannot clear linkedUserId", async () => {
+  await seedContacts();
+  await assertFails(updateDoc(reference("owner", linkedContactPath), {linkedUserId: null}));
+  await assertFails(updateDoc(reference("owner", linkedContactPath), {linkedUserId: deleteField()}));
+});
+
+test("owner cannot overwrite a linked contact without its link", async () => {
+  await seedContacts();
+  await assertFails(setDoc(reference("owner", linkedContactPath), {name: "Linked"}));
+});
+
+test("owner cannot add linkedUserId to an unlinked contact", async () => {
+  await seedContacts();
+  await assertFails(updateDoc(reference("owner", plainContactPath), {linkedUserId: "friend"}));
+  await assertFails(setDoc(reference("owner", plainContactPath), {linkedUserId: "friend"}, {merge: true}));
+});
+
+test("the linked account can still read the contact, others cannot", async () => {
+  await seedContacts();
+  await assertSucceeds(getDoc(reference("friend", linkedContactPath)));
+  await assertFails(getDoc(reference("stranger", linkedContactPath)));
+  await assertFails(getDoc(reference("friend", plainContactPath)));
+});
+
+test("owner can delete a linked contact", async () => {
+  await seedContacts();
+  await assertSucceeds(deleteDoc(reference("owner", linkedContactPath)));
+});
+
+test("link attempt counters are server-only", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "contactLinkLimits/owner"), {count: 1});
+  });
+  await assertFails(getDoc(reference("owner", "contactLinkLimits/owner")));
+  await assertFails(setDoc(reference("owner", "contactLinkLimits/owner"), {count: 0}));
+});

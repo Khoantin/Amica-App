@@ -18,6 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.ContactLinkRepository
+import com.example.androidapp.data.toContactLinkMessage
+import com.example.androidapp.data.isLinkNeedsVerification
+import com.example.androidapp.pages.emailverification.VerifyEmailCard
+import com.example.androidapp.pages.contacts.ContactLinkSection
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -31,6 +36,7 @@ fun EmergencySetupScreen(
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
     val repository = remember { TrustedContactRepository(db) }
+    val linkRepository = remember { ContactLinkRepository() }
 
     var receiveInApp by remember { mutableStateOf(false) }
 
@@ -55,6 +61,7 @@ fun EmergencySetupScreen(
     var generation by remember { mutableStateOf(0) }
     var activeUid by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
+    var needsVerification by remember { mutableStateOf(false) }
 
     val dirty =
         loaded && (selectedIds != savedIds || message != savedMessage)
@@ -94,6 +101,7 @@ fun EmergencySetupScreen(
             error = null
             notice = null
             showDiscard = false
+            needsVerification = false
             loading = uid != null
 
             fun isCurrent(): Boolean =
@@ -168,6 +176,53 @@ fun EmergencySetupScreen(
         }
     }
 
+    // Links through the server, then re-reads only the contacts, so unsaved
+    // selections and message edits on this screen are kept.
+    fun changeLink(contactId: String, link: Boolean) {
+        val uid = activeUid
+        if (uid == null || auth.currentUser?.uid != uid) {
+            error = "Please sign in again."
+            return
+        }
+        val requestGeneration = generation
+        fun isCurrent() = generation == requestGeneration && auth.currentUser?.uid == uid
+        saving = true
+        error = null
+        notice = null
+
+        fun refresh(message: String) {
+            repository.getContactsFromServer(uid) { result ->
+                if (!isCurrent()) return@getContactsFromServer
+                saving = false
+                result.onSuccess { fresh ->
+                    contacts = fresh.sortedBy { it.name.lowercase() }
+                    notice = message
+                }.onFailure {
+                    error = "$message Reopen this screen to see the latest contacts."
+                }
+            }
+        }
+
+        if (link) {
+            linkRepository.link(contactId) { result ->
+                if (!isCurrent()) return@link
+                result.onSuccess { refresh(it.message) }
+                    .onFailure {
+                        saving = false
+                        // The verify card explains this and offers the fix.
+                        if (it.isLinkNeedsVerification()) needsVerification = true
+                        else error = it.toContactLinkMessage()
+                    }
+            }
+        } else {
+            linkRepository.unlink(contactId) { result ->
+                if (!isCurrent()) return@unlink
+                result.onSuccess { refresh("Unlinked. In-app alerts to this contact are off.") }
+                    .onFailure { saving = false; error = it.toContactLinkMessage() }
+            }
+        }
+    }
+
     fun requestBack() {
         if (!saving) {
             if (dirty) {
@@ -229,6 +284,12 @@ fun EmergencySetupScreen(
         )
 
         Text("Choose trusted contacts and prepare your help message.")
+
+        VerifyEmailCard(
+            forceShow = needsVerification,
+            onVerified = { needsVerification = false }
+        )
+
         OutlinedButton(
             onClick = onOpenInbox,
             enabled = !saving && !dirty,
@@ -423,28 +484,20 @@ fun EmergencySetupScreen(
                                 }
                             )
 
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    contact.name.ifBlank {
-                                        "Unnamed contact"
-                                    }
-                                )
-
-                                Text(
-                                    text = when {
-                                        contact.linkedUserId.isNullOrBlank() ->
-                                            "No linked app account"
-
-                                        contact.linkedUserId == activeUid ->
-                                            "Linked to your own account"
-
-                                        else ->
-                                            "Linked app account"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
+                            Text(
+                                contact.name.ifBlank {
+                                    "Unnamed contact"
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
+
+                        ContactLinkSection(
+                            linked = !contact.linkedUserId.isNullOrBlank(),
+                            enabled = !saving,
+                            onLink = { changeLink(contact.id, true) },
+                            onUnlink = { changeLink(contact.id, false) }
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

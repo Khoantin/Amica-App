@@ -1,5 +1,6 @@
 package com.example.androidapp.pages.accountsettings
 import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.pages.emailverification.VerifyEmailCard
 import android.widget.Toast
 import com.example.androidapp.security.PrivacyDialogFocus
 
@@ -190,6 +191,9 @@ fun AccountSettingsPage(
             Spacer(
                 modifier = Modifier.height(24.dp)
             )
+
+            // Shows only while the email is unverified (hidden in previews).
+            VerifyEmailCard(modifier = Modifier.padding(bottom = 24.dp))
 
 
             // -------------------------------------------------

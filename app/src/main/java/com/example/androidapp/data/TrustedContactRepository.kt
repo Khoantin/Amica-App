@@ -35,13 +35,15 @@ class TrustedContactRepository(
                 if (contact.id.isBlank()) contactsCollection(uid).document()
                 else contactsCollection(uid).document(contact.id)
 
+            // linkedUserId is never written here: only the linking Cloud
+            // Functions may set it (firestore.rules), and a merge that
+            // omits it keeps an existing link.
             val data =
                 hashMapOf<String, Any?>(
                     "name" to contact.name,
                     "phoneNumber" to contact.phoneNumber,
                     "relationship" to contact.relationship,
                     "accessGiven" to contact.accessGiven,
-                    "linkedUserId" to contact.linkedUserId,
                     "privateNotes" to contact.privateNotes,
                     "safeToStay" to contact.safeToStay
                 )
@@ -74,7 +76,6 @@ class TrustedContactRepository(
             "phoneNumber" to contact.phoneNumber,
             "relationship" to contact.relationship,
             "accessGiven" to contact.accessGiven,
-            "linkedUserId" to contact.linkedUserId,
             "privateNotes" to contact.privateNotes,
             "safeToStay" to contact.safeToStay
         )

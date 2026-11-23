@@ -164,3 +164,11 @@ const adminEmergencyStats = require("./adminEmergencyStats");
 
 exports.getAdminEmergencyStats =
   adminEmergencyStats.getAdminEmergencyStats;
+
+const contactLinking = require("./contactLinking");
+
+exports.linkTrustedContact =
+  contactLinking.linkTrustedContact;
+
+exports.unlinkTrustedContact =
+  contactLinking.unlinkTrustedContact;
