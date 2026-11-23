@@ -9,6 +9,7 @@ import StatCard from "../components/StatCard";
 
 import AccountsPage from "./AccountsPage";
 import EmergenciesPage from "./EmergenciesPage";
+import RegionalResourcesPage from "./RegionalResourcesPage";
 
 type DashboardStats = {
   totalAccounts: number;
@@ -105,6 +106,7 @@ export default function DashboardPage({
 
   return (
     <div
+      className={activePage === "resources" ? "regional-resources-layout" : undefined}
       style={{
         display: "flex",
         minHeight: "100vh",
@@ -130,6 +132,9 @@ export default function DashboardPage({
         /* Emergency Management */
         ) : activePage === "emergencies" ? (
           <EmergenciesPage />
+
+        ) : activePage === "resources" ? (
+          <RegionalResourcesPage />
 
         /* Dashboard */
         ) : activePage === "dashboard" ? (

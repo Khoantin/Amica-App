@@ -16,11 +16,12 @@ function setup({
   status = "active",
   exists = true,
   published = true,
+  adminExists = true,
 } = {}) {
   const writes = [];
 
   const adminSnapshot = {
-    exists: true,
+    exists: adminExists,
     data: () => ({role, accountStatus: status}),
   };
 
@@ -39,8 +40,9 @@ function setup({
   function reference(parts = []) {
     return {
       path: parts.join("/"),
+      id: parts.at(-1),
       collection: (id) => reference([...parts, id]),
-      doc: (id) => reference([...parts, id]),
+      doc: (id = "generated-resource") => reference([...parts, id]),
       where() { return this; },
       limit() { return this; },
       async get() {
@@ -59,6 +61,9 @@ function setup({
           : resourceSnapshot,
       update: (ref, data) => {
         writes.push({path: ref.path, data});
+      },
+      create: (ref, data) => {
+        writes.push({path: ref.path, data, operation: "create"});
       },
     }),
   };
@@ -235,3 +240,105 @@ test("deleted resource cannot be recreated by saving", () =>
 test("unpublished resource cannot be edited", () =>
   expectDenied({published: false}, () => {}, "failed-precondition")
 );
+
+function createRequest(regionId = "CA-AB") {
+  const {auth, data: {fields}} = validRequest();
+  return {auth, data: {regionId, fields}};
+}
+
+async function expectCreateDenied(config, modify, code) {
+  const {handlers, writes} = setup(config);
+  const request = createRequest();
+  modify(request);
+
+  await assert.rejects(
+    handlers.createAdminRegionalResource(request),
+    (error) => error.code === code
+  );
+  assert.equal(writes.length, 0);
+}
+
+test("signed-out caller cannot create resources", () =>
+  expectCreateDenied({}, (request) => {
+    delete request.auth;
+  }, "unauthenticated")
+);
+
+for (const [profile, config] of [
+  ["regular user", {role: "user"}],
+  ["support account", {role: "support"}],
+  ["inactive admin", {status: "inactive"}],
+  ["missing profile", {adminExists: false}],
+]) {
+  test(`caller with ${profile} cannot create resources`, () =>
+    expectCreateDenied(config, () => {}, "permission-denied")
+  );
+}
+
+test("creation rejects unsupported regions", () =>
+  expectCreateDenied({}, (request) => {
+    request.data.regionId = "CA-ON";
+  }, "invalid-argument")
+);
+
+for (const [field, value] of Object.entries({
+  name: " ",
+  need: "OTHER",
+  summary: "",
+  exampleProcess: "",
+  contactMethods: ["EMAIL"],
+  websiteUrl: "http://example.org",
+  phoneNumber: "abc",
+  hoursNote: 123,
+  lastReviewed: "x".repeat(101),
+})) {
+  test(`creation validates ${field}`, () =>
+    expectCreateDenied({}, (request) => {
+      request.data.fields[field] = value;
+    }, "invalid-argument")
+  );
+}
+
+for (const field of [
+  "id", "resourceId", "published", "isDemo",
+  "createdAt", "createdBy", "updatedAt", "updatedBy",
+]) {
+  test(`creation rejects client-supplied ${field}`, async () => {
+    await expectCreateDenied({}, (request) => {
+      request.data[field] = "client-value";
+    }, "invalid-argument");
+    await expectCreateDenied({}, (request) => {
+      request.data.fields[field] = "client-value";
+    }, "invalid-argument");
+  });
+}
+
+for (const regionId of ["CA-AB", "CA-BC"]) {
+  test(`active admin can create a published resource in ${regionId}`, async () => {
+    const {handlers, writes} = setup();
+    const request = createRequest(regionId);
+    request.data.fields.name = "  New resource  ";
+    request.data.fields.phoneNumber = "(780) 555-0123";
+
+    const result = await handlers.createAdminRegionalResource(request);
+
+    assert.deepEqual({...result}, {
+      created: true, regionId, resourceId: "generated-resource",
+    });
+    assert.equal(writes.length, 1);
+    const [write] = writes;
+    assert.equal(write.operation, "create");
+    assert.equal(write.path, `regionalResources/${regionId}/resources/generated-resource`);
+    assert.deepEqual({...write.data, contactMethods: [...write.data.contactMethods]}, {
+      ...request.data.fields,
+      name: "New resource",
+      phoneNumber: "7805550123",
+      published: true,
+      isDemo: false,
+      createdAt: "SERVER_TIMESTAMP",
+      createdBy: "admin-test",
+      updatedAt: "SERVER_TIMESTAMP",
+      updatedBy: "admin-test",
+    });
+  });
+}

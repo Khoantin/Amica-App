@@ -1,0 +1,265 @@
+.regional-resources {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 32px);
+  color: #173b36;
+  overflow-wrap: anywhere;
+}
+
+.regional-resources h2,
+.regional-resources h3,
+.regional-resources p {
+  margin: 0;
+}
+
+.regional-resources p {
+  line-height: 1.5;
+}
+
+.rr-intro,
+.rr-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.rr-intro p {
+  margin-top: 6px;
+  color: #526661;
+}
+
+.rr-panel {
+  min-width: 0;
+  border: 1px solid #eaddd7;
+  border-radius: 16px;
+  background: #fff;
+  padding: clamp(16px, 2.5vw, 24px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 3%);
+}
+
+.rr-filters,
+.rr-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+
+.rr-filters,
+.rr-editor {
+  margin: 20px 0 16px;
+}
+
+.rr-list-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.rr-list-actions + .rr-filters {
+  margin-top: 12px;
+}
+
+.regional-resources label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.regional-resources input:not([type="checkbox"]),
+.regional-resources select,
+.regional-resources textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #a8b9b2;
+  border-radius: 8px;
+  background: #fff;
+  color: #173b36;
+  padding: 10px 12px;
+  font: inherit;
+  font-weight: normal;
+}
+
+.regional-resources textarea {
+  resize: vertical;
+}
+
+.regional-resources button {
+  border: 1px solid #315e56;
+  border-radius: 8px;
+  padding: 9px 15px;
+  background: #fff;
+  color: #173b36;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.regional-resources button:hover:not(:disabled) {
+  background: #edf4f1;
+}
+
+.regional-resources button.rr-primary {
+  background: #173b36;
+  color: #fff;
+}
+
+.regional-resources button.rr-primary:hover:not(:disabled) {
+  background: #315e56;
+}
+
+.regional-resources button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.regional-resources :focus-visible {
+  outline: 2px solid #315e56;
+  outline-offset: 3px;
+}
+
+.rr-count {
+  color: #526661;
+  font-size: 0.875rem;
+}
+
+.rr-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.rr-card-body {
+  flex: 1 1 250px;
+  min-width: 0;
+}
+
+.rr-card-body p {
+  margin-top: 6px;
+  color: #526661;
+  white-space: pre-line;
+}
+
+.rr-tags,
+.rr-actions,
+.rr-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rr-tags {
+  margin-bottom: 8px;
+}
+
+.rr-tags span,
+.rr-demo {
+  border-radius: 999px;
+  background: #e7f0ed;
+  padding: 4px 9px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.rr-tags .rr-demo,
+.rr-demo,
+.rr-error {
+  background: #f7e2d9;
+}
+
+.rr-fields,
+.rr-methods {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.rr-editor {
+  display: grid;
+  gap: 20px;
+}
+
+.rr-wide {
+  grid-column: 1 / -1;
+}
+
+.rr-methods legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.rr-methods label {
+  display: flex;
+  align-items: center;
+}
+
+.rr-methods input {
+  accent-color: #173b36;
+}
+
+.rr-notice,
+.rr-error,
+.rr-confirmation {
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.rr-confirmation {
+  background: #f7e2d9;
+}
+
+.regional-resources .rr-notice {
+  margin-top: 16px;
+  background: #e7f0ed;
+}
+
+.rr-error {
+  color: #762f24;
+}
+
+.rr-error + button,
+.rr-error p + p {
+  margin-top: 8px;
+}
+
+.rr-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 760px) {
+  .regional-resources-layout {
+    flex-direction: column;
+  }
+
+  .regional-resources-layout > aside {
+    width: 100% !important;
+    min-height: 0 !important;
+    gap: 12px !important;
+  }
+
+  .regional-resources-layout > aside nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .regional-resources-layout > div > header {
+    height: auto !important;
+    padding: 16px !important;
+    gap: 12px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+}
