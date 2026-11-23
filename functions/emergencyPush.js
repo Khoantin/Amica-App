@@ -16,9 +16,10 @@ const VALID_ROLES = new Set(["user", "support", "admin"]);
  * The payload is data-only and holds just {type}: no event id, uid, name,
  * message or location. Recipients whose profile isn't an active, known role
  * are skipped ("inactive"). Never throws. Records the outcome on each
- * recipient's emergencyNotifications/{eventId} doc for the delivery timeline.
+ * recipient's emergencyNotifications/{eventId} doc and, with [timeline], also
+ * as pushStatus/pushedAt on emergencyEvents/{eventId}/recipients/{uid}.
  */
-async function pushToRecipients({recipients, eventId, type, statusField, timeField}) {
+async function pushToRecipients({recipients, eventId, type, statusField, timeField, timeline = false}) {
   const db = getFirestore();
 
   await Promise.all(recipients.map(async (uid) => {
@@ -63,13 +64,25 @@ async function pushToRecipients({recipients, eventId, type, statusField, timeFie
       logger.error("Emergency push failed.", {code: String(error?.code || "unknown")});
     }
 
+    const pushedAt = FieldValue.serverTimestamp();
     try {
       await user.collection("emergencyNotifications").doc(eventId).update({
         [statusField]: status,
-        [timeField]: FieldValue.serverTimestamp(),
+        [timeField]: pushedAt,
       });
     } catch (error) {
       logger.error("Recording push status failed.", {code: String(error?.code || "unknown")});
+    }
+
+    // The sender's per-recipient timeline. update(), not set(): events made
+    // before the timeline existed have no recipients doc and get none.
+    if (timeline) {
+      try {
+        await db.collection("emergencyEvents").doc(eventId).collection("recipients").doc(uid)
+          .update({pushStatus: status, pushedAt, updatedAt: pushedAt});
+      } catch (error) {
+        logger.error("Recording timeline push status failed.", {code: String(error?.code || "unknown")});
+      }
     }
   }));
 }

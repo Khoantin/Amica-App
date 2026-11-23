@@ -59,24 +59,40 @@ object EmergencyPendingLocationCipher {
     }
     fun encrypt(uid: String, requestId: String, location: EmergencyLocationSnapshot): String {
         require(location.isValid())
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(true))
-        cipher.updateAAD("$uid:$requestId".toByteArray(Charsets.UTF_8))
-        val encrypted = cipher.doFinal(JSONObject(location.toMap()).toString().toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + "." +
-                Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        return encryptBytes("$uid:$requestId", JSONObject(location.toMap()).toString())
     }
     fun decrypt(uid: String, requestId: String, encoded: String): EmergencyLocationSnapshot {
-        val parts = encoded.split('.')
-        check(parts.size == 2)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
-        cipher.updateAAD("$uid:$requestId".toByteArray(Charsets.UTF_8))
-        val json = JSONObject(String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8))
+        val json = JSONObject(decryptBytes("$uid:$requestId", encoded))
         return checkNotNull(EmergencyLocationSnapshot.fromMap(mapOf(
             "latitude" to json.getDouble("latitude"), "longitude" to json.getDouble("longitude"),
             "accuracyMeters" to json.getDouble("accuracyMeters"), "capturedAtMillis" to json.getLong("capturedAtMillis")
         )))
+    }
+
+    // A one-off alert message waits encrypted too, so a retry resends the same
+    // text. Its own associated data stops it being swapped with the location.
+    fun encryptMessage(uid: String, requestId: String, message: String): String =
+        encryptBytes("$uid:$requestId:message", message)
+
+    fun decryptMessage(uid: String, requestId: String, encoded: String): String =
+        decryptBytes("$uid:$requestId:message", encoded)
+
+    private fun encryptBytes(aad: String, plain: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(true))
+        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + "." +
+                Base64.encodeToString(encrypted, Base64.NO_WRAP)
+    }
+
+    private fun decryptBytes(aad: String, encoded: String): String {
+        val parts = encoded.split('.')
+        check(parts.size == 2)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+        return String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
     }
 }
 
@@ -127,6 +143,7 @@ class EmergencyAlertRepository(
         requestId: String,
         contactIds: List<String>,
         location: EmergencyLocationSnapshot? = null,
+        message: String? = null,
         onResult: (Result<EmergencyAlertResult>) -> Unit
     ) {
         if (uid.isBlank() || auth.currentUser?.uid != uid) {
@@ -137,13 +154,16 @@ class EmergencyAlertRepository(
         val ids = contactIds.distinct().sorted()
         if (!uuidPattern.matches(requestId) || ids.size !in 1..10 || ids.any {
                 it.isBlank() || it.contains("/") || it == "." || it == ".." || it.toByteArray(Charsets.UTF_8).size > 1500
-            } || (location != null && !location.isValid())) {
+            } || (location != null && !location.isValid()) ||
+            (message != null && message.trim().length !in 1..1000)) {
             onResult(Result.failure(IllegalArgumentException("Invalid alert request.")))
             return
         }
         val normalizedId = requestId.lowercase()
         val payload = mutableMapOf<String, Any>("requestId" to normalizedId, "contactIds" to ids)
         location?.let { payload["location"] = it.toMap() }
+        // A one-off message; omitted means the saved preset. Retries must repeat it.
+        message?.let { payload["message"] = it.trim() }
         functions.getHttpsCallable("sendEmergencyInAppAlert").call(payload)
             .addOnSuccessListener { response ->
                 if (auth.currentUser?.uid != uid) {
@@ -163,6 +183,40 @@ class EmergencyAlertRepository(
                 })
             }.addOnFailureListener { onResult(Result.failure(it)) }
     }
+
+    /**
+     * A recipient marks an alert seen or answers it ("seen", "calling",
+     * "on_my_way", "cant_help"). Succeeds with true when the alert was
+     * already cancelled, in which case nothing was saved.
+     */
+    fun respond(eventId: String, response: String, onResult: (Result<Boolean>) -> Unit) {
+        functions.getHttpsCallable("respondToEmergencyAlert")
+            .call(mapOf("eventId" to eventId, "response" to response))
+            .addOnSuccessListener { result ->
+                onResult(Result.success((result.data as? Map<*, *>)?.get("cancelled") == true))
+            }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+}
+
+/** The contact and reason behind an all-or-nothing refusal, when the server named one. */
+data class AlertRefusal(val contactId: String, val reason: String)
+
+fun Throwable.alertRefusal(): AlertRefusal? {
+    if (this !is FirebaseFunctionsException || code != FirebaseFunctionsException.Code.FAILED_PRECONDITION) return null
+    val details = details as? Map<*, *> ?: return null
+    val contactId = details["contactId"] as? String ?: return null
+    val reason = details["reason"] as? String ?: return null
+    return AlertRefusal(contactId, reason)
+}
+
+fun Throwable.toEmergencyResponseMessage(): String = when ((this as? FirebaseFunctionsException)?.code) {
+    FirebaseFunctionsException.Code.NOT_FOUND -> "This alert isn't available any more."
+    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "You've responded to this alert many times. Your last response was kept."
+    FirebaseFunctionsException.Code.PERMISSION_DENIED -> "Your account can't respond to alerts."
+    FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "This alert is no longer active."
+    FirebaseFunctionsException.Code.UNAUTHENTICATED -> "Please sign in again."
+    else -> "Couldn't send your response. Check your connection and try again."
 }
 
 fun Throwable.toEmergencyAlertMessage(): String = when (this) {

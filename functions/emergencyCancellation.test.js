@@ -160,6 +160,16 @@ test("a recipient suspended since the alert gets no cancellation push", async ()
   assert.equal(f.records.get(NOTICE).cancelPushStatus, "inactive");
 });
 
+test("cancellation keeps the recipients timeline docs unchanged", async () => {
+  const f = fixture();
+  const timelinePath = `${EVENT}/recipients/recipient`;
+  const timeline = {recipientUid: "recipient", deliveredAt: "t0", pushStatus: "sent", pushedAt: "t0",
+    seenAt: "t1", response: "on_my_way", respondedAt: "t1", updatedAt: "t1"};
+  f.records.set(timelinePath, {...timeline});
+  await f.cancel();
+  assert.deepEqual(f.records.get(timelinePath), timeline);
+});
+
 test("a denied cancellation sends no push", async () => {
   const f = fixture(); f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
   await assert.rejects(() => f.cancel({auth: {uid: "intruder"}}), (error) => error.code === "permission-denied");

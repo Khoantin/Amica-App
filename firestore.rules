@@ -263,8 +263,9 @@ service cloud.firestore {
         allow create: if false;
 
         // Recipient may only mark an existing unread alert as read.
-        // pushStatus, pushedAt, cancelPushStatus and cancelPushedAt are
-        // written only by the backend; hasOnly(['read']) keeps them so.
+        // pushStatus, pushedAt, cancelPushStatus, cancelPushedAt and
+        // senderName are written only by the backend; hasOnly(['read'])
+        // keeps them so.
         allow update: if isOwner(uid)
         && request.resource.data.diff(resource.data)
           .affectedKeys().hasOnly(['read'])
@@ -561,12 +562,32 @@ service cloud.firestore {
         && data.recipientIds == share.recipientIds;
       }
 
-      // Only the owner and the event's recipients can read.
-      allow read: if signedIn()
+      // Only the owner and the event's recipients can read an event.
+      allow get: if signedIn()
       && (
         request.auth.uid == resource.data.ownerId
         || request.auth.uid in resource.data.recipientIds
       );
+
+      // Only the owner can list, for their "recent alerts" history:
+      // the query must filter ownerId == their uid (index: ownerId +
+      // startedAt desc).
+      allow list: if signedIn()
+      && resource.data.ownerId == request.auth.uid;
+
+      // Per-recipient delivery timeline, written only by Cloud Functions.
+      // The sender reads every recipient's doc; a recipient reads only
+      // their own. Admins are neither, so they're denied.
+      match /recipients/{recipientUid} {
+        allow read: if signedIn()
+        && (
+          request.auth.uid == recipientUid
+          || get(/databases/$(database)/documents/emergencyEvents/$(eventId))
+            .data.ownerId == request.auth.uid
+        );
+
+        allow write: if false;
+      }
 
       // Create an event for the owner's active location share.
       allow create: if signedIn()
