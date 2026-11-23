@@ -1358,6 +1358,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     EmergencySendScreen(
                         onBack = {
                             mainNavController.popBackStack()
+                        },
+                        onReturnToCover = {
+                            performQuickExit()
                         }
                     )
                 }
