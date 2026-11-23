@@ -1466,6 +1466,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val scope =
                         rememberCoroutineScope()
 
+                    var signingOut by remember { mutableStateOf(false) }
+
                     val appContext =
                         LocalContext.current.applicationContext
 
@@ -1532,38 +1534,44 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                         onLogoutClick = {
 
+                            if (signingOut) return@AccountSettingsPage
+                            signingOut = true
+
                             scope.launch {
+                                try {
+                                    LocalPasswordRepository(
+                                        appContext
+                                    ).clearPassword()
 
-                                LocalPasswordRepository(
                                     appContext
-                                ).clearPassword()
+                                        .getSharedPreferences(
+                                            "app_settings",
+                                            Context.MODE_PRIVATE
+                                        )
+                                        .edit()
+                                        .clear()
+                                        .commit()
 
-                                appContext
-                                    .getSharedPreferences(
-                                        "app_settings",
-                                        Context.MODE_PRIVATE
-                                    )
-                                    .edit()
-                                    .clear()
-                                    .commit()
+                                    // Remove this phone's push token while still signed in.
+                                    PushRegistration.unregisterBeforeSignOut()
+                                } finally {
+                                    // Runs even if the screen leaves mid-unregister, so the
+                                    // passcode is never cleared while the account stays signed in.
+                                    AuthRepository()
+                                        .logout()
 
-                                // Remove this phone's push token while still signed in.
-                                PushRegistration.unregisterBeforeSignOut()
-
-                                AuthRepository()
-                                    .logout()
-
-                                mainNavController.navigate(
-                                    "weather"
-                                ) {
-
-                                    popUpTo(
-                                        mainNavController.graph.id
+                                    mainNavController.navigate(
+                                        "weather"
                                     ) {
-                                        inclusive = true
-                                    }
 
-                                    launchSingleTop = true
+                                        popUpTo(
+                                            mainNavController.graph.id
+                                        ) {
+                                            inclusive = true
+                                        }
+
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
                         },
