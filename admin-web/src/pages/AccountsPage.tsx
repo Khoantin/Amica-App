@@ -1,5 +1,6 @@
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FirebaseError } from "firebase/app";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../lib/firebase";
 
@@ -47,30 +48,34 @@ const setAccountStatus = httpsCallable<
   ActionResponse
 >(functions, "setAccountStatus");
 
-const controlStyle = {
-  padding: "12px 14px",
-  border: "1px solid #EADDD7",
-  borderRadius: 10,
-  background: "#FFFFFF",
-  color: "#173B36",
-  fontSize: 14,
-};
+function accountError(error: unknown, fallback: string) {
+  return error instanceof FirebaseError && error.message ? error.message : fallback;
+}
 
-const cellStyle = {
-  padding: 16,
-  borderBottom: "1px solid #F0E7E2",
-  fontSize: 14,
-  color: "#173B36",
-};
+function AccountStatus({ status }: { status: Account["accountStatus"] }) {
+  return (
+    <span className="admin-account-status" data-active={status === "active"}>
+      {status || "Unknown"}
+    </span>
+  );
+}
 
-const primaryButton = {
-  background: "#173B36",
-  color: "#FFFFFF",
-  border: "none",
-  borderRadius: 10,
-  padding: "12px 20px",
-  cursor: "pointer",
-};
+function ManageAccountButton({ account, onManage }: {
+  account: Account;
+  onManage: (account: Account) => void;
+}) {
+  const isSelf = account.uid === auth.currentUser?.uid;
+  return (
+    <button
+      type="button"
+      disabled={isSelf}
+      aria-label={isSelf ? "Your account" : `Manage ${account.displayName || account.email || "unnamed account"}`}
+      onClick={() => onManage(account)}
+    >
+      {isSelf ? "Your account" : "Manage"}
+    </button>
+  );
+}
 
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -79,6 +84,7 @@ export default function AccountsPage() {
   const [status, setStatus] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -90,15 +96,13 @@ export default function AccountsPage() {
   const [reason, setReason] = useState("");
 
   // Prevent old requests from overwriting newer results.
-  const requestId = useRef(0);
+  const requests = useRef({ id: 0 });
   const busy = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    const id = ++requestId.current;
-    setLoading(true);
-    setAccounts([]);
-    setNextCursor(null);
-    setError("");
+    const tracker = requests.current;
+    const id = ++tracker.id;
 
     async function load() {
       try {
@@ -107,17 +111,16 @@ export default function AccountsPage() {
           ...(status ? { status } : {}),
         });
 
-        if (id === requestId.current) {
+        if (id === tracker.id) {
           setAccounts(result.data.accounts);
           setNextCursor(result.data.nextCursor);
         }
       } catch (err) {
-        console.error(err);
-        if (id === requestId.current) {
-          setError("Unable to load accounts.");
+        if (id === tracker.id) {
+          setError(accountError(err, "Unable to load accounts."));
         }
       } finally {
-        if (id === requestId.current) {
+        if (id === tracker.id) {
           setLoading(false);
         }
       }
@@ -126,9 +129,28 @@ export default function AccountsPage() {
     void load();
 
     return () => {
-      requestId.current++;
+      tracker.id++;
     };
-  }, [role, status]);
+  }, [role, status, attempt]);
+
+  useLayoutEffect(() => {
+    if (selected && !dialog.current?.open) dialog.current?.showModal();
+  }, [selected]);
+
+  function resetResults() {
+    requests.current.id++;
+    setLoading(true);
+    setAccounts([]);
+    setNextCursor(null);
+    setError("");
+  }
+
+  function changeFilters(nextRole: string, nextStatus: string) {
+    if (nextRole === role && nextStatus === status) return;
+    resetResults();
+    setRole(nextRole);
+    setStatus(nextStatus);
+  }
 
   const filteredAccounts = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -144,7 +166,7 @@ export default function AccountsPage() {
     if (!nextCursor || loading || busy.current) return;
 
     busy.current = true;
-    const id = requestId.current;
+    const id = requests.current.id;
     setLoadingMore(true);
     setError("");
 
@@ -155,7 +177,7 @@ export default function AccountsPage() {
         cursor: nextCursor,
       });
 
-      if (id === requestId.current) {
+      if (id === requests.current.id) {
         setAccounts((previous) => [
           ...previous,
           ...result.data.accounts,
@@ -163,9 +185,8 @@ export default function AccountsPage() {
         setNextCursor(result.data.nextCursor);
       }
     } catch (err) {
-      console.error(err);
-      if (id === requestId.current) {
-        setError("Unable to load more accounts.");
+      if (id === requests.current.id) {
+        setError(accountError(err, "Unable to load more accounts."));
       }
     } finally {
       busy.current = false;
@@ -186,6 +207,7 @@ export default function AccountsPage() {
 
   function closeManage() {
     if (saving) return;
+    dialog.current?.close();
     setSelected(null);
     setNewValue("");
     setReason("");
@@ -198,10 +220,8 @@ export default function AccountsPage() {
   }
 
   async function refreshAccounts() {
-    const id = ++requestId.current;
-    setLoading(true);
-    setAccounts([]);
-    setNextCursor(null);
+    resetResults();
+    const id = requests.current.id;
 
     try {
       const result = await listAccounts({
@@ -209,17 +229,16 @@ export default function AccountsPage() {
         ...(status ? { status } : {}),
       });
 
-      if (id === requestId.current) {
+      if (id === requests.current.id) {
         setAccounts(result.data.accounts);
         setNextCursor(result.data.nextCursor);
       }
     } catch (err) {
-      console.error(err);
-      if (id === requestId.current) {
-        setError("Change saved, but refreshing accounts failed.");
+      if (id === requests.current.id) {
+        setError(accountError(err, "Change saved, but refreshing accounts failed."));
       }
     } finally {
-      if (id === requestId.current) {
+      if (id === requests.current.id) {
         setLoading(false);
       }
     }
@@ -283,6 +302,7 @@ export default function AccountsPage() {
         throw new Error("The server did not confirm the change.");
       }
 
+      dialog.current?.close();
       setSelected(null);
       setReason("");
       setNewValue("");
@@ -290,8 +310,6 @@ export default function AccountsPage() {
 
       await refreshAccounts();
     } catch (err) {
-      console.error("Account update failed:", err);
-
       const details =
         err instanceof Error
           ? err.message
@@ -317,394 +335,191 @@ export default function AccountsPage() {
     !saving;
 
   return (
-    <main style={{ padding: 32 }}>
-      <div style={{ marginBottom: 28 }}>
-        <h2 style={{ color: "#173B36", fontSize: 26 }}>
-          Account Management
-        </h2>
-        <p style={{ color: "#75827E", fontSize: 14 }}>
-          View and manage registered Amica accounts.
-        </p>
+    <main className="admin-page">
+      <div className="admin-page-heading">
+        <div>
+          <h2>Account directory</h2>
+          <p>View registered accounts and manage access to Amica.</p>
+        </div>
       </div>
 
-      {message && (
-        <p role="status" style={{ color: "#28584D" }}>
-          {message}
-        </p>
-      )}
-
-      {error && (
-        <p role="alert" style={{ color: "#B42318" }}>
-          {error}
-        </p>
-      )}
-
-      <section
-        style={{
-          background: "#FFFFFF",
-          border: "1px solid #EADDD7",
-          borderRadius: 16,
-          padding: 24,
-        }}
-      >
-        <h3 style={{ color: "#173B36", marginTop: 0 }}>
-          All Accounts
-        </h3>
-
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-            marginBottom: 24,
-          }}
-        >
-          <input
-            type="search"
-            aria-label="Search accounts"
-            placeholder="Search name or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ ...controlStyle, flex: "1 1 240px" }}
-          />
-
-          <select
-            aria-label="Filter by role"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            style={controlStyle}
-          >
-            <option value="">All Roles</option>
-            <option value="user">User</option>
-            <option value="support">Support</option>
-            <option value="admin">Admin</option>
-          </select>
-
-          <select
-            aria-label="Filter by status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            style={controlStyle}
-          >
-            <option value="">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-            <option value="suspended">Suspended</option>
-            <option value="disabled">Disabled</option>
-          </select>
-
-          <button
-            type="button"
-            style={{ ...controlStyle, cursor: "pointer" }}
-            onClick={() => {
-              setSearch("");
-              setRole("");
-              setStatus("");
-            }}
-          >
-            Clear Filters
-          </button>
-        </div>
-
-        <div style={{ overflowX: "auto" }}>
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              textAlign: "left",
-            }}
-          >
-            <thead>
-              <tr style={{ background: "#F9EFEB" }}>
-                {[
-                  "Name",
-                  "Email",
-                  "Role",
-                  "Status",
-                  "Actions",
-                ].map((heading) => (
-                  <th key={heading} style={cellStyle}>
-                    {heading}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={5} style={cellStyle}>
-                    Loading accounts...
-                  </td>
-                </tr>
-              ) : filteredAccounts.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    style={{ ...cellStyle, textAlign: "center" }}
-                  >
-                    No matching accounts found.
-                  </td>
-                </tr>
-              ) : (
-                filteredAccounts.map((account) => {
-                  const isSelf =
-                    account.uid === auth.currentUser?.uid;
-
-                  return (
-                    <tr key={account.uid}>
-                      <td style={cellStyle}>
-                        {account.displayName || "Unnamed User"}
-                      </td>
-
-                      <td style={cellStyle}>
-                        {account.email || "—"}
-                      </td>
-
-                      <td style={cellStyle}>
-                        {account.role || "—"}
-                      </td>
-
-                      <td style={cellStyle}>
-                        <span
-                          style={{
-                            color:
-                              account.accountStatus === "active"
-                                ? "#28584D"
-                                : "#C65B45",
-                            fontWeight: 600,
-                            textTransform: "capitalize",
-                          }}
-                        >
-                          {account.accountStatus || "Unknown"}
-                        </span>
-                      </td>
-
-                      <td style={cellStyle}>
-                        <button
-                          type="button"
-                          disabled={isSelf}
-                          title={
-                            isSelf
-                              ? "You cannot modify your own account"
-                              : "Manage account"
-                          }
-                          onClick={() => openManage(account)}
-                          style={{
-                            ...primaryButton,
-                            padding: "9px 14px",
-                            opacity: isSelf ? 0.45 : 1,
-                            cursor: isSelf
-                              ? "not-allowed"
-                              : "pointer",
-                          }}
-                        >
-                          {isSelf ? "Your Account" : "Manage"}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {nextCursor && !loading && (
-          <div style={{ textAlign: "center", marginTop: 24 }}>
-            <button
-              type="button"
-              style={primaryButton}
-              disabled={loadingMore}
-              onClick={() => void loadMore()}
-            >
-              {loadingMore ? "Loading..." : "Load More Accounts"}
-            </button>
+      <div className="admin-stack">
+        {message && <p role="status" className="admin-success">{message}</p>}
+        {error && !selected && (
+          <div className="admin-stack">
+            <p role="alert" className="admin-error">{error}</p>
+            {!loading && !accounts.length && (
+              <div><button type="button" onClick={() => {
+                resetResults();
+                setAttempt((value) => value + 1);
+              }}>Try again</button></div>
+            )}
           </div>
         )}
 
-        {!loading && (
-          <p
-            style={{
-              color: "#75827E",
-              fontSize: 12,
-              marginTop: 20,
-            }}
-          >
-            Showing {filteredAccounts.length} of{" "}
-            {accounts.length} loaded accounts
-            {nextCursor ? " (more available)" : ""}
-          </p>
-        )}
-      </section>
+        <section className="admin-panel admin-stack" aria-labelledby="account-list">
+          <h3 id="account-list">All accounts</h3>
+          <div className="admin-account-filters">
+            <label>Search loaded accounts
+              <input type="search" placeholder="Name or email" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </label>
+            <label>Role
+              <select value={role} onChange={(e) => changeFilters(e.target.value, status)}>
+                <option value="">All roles</option>
+                <option value="user">User</option>
+                <option value="support">Support</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <label>Status
+              <select value={status} onChange={(e) => changeFilters(role, e.target.value)}>
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="suspended">Suspended</option>
+                <option value="disabled">Disabled</option>
+              </select>
+            </label>
+            <button type="button" onClick={() => {
+              setSearch("");
+              changeFilters("", "");
+            }}>Clear filters</button>
+          </div>
+
+          {loading ? <p role="status" className="admin-meta">Loading accounts…</p> : (
+            <>
+              {filteredAccounts.length > 0 ? (
+                <>
+                  <div className="admin-table-scroll admin-accounts-table-view" role="region" aria-label="Account results" tabIndex={0}>
+                    <table className="admin-accounts-table">
+                      <thead>
+                        <tr>
+                          {["Name", "Email", "Role", "Status", "Actions"].map((heading) => (
+                            <th key={heading} scope="col">{heading}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredAccounts.map((account) => (
+                          <tr key={account.uid}>
+                            <th scope="row">{account.displayName || "Unnamed user"}</th>
+                            <td>{account.email || "—"}</td>
+                            <td>{account.role || "—"}</td>
+                            <td><AccountStatus status={account.accountStatus} /></td>
+                            <td><ManageAccountButton account={account} onManage={openManage} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <ul className="admin-account-cards" role="list" aria-label="Account results">
+                    {filteredAccounts.map((account) => (
+                      <li className="admin-account-card" key={account.uid}>
+                        <h4>{account.displayName || "Unnamed user"}</h4>
+                        <dl>
+                          <div className="admin-account-card-email">
+                            <dt>Email</dt>
+                            <dd>{account.email || "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>Role</dt>
+                            <dd>{account.role || "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>Status</dt>
+                            <dd><AccountStatus status={account.accountStatus} /></dd>
+                          </div>
+                        </dl>
+                        <ManageAccountButton account={account} onManage={openManage} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : !error && (
+                <p role="status" className="admin-meta">
+                  {accounts.length ? "No loaded accounts match your search." : "No accounts match these filters."}
+                </p>
+              )}
+              {(!error || accounts.length > 0) && (
+                <p className="admin-meta" role="status">
+                  Showing {filteredAccounts.length} of {accounts.length} loaded accounts
+                  {nextCursor ? " (more available)" : ""}
+                </p>
+              )}
+              {nextCursor && (
+                <div><button type="button" className="admin-primary" disabled={loadingMore} onClick={() => void loadMore()}>
+                  {loadingMore ? "Loading…" : "Load more accounts"}
+                </button></div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
 
       {selected && (
-        <div
-          role="presentation"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.5)",
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            padding: 20,
-            zIndex: 1000,
+        <dialog
+          ref={dialog}
+          className="admin-account-dialog"
+          aria-labelledby="manage-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeManage();
           }}
         >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="manage-title"
-            style={{
-              background: "#FFFFFF",
-              borderRadius: 18,
-              padding: 28,
-              width: "100%",
-              maxWidth: 480,
-              maxHeight: "90vh",
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-            }}
-          >
-            <h2
-              id="manage-title"
-              style={{ margin: 0, color: "#173B36" }}
-            >
-              Manage Account
-            </h2>
-
-            <p style={{ margin: 0, color: "#75827E" }}>
-              {selected.displayName || "Unnamed User"}
-              <br />
-              {selected.email}
+          <div className="admin-stack">
+            <h2 id="manage-title">Manage account</h2>
+            <p className="admin-meta">
+              {selected.displayName || "Unnamed user"}
+              {selected.email && <><br />{selected.email}</>}
             </p>
-
-            <label htmlFor="action-type">Action</label>
-            <select
-              id="action-type"
-              value={actionType}
-              disabled={saving}
-              onChange={(e) =>
-                changeAction(e.target.value as ActionType)
-              }
-              style={controlStyle}
-            >
-              <option value="status">Change Status</option>
-              <option value="role">Change Role</option>
-            </select>
-
-            <p style={{ margin: 0, fontSize: 13 }}>
-              Current {actionType}:{" "}
-              <strong>{currentValue}</strong>
-            </p>
-
-            <label htmlFor="new-value">
-              New {actionType}
+            <label>Action
+              <select value={actionType} disabled={saving} onChange={(event) => changeAction(event.target.value as ActionType)}>
+                <option value="status">Change status</option>
+                <option value="role">Change role</option>
+              </select>
             </label>
-            <select
-              id="new-value"
-              value={newValue}
-              disabled={saving}
-              onChange={(e) => setNewValue(e.target.value)}
-              style={controlStyle}
-            >
-              <option value="">Select a new value</option>
-
-              {actionType === "role" ? (
-                <>
-                  <option value="user">User</option>
-                  <option value="support">Support</option>
-                  <option value="admin">Admin</option>
-                </>
-              ) : (
-                <>
-                  <option value="active">Active</option>
-                  <option value="suspended">Suspended</option>
-                  <option value="disabled">Disabled</option>
-                </>
-              )}
-            </select>
-
-            <label htmlFor="change-reason">
-              Reason for change (required)
+            <p className="admin-meta">Current {actionType} <strong>{currentValue}</strong></p>
+            <label>New {actionType}
+              <select value={newValue} disabled={saving} onChange={(event) => setNewValue(event.target.value)}>
+                <option value="">Select a new value</option>
+                {actionType === "role" ? (
+                  <>
+                    <option value="user">User</option>
+                    <option value="support">Support</option>
+                    <option value="admin">Admin</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="disabled">Disabled</option>
+                  </>
+                )}
+              </select>
             </label>
-            <textarea
-              id="change-reason"
-              value={reason}
-              disabled={saving}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Explain why this change is needed..."
-              minLength={5}
-              maxLength={500}
-              rows={4}
-              style={{
-                ...controlStyle,
-                resize: "vertical",
-                fontFamily: "inherit",
-              }}
-            />
-
-            <p
-              style={{
-                margin: 0,
-                fontSize: 12,
-                color: "#75827E",
-              }}
-            >
-              {reason.trim().length}/500 characters
-              (minimum 5)
-            </p>
-
-            <p
-              style={{
-                background: "#FFF0EA",
-                padding: 12,
-                borderRadius: 10,
-                fontSize: 13,
-                color: "#9A4634",
-              }}
-            >
-              Warning: Changes to account roles or statuses
-              may affect user access to Amica.
-            </p>
-
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: 12,
-              }}
-            >
-              <button
-                type="button"
-                onClick={closeManage}
+            <label>Reason for change (required)
+              <textarea
+                value={reason}
                 disabled={saving}
-                style={{
-                  ...controlStyle,
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void confirmChange()}
-                disabled={!canSave}
-                style={{
-                  ...primaryButton,
-                  opacity: canSave ? 1 : 0.5,
-                  cursor: canSave ? "pointer" : "not-allowed",
-                }}
-              >
-                {saving ? "Saving..." : "Confirm Change"}
+                onChange={(event) => setReason(event.target.value)}
+                minLength={5}
+                maxLength={500}
+                rows={3}
+                aria-describedby="account-reason-count"
+                required
+              />
+            </label>
+            <p id="account-reason-count" className="admin-meta">{reason.trim().length}/500 characters (minimum 5)</p>
+            <p className="admin-error">Changes to account roles or statuses may affect access to Amica.</p>
+            {error && <p role="alert" className="admin-error">{error}</p>}
+            <div className="admin-dialog-actions">
+              <button type="button" disabled={saving} onClick={closeManage}>Cancel</button>
+              <button type="button" className="admin-primary" disabled={!canSave} onClick={() => void confirmChange()}>
+                {saving ? "Saving…" : "Confirm change"}
               </button>
             </div>
-          </section>
-        </div>
+          </div>
+        </dialog>
       )}
     </main>
   );

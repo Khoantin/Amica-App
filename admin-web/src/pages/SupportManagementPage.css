@@ -1,0 +1,133 @@
+.support-management :is(h2, h3, p) {
+  margin: 0;
+}
+
+.support-management p {
+  line-height: 1.5;
+}
+
+.sm-pairing p {
+  margin-top: 6px;
+  color: #526661;
+}
+
+.sm-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 16px;
+  margin: 20px 0 16px;
+}
+
+.sm-stack,
+.sm-directory,
+.sm-messages {
+  display: grid;
+  gap: 12px;
+}
+
+.sm-directory,
+.sm-messages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 26rem;
+  overflow: auto;
+}
+
+.sm-directory {
+  padding: 4px;
+}
+
+.sm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sm-thread-heading {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.support-management button:hover:not(:disabled),
+.sm-directory button[aria-pressed="true"] {
+  background: #e7f0ed;
+}
+
+.sm-directory button {
+  width: 100%;
+  text-align: left;
+}
+
+.sm-directory small {
+  display: block;
+  margin-top: 4px;
+  color: #526661;
+}
+
+.sm-messages li {
+  padding: 12px;
+  border-radius: 10px;
+  background: #f7e9e4;
+}
+
+.sm-messages li.sm-from-admin {
+  background: #e7f0ed;
+}
+
+.sm-messages li div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+
+.sm-messages time {
+  color: #526661;
+  font-size: 0.825rem;
+}
+
+.sm-messages p {
+  white-space: pre-wrap;
+}
+
+.sm-search,
+.sm-composer label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.sm-search input,
+.sm-composer textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #a8b9b2;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fffaf7;
+  color: #173b36;
+  font: inherit;
+  font-weight: normal;
+  resize: vertical;
+}
+
+.sm-error {
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f7e2d9;
+  color: #762f24;
+}
+
+@media (max-width: 850px) {
+  .sm-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sm-directory {
+    max-height: 14rem;
+  }
+}

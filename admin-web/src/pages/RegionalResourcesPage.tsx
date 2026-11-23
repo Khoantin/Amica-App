@@ -52,11 +52,6 @@ const updateResource = httpsCallable<
   { saved: boolean; regionId: RegionId; resourceId: string }
 >(functions, "updateAdminRegionalResource");
 
-const createResource = httpsCallable<
-  { regionId: RegionId; fields: Fields },
-  { created: boolean; regionId: RegionId; resourceId: string }
->(functions, "createAdminRegionalResource");
-
 function validateResource(fields: Fields) {
   const missing = textFields.find(({ key, required }) => required && !fields[key].trim());
   if (missing) return `${missing.label} is required.`;
@@ -112,11 +107,11 @@ export default function RegionalResourcesPage() {
   const [editing, setEditing] = useState(false);
 
   return (
-    <main className="regional-resources">
-      <div className="rr-intro">
+    <main className="admin-page regional-resources">
+      <div className="admin-page-heading">
         <div>
           <h2>Published listings</h2>
-          <p>Find, add, and update the resources available in each province.</p>
+          <p>Find and update the resources available in each province.</p>
         </div>
         <label>
           Province
@@ -149,7 +144,7 @@ function RegionListings({
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
-  const [selected, setSelected] = useState<Resource | "create" | null>(null);
+  const [selected, setSelected] = useState<Resource | null>(null);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -194,7 +189,7 @@ function RegionListings({
       {notice && <p className="rr-notice" role="status">{notice}</p>}
       {selected ? (
         <ResourceEditor
-          resource={selected === "create" ? null : selected}
+          resource={selected}
           regionId={regionId}
           onCancel={() => select(null)}
           onReload={() => {
@@ -203,24 +198,12 @@ function RegionListings({
           }}
           onSaved={() => {
             select(null);
-            setNotice(selected === "create" ? "Resource published." : "Resource saved.");
+            setNotice("Resource saved.");
             reload();
           }}
         />
       ) : (
         <>
-          <div className="rr-list-actions">
-            <button
-              type="button"
-              className="rr-primary"
-              onClick={() => {
-                setNotice("");
-                select("create");
-              }}
-            >
-              Add Resource
-            </button>
-          </div>
           <div className="rr-filters rr-panel">
             <label>
               Search resources
@@ -298,65 +281,47 @@ function ResourceEditor({
   onReload,
   onSaved,
 }: {
-  resource: Resource | null;
+  resource: Resource;
   regionId: RegionId;
   onCancel: () => void;
   onReload: () => void;
   onSaved: () => void;
 }) {
   const [fields, setFields] = useState<Fields>(() => ({
-    name: resource?.name ?? "",
-    need: resource && Object.hasOwn(categories, resource.need) ? resource.need : "",
-    summary: resource?.summary ?? "",
-    exampleProcess: resource?.exampleProcess ?? "",
-    contactMethods: Object.keys(contactMethods).filter((method) => resource?.contactMethods.includes(method)),
-    websiteUrl: resource?.websiteUrl ?? "",
-    phoneNumber: resource?.phoneNumber ?? "",
-    hoursNote: resource?.hoursNote ?? "",
-    lastReviewed: resource?.lastReviewed ?? "",
+    name: resource.name,
+    need: Object.hasOwn(categories, resource.need) ? resource.need : "",
+    summary: resource.summary,
+    exampleProcess: resource.exampleProcess,
+    contactMethods: Object.keys(contactMethods).filter((method) => resource.contactMethods.includes(method)),
+    websiteUrl: resource.websiteUrl,
+    phoneNumber: resource.phoneNumber,
+    hoursNote: resource.hoursNote,
+    lastReviewed: resource.lastReviewed,
   }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [reloadRequired, setReloadRequired] = useState(false);
-  const [confirming, setConfirming] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || reloadRequired || confirming) return;
+    if (saving || reloadRequired) return;
 
     const validationError = validateResource(fields);
     setError(validationError);
     if (validationError) return;
 
-    if (!resource) {
-      setConfirming(true);
-      return;
-    }
-
-    void save();
-  }
-
-  async function save() {
-    if (saving) return;
     setSaving(true);
     try {
-      if (resource) {
-        await updateResource({
-          regionId,
-          resourceId: resource.id,
-          expectedVersion: resource.version,
-          fields,
-        });
-      } else {
-        await createResource({ regionId, fields });
-      }
+      await updateResource({
+        regionId,
+        resourceId: resource.id,
+        expectedVersion: resource.version,
+        fields,
+      });
       onSaved();
     } catch (failure) {
-      setError(describeError(failure, resource
-        ? "Unable to save this resource. Please try again."
-        : "Unable to publish this resource."));
-      setConfirming(false);
-      if (resource && failure instanceof FirebaseError &&
+      setError(describeError(failure, "Unable to save this resource. Please try again."));
+      if (failure instanceof FirebaseError &&
         ["functions/failed-precondition", "functions/not-found"].includes(failure.code)) {
         setReloadRequired(true);
       }
@@ -368,10 +333,10 @@ function ResourceEditor({
   return (
     <form className="rr-panel rr-editor" onSubmit={submit} aria-labelledby="rr-editor-title">
       <div className="rr-intro">
-        <h3 id="rr-editor-title">{resource ? `Edit ${resource.name || "resource"}` : "Add Resource"}</h3>
-        {resource?.isDemo && <span className="rr-demo">DEMO</span>}
+        <h3 id="rr-editor-title">Edit {resource.name || "resource"}</h3>
+        {resource.isDemo && <span className="rr-demo">DEMO</span>}
       </div>
-      <fieldset className="rr-fields" disabled={saving || confirming}>
+      <fieldset className="rr-fields" disabled={saving}>
         <legend className="rr-sr-only">Resource details</legend>
         <label>
           Category (required)
@@ -423,32 +388,15 @@ function ResourceEditor({
           {reloadRequired && <p>Copy any changes you want to keep before reloading. Reloading discards this draft.</p>}
         </div>
       )}
-      {confirming && (
-        <p className="rr-confirmation" id="rr-confirmation" role="status">
-          Publish <strong>{fields.name.trim()}</strong> in {regions[regionId]}? It will be visible immediately.
-        </p>
-      )}
       <div className="rr-actions">
         {reloadRequired ? (
-          <button type="button" className="rr-primary" onClick={onReload}>Reload listings</button>
-        ) : confirming ? (
-          <button
-            type="button"
-            className="rr-primary"
-            disabled={saving}
-            aria-describedby="rr-confirmation"
-            onClick={save}
-          >
-            {saving ? "Publishing…" : "Confirm and publish"}
-          </button>
+          <button type="button" className="admin-primary" onClick={onReload}>Reload listings</button>
         ) : (
-          <button type="submit" className="rr-primary" disabled={saving}>
-            {saving ? "Saving…" : resource ? "Save changes" : "Review publication"}
+          <button type="submit" className="admin-primary" disabled={saving}>
+            {saving ? "Saving…" : "Save changes"}
           </button>
         )}
-        {confirming ? (
-          <button type="button" onClick={() => setConfirming(false)} disabled={saving}>Back to form</button>
-        ) : !reloadRequired && (
+        {!reloadRequired && (
           <button type="button" onClick={onCancel} disabled={saving}>Cancel</button>
         )}
       </div>

@@ -1,5 +1,6 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { FirebaseError } from "firebase/app";
 import { httpsCallable } from "firebase/functions";
 import {
   ResponsiveContainer,
@@ -15,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { functions } from "../lib/firebase";
+import StatCard from "../components/StatCard";
 
 type EmergencyStats = {
   activeNow: number;
@@ -36,18 +38,8 @@ const COLORS = {
   green: "#173B36",
   mediumGreen: "#315E56",
   peach: "#E7B5A5",
-  muted: "#75827E",
-  border: "#EADDD7",
-  red: "#D95542",
-};
-
-const panelStyle = {
-  background: "#FFFFFF",
-  border: `1px solid ${COLORS.border}`,
-  borderRadius: 16,
-  padding: 24,
-  minWidth: 0,
-  boxShadow: "0 4px 16px rgba(0,0,0,0.03)",
+  muted: "#526661",
+  red: "#A93E2D",
 };
 
 const getEmergencyStats = httpsCallable<
@@ -70,33 +62,32 @@ export default function EmergenciesPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
-  const loadStats = useCallback(async (refresh = false) => {
-    if (refresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-
+  function refreshStats() {
+    setRefreshing(true);
     setError("");
-
-    try {
-      const result = await getEmergencyStats({});
-      setStats(result.data);
-    } catch (err) {
-      console.error("Emergency statistics error:", err);
-      setError(
-        "Unable to load emergency statistics. Please try again."
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    setAttempt((value) => value + 1);
+  }
 
   useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
+    let current = true;
+    getEmergencyStats({}).then(({ data }) => {
+      if (current) setStats(data);
+    }, (failure: unknown) => {
+      if (current) {
+        setError(failure instanceof FirebaseError && failure.message
+          ? failure.message
+          : "Unable to load emergency statistics. Please try again.");
+      }
+    }).finally(() => {
+      if (current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    });
+    return () => { current = false; };
+  }, [attempt]);
 
   const cards = [
     {
@@ -104,28 +95,24 @@ export default function EmergenciesPage() {
       value: stats?.activeNow ?? 0,
       description: "Currently active emergency events",
       color: COLORS.red,
-      icon: "!",
     },
     {
       label: "Last 7 Days",
       value: stats?.startedLast7Days ?? 0,
       description: "Emergencies started in the past week",
       color: COLORS.green,
-      icon: "7",
     },
     {
       label: "Last 30 Days",
       value: stats?.startedLast30Days ?? 0,
       description: "Emergencies started in the past month",
       color: COLORS.green,
-      icon: "30",
     },
     {
       label: "Cancelled",
       value: stats?.cancelledLast30Days ?? 0,
       description: "Recent emergencies now cancelled",
-      color: "#C97959",
-      icon: "×",
+      color: "#934B38",
     },
   ];
 
@@ -166,158 +153,34 @@ export default function EmergenciesPage() {
   );
 
   return (
-    <main
-      style={{
-        padding: 32,
-        maxWidth: 1440,
-        margin: "0 auto",
-        color: COLORS.green,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 16,
-          marginBottom: 30,
-        }}
-      >
+    <main className="admin-page">
+      <div className="admin-page-heading">
         <div>
-          <h2 style={{ margin: "0 0 12px", fontSize: 28 }}>
-            Emergency Management
-          </h2>
-          <p
-            style={{
-              color: COLORS.muted,
-              fontSize: 14,
-              margin: 0,
-            }}
-          >
-            Monitor anonymous emergency activity across Amica.
-          </p>
+          <h2>Emergency activity</h2>
+          <p>Monitor anonymous emergency activity across Amica.</p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => void loadStats(true)}
-          disabled={loading || refreshing}
-          style={{
-            padding: "12px 20px",
-            background: COLORS.green,
-            color: "#FFFFFF",
-            border: "none",
-            borderRadius: 10,
-            cursor:
-              loading || refreshing ? "wait" : "pointer",
-            opacity: loading || refreshing ? 0.6 : 1,
-          }}
-        >
-          {refreshing ? "Refreshing..." : "Refresh Statistics"}
+        <button type="button" className="admin-primary" onClick={refreshStats} disabled={loading || refreshing}>
+          {refreshing ? "Refreshing?" : "Refresh statistics"}
         </button>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          style={{
-            padding: 16,
-            marginBottom: 24,
-            background: "#FFF0EA",
-            borderRadius: 12,
-            color: "#B42318",
-          }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <p className="admin-error admin-section-notice" role="alert">{error}</p>}
+      {refreshing && <p className="admin-meta" role="status">Refreshing emergency statistics?</p>}
 
       {loading ? (
         <p role="status">Loading emergency statistics...</p>
       ) : stats ? (
         <>
-          {/* Statistics cards */}
-          <section
-            aria-label="Emergency statistics"
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: 20,
-              marginBottom: 28,
-            }}
-          >
-            {cards.map((card) => (
-              <div key={card.label} style={panelStyle}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 14,
-                      color: "#526B65",
-                    }}
-                  >
-                    {card.label}
-                  </span>
-
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      background: "#FAEFEB",
-                      borderRadius: 10,
-                      padding: 10,
-                      color: card.color,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {card.icon}
-                  </span>
-                </div>
-
-                <h3
-                  style={{
-                    fontSize: 36,
-                    margin: "20px 0 12px",
-                    color: card.color,
-                  }}
-                >
-                  {card.value}
-                </h3>
-
-                <p
-                  style={{
-                    fontSize: 13,
-                    color: COLORS.muted,
-                    margin: 0,
-                  }}
-                >
-                  {card.description}
-                </p>
-              </div>
+          <section className="admin-metrics admin-section-notice" aria-label="Emergency statistics">
+            {cards.map(({ label, value, description, color }) => (
+              <StatCard key={label} title={label} value={value} description={description} accentColor={color} />
             ))}
           </section>
 
-          {/* Two analytics graphs */}
-          <section
-            aria-label="Emergency analytics charts"
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(min(100%, 350px), 1fr))",
-              gap: 20,
-              marginBottom: 24,
-            }}
-          >
+          <section className="admin-overview-grid admin-section-notice" aria-label="Emergency analytics charts">
             {/* Graph 1: Daily activity */}
-            <div style={panelStyle}>
-              <h3 style={{ marginTop: 0, fontSize: 20 }}>
+            <div className="admin-panel">
+              <h3>
                 Emergency Activity Trend
               </h3>
 
@@ -361,12 +224,7 @@ export default function EmergenciesPage() {
                     </span>
                   </div>
 
-                  <div
-                    style={{
-                      width: "100%",
-                      height: 285,
-                    }}
-                  >
+                  <div className="admin-chart">
                     <ResponsiveContainer
                       width="100%"
                       height="100%"
@@ -376,7 +234,7 @@ export default function EmergenciesPage() {
                         margin={{
                           top: 10,
                           right: 15,
-                          left: -20,
+                          left: 0,
                           bottom: 5,
                         }}
                       >
@@ -409,6 +267,7 @@ export default function EmergenciesPage() {
 
                         <XAxis
                           dataKey="day"
+                          minTickGap={12}
                           tick={{
                             fill: COLORS.muted,
                             fontSize: 12,
@@ -418,6 +277,7 @@ export default function EmergenciesPage() {
                         />
 
                         <YAxis
+                          width={42}
                           allowDecimals={false}
                           domain={[0, "auto"]}
                           tick={{
@@ -465,8 +325,8 @@ export default function EmergenciesPage() {
             </div>
 
             {/* Graph 2: Trigger distribution */}
-            <div style={panelStyle}>
-              <h3 style={{ marginTop: 0, fontSize: 20 }}>
+            <div className="admin-panel">
+              <h3>
                 Emergency Trigger Distribution
               </h3>
 
@@ -483,12 +343,7 @@ export default function EmergenciesPage() {
 
               {totalTriggers > 0 ? (
                 <>
-                  <div
-                    style={{
-                      width: "100%",
-                      height: 285,
-                    }}
-                  >
+                  <div className="admin-chart">
                     <ResponsiveContainer
                       width="100%"
                       height="100%"
@@ -498,8 +353,8 @@ export default function EmergenciesPage() {
                           data={triggerData}
                           cx="50%"
                           cy="45%"
-                          innerRadius={65}
-                          outerRadius={100}
+                          innerRadius="46%"
+                          outerRadius="72%"
                           paddingAngle={4}
                           dataKey="value"
                           nameKey="name"
@@ -518,7 +373,7 @@ export default function EmergenciesPage() {
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 125px), 1fr))",
                       gap: 12,
                       marginTop: 10,
                     }}
@@ -580,7 +435,7 @@ export default function EmergenciesPage() {
                       <strong
                         style={{
                           fontSize: 25,
-                          color: "#C97959",
+                          color: "#934B38",
                         }}
                       >
                         {percentage(
@@ -609,8 +464,8 @@ export default function EmergenciesPage() {
           </section>
 
           {/* Privacy and update information */}
-          <section style={panelStyle}>
-            <h3 style={{ marginTop: 0, fontSize: 18 }}>
+          <section className="admin-panel">
+            <h3>
               Emergency Activity Overview
             </h3>
 

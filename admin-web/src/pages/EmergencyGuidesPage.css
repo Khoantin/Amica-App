@@ -1,11 +1,3 @@
-.emergency-guides {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: clamp(16px, 3vw, 32px);
-  color: #173b36;
-  overflow-wrap: anywhere;
-}
-
 .emergency-guides :is(h2, h3, h4, p) {
   margin: 0;
 }
@@ -27,57 +19,77 @@
   justify-content: space-between;
 }
 
-.eg-row h2 + p,
-.eg-card h3 + p {
-  margin-top: 6px;
-}
-
 .eg-row p {
   color: #526661;
 }
 
-.eg-panel {
-  min-width: 0;
-  padding: clamp(16px, 2.5vw, 24px);
-  border: 1px solid #eaddd7;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 3%);
+.eg-library-heading,
+.eg-library-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
 }
 
-.emergency-guides > :is(.eg-panel, .eg-notice, .eg-editor),
-.eg-list {
-  margin-top: 20px;
+.eg-library-heading {
+  gap: 12px 20px;
+}
+
+.eg-library-item {
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.eg-new-guide {
+  justify-self: start;
 }
 
 .eg-list {
   display: grid;
   gap: 12px;
   list-style: none;
+  margin: 0;
   padding: 0;
 }
 
-.eg-card {
-  min-width: 0;
-  flex: 1 1 220px;
+.emergency-guides > .eg-notice + :is(.eg-notice, .eg-panel, .eg-list, .eg-editor),
+.emergency-guides > .eg-panel + .eg-list {
+  margin-top: 12px;
+}
+
+.eg-card h3 {
+  font-size: 1.1rem;
+  line-height: 1.3;
+}
+
+.eg-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--amica-muted);
+  font-size: 0.875rem;
 }
 
 .eg-badges {
   gap: 8px;
-  margin-bottom: 8px;
+  margin: 8px 0;
 }
 
 .eg-badges span {
   border-radius: 999px;
   padding: 4px 9px;
-  background: #e7f0ed;
   font-size: 0.75rem;
   font-weight: 700;
 }
 
-.eg-badges span + span,
+.eg-published {
+  background: #e7f0ed;
+  color: #28584d;
+}
+
+.eg-draft,
 .eg-error {
-  background: #f7e2d9;
+  background: var(--amica-peach);
+  color: #762f24;
 }
 
 .eg-stack,
@@ -133,40 +145,6 @@
   resize: vertical;
 }
 
-.emergency-guides button {
-  border: 1px solid #315e56;
-  border-radius: 8px;
-  padding: 9px 15px;
-  background: #fff;
-  color: #173b36;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.emergency-guides .eg-primary {
-  background: #173b36;
-  color: #fff;
-}
-
-.emergency-guides button:hover:not(:disabled) {
-  background: #e7f0ed;
-}
-
-.emergency-guides .eg-primary:hover:not(:disabled) {
-  background: #315e56;
-}
-
-.emergency-guides button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.emergency-guides :focus-visible {
-  outline: 2px solid #315e56;
-  outline-offset: 3px;
-}
-
 .eg-panel summary {
   cursor: pointer;
   font-weight: 700;
@@ -192,15 +170,20 @@
   padding: 10px 12px;
 }
 
-.eg-error {
-  color: #762f24;
-}
-
 .eg-notice {
   background: #e7f0ed;
 }
 
 @media (max-width: 480px) {
+  .eg-library-heading,
+  .eg-library-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .eg-library-item > button {
+    justify-self: start;
+  }
+
   .eg-step {
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;

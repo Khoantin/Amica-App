@@ -1,379 +1,164 @@
-
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FirebaseError } from "firebase/app";
 import { httpsCallable } from "firebase/functions";
-import { auth, functions } from "../lib/firebase";
-
-import Sidebar from "../components/Sidebar";
+import { functions } from "../lib/firebase";
 import Header from "../components/Header";
+import Sidebar, { type AdminSection } from "../components/Sidebar";
+import SectionBoundary from "../components/SectionBoundary";
 import StatCard from "../components/StatCard";
+import "../Portal.css";
 
-import AccountsPage from "./AccountsPage";
-import EmergenciesPage from "./EmergenciesPage";
-import RegionalResourcesPage from "./RegionalResourcesPage";
-import EmergencyGuidesPage from "./EmergencyGuidesPage";
+const sections = {
+  accounts: lazy(() => import("./AccountsPage")),
+  emergencies: lazy(() => import("./EmergenciesPage")),
+  resources: lazy(() => import("./RegionalResourcesPage")),
+  guides: lazy(() => import("./EmergencyGuidesPage")),
+  support: lazy(() => import("./SupportManagementPage")),
+};
+
+const titles: Record<AdminSection, string> = {
+  dashboard: "Dashboard",
+  accounts: "Account Management",
+  emergencies: "Emergency Management",
+  resources: "Regional Resources",
+  guides: "Emergency Guides",
+  support: "Support Management",
+};
 
 type DashboardStats = {
   totalAccounts: number;
-  roles: {
-    user: number;
-    support: number;
-    admin: number;
-    other: number;
-  };
-  statuses: {
-    active: number;
-    inactive: number;
-    suspended: number;
-    disabled: number;
-    other: number;
-  };
+  roles: { user: number; support: number; admin: number; other: number };
+  statuses: { active: number; inactive: number; suspended: number; disabled: number; other: number };
   generatedAtMillis: number;
 };
 
-type DashboardPageProps = {
-  onLogout: () => void | Promise<void>;
-};
+const getStats = httpsCallable<Record<string, never>, DashboardStats>(
+  functions, "getAdminDashboardStats"
+);
 
-export default function DashboardPage({
-  onLogout,
-}: DashboardPageProps) {
-  const [activePage, setActivePage] = useState("dashboard");
-
-  const [stats, setStats] = useState<DashboardStats | null>(
-    null
-  );
-
+export default function DashboardPage({ onLogout }: { onLogout: () => void | Promise<void> }) {
+  const [activePage, setActivePage] = useState<AdminSection>("dashboard");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const keepMenuFocus = useRef(false);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const Section = activePage === "dashboard" ? null : sections[activePage];
+
+  useLayoutEffect(() => {
+    if (!keepMenuFocus.current) headingRef.current?.focus({ preventScroll: true });
+    keepMenuFocus.current = false;
+  }, [activePage]);
 
   useEffect(() => {
-    let cancelled = false;
+    let current = true;
+    getStats({}).then(({ data }) => {
+      if (!current) return;
+      setStats(data);
+      setLoading(false);
+    }, (failure: unknown) => {
+      if (!current) return;
+      setError(failure instanceof FirebaseError && failure.code === "functions/permission-denied"
+        ? "An active administrator account is required."
+        : "Unable to load dashboard statistics. Please try again.");
+      setLoading(false);
+    });
+    return () => { current = false; };
+  }, [attempt]);
 
-    async function loadDashboard() {
-      try {
-        setLoading(true);
-        setError("");
-
-        const getStats = httpsCallable<
-          Record<string, never>,
-          DashboardStats
-        >(
-          functions,
-          "getAdminDashboardStats"
-        );
-
-        const result = await getStats({});
-
-        if (!cancelled) {
-          setStats(result.data);
-        }
-      } catch (err) {
-        console.error("Dashboard error:", err);
-
-        if (!cancelled) {
-          setError(
-            "Unable to load dashboard statistics. " +
-            "Please check your permissions and try again."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
+  function navigate(page: AdminSection, source?: "drawer") {
+    if (page === activePage) {
+      if (source !== "drawer") headingRef.current?.focus();
+    } else {
+      keepMenuFocus.current = source === "drawer";
+      setActivePage(page);
+      window.scrollTo(0, 0);
     }
-
-    void loadDashboard();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const displayValue = (value?: number) => {
-    if (loading) return "Loading...";
-    if (!stats) return "—";
-    return value ?? 0;
-  };
-
-  const pageTitles: Record<string, string> = {
-    dashboard: "Dashboard",
-    accounts: "Account Management",
-    emergencies: "Emergency Management",
-    resources: "Regional Resources",
-    guides: "Emergency Guides",
-    support: "Support Management",
-  };
+  }
 
   return (
-    <div
-      className={activePage === "resources" || activePage === "guides" ? "admin-management-layout" : undefined}
-      style={{
-        display: "flex",
-        minHeight: "100vh",
-        background: "#FFFAF7",
-      }}
-    >
-      <Sidebar
-        activePage={activePage}
-        onNavigate={setActivePage}
-        onLogout={() => void onLogout()}
-      />
-
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <Header
-          title={pageTitles[activePage] || "Dashboard"}
-          adminEmail={auth.currentUser?.email ?? undefined}
-        />
-
-        {/* Account Management */}
-        {activePage === "accounts" ? (
-          <AccountsPage />
-
-        /* Emergency Management */
-        ) : activePage === "emergencies" ? (
-          <EmergenciesPage />
-
-        ) : activePage === "resources" ? (
-          <RegionalResourcesPage />
-
-        ) : activePage === "guides" ? (
-          <EmergencyGuidesPage />
-
-        /* Dashboard */
-        ) : activePage === "dashboard" ? (
-          <main
-            style={{
-              padding: 32,
-              maxWidth: 1440,
-              margin: "0 auto",
-            }}
-          >
-            <div style={{ marginBottom: 30 }}>
-              <h2
-                style={{
-                  color: "#173B36",
-                  fontSize: 26,
-                  marginBottom: 8,
-                }}
-              >
-                Welcome to Amica
-              </h2>
-
-              <p
-                style={{
-                  color: "#75827E",
-                  fontSize: 14,
-                }}
-              >
-                Here's an overview of your platform's
-                account activity.
-              </p>
-            </div>
-
-            {error && (
-              <div
-                role="alert"
-                style={{
-                  background: "#FFF0EA",
-                  border: "1px solid #E8B6A5",
-                  color: "#A83C25",
-                  padding: 16,
-                  borderRadius: 12,
-                  marginBottom: 24,
-                }}
-              >
-                {error}
+    <div className="admin-shell">
+      <a href="#admin-content" className="admin-skip">Skip to content</a>
+      <Sidebar activePage={activePage} onNavigate={navigate} onLogout={() => void onLogout()} />
+      <div className="admin-main">
+        <Header title={titles[activePage]} headingRef={headingRef} />
+        <div id="admin-content" tabIndex={-1}>
+          {Section ? (
+            <SectionBoundary key={activePage}>
+              <Suspense fallback={<main className="admin-page"><p className="admin-panel" role="status">Loading {titles[activePage]}…</p></main>}>
+                <Section />
+              </Suspense>
+            </SectionBoundary>
+          ) : (
+            <main className="admin-page">
+              <div className="admin-page-heading">
+                <h2>Account overview</h2>
+                <p>Monitor account activity and access across Amica.</p>
               </div>
-            )}
-
-            <section
-              aria-label="Account statistics"
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(220px, 1fr))",
-                gap: 20,
-                marginBottom: 32,
-              }}
-            >
-              <StatCard
-                title="Total Accounts"
-                value={displayValue(stats?.totalAccounts)}
-                icon="👥"
-                description="All registered accounts"
-              />
-
-              <StatCard
-                title="Active Accounts"
-                value={displayValue(stats?.statuses.active)}
-                icon="✓"
-                description="Currently active accounts"
-                accentColor="#28584D"
-              />
-
-              <StatCard
-                title="Support Accounts"
-                value={displayValue(stats?.roles.support)}
-                icon="♧"
-                description="Registered support accounts"
-              />
-
-              <StatCard
-                title="Suspended Accounts"
-                value={displayValue(
-                  stats?.statuses.suspended
-                )}
-                icon="⚠"
-                description="Accounts currently suspended"
-                accentColor="#E66B4C"
-              />
-            </section>
-
-            <section
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(280px, 1fr))",
-                gap: 20,
-              }}
-            >
-              <div style={panelStyle}>
-                <h3 style={headingStyle}>
-                  Accounts by Role
-                </h3>
-
-                <StatsRow
-                  label="Personal Users"
-                  value={displayValue(stats?.roles.user)}
-                />
-
-                <StatsRow
-                  label="Support Users"
-                  value={displayValue(stats?.roles.support)}
-                />
-
-                <StatsRow
-                  label="Administrators"
-                  value={displayValue(stats?.roles.admin)}
-                />
-
-                <StatsRow
-                  label="Other"
-                  value={displayValue(stats?.roles.other)}
-                />
-              </div>
-
-              <div style={panelStyle}>
-                <h3 style={headingStyle}>
-                  Account Status
-                </h3>
-
-                <StatsRow
-                  label="Active"
-                  value={displayValue(stats?.statuses.active)}
-                />
-
-                <StatsRow
-                  label="Inactive"
-                  value={displayValue(
-                    stats?.statuses.inactive
-                  )}
-                />
-
-                <StatsRow
-                  label="Suspended"
-                  value={displayValue(
-                    stats?.statuses.suspended
-                  )}
-                />
-
-                <StatsRow
-                  label="Disabled"
-                  value={displayValue(
-                    stats?.statuses.disabled
-                  )}
-                />
-
-                <StatsRow
-                  label="Other"
-                  value={displayValue(stats?.statuses.other)}
-                />
-              </div>
-            </section>
-
-            <p
-              style={{
-                marginTop: 24,
-                color: "#75827E",
-                fontSize: 12,
-              }}
-            >
-              {stats
-                ? `Last updated: ${new Date(
-                    stats.generatedAtMillis
-                  ).toLocaleString()}`
-                : "Dashboard statistics not yet available"}
-            </p>
-          </main>
-        ) : (
-          /* Other pages under development */
-          <main style={{ padding: 32 }}>
-            <div style={panelStyle}>
-              <h2 style={{ color: "#173B36" }}>
-                {pageTitles[activePage] || "Coming Soon"}
-              </h2>
-
-              <p style={{ color: "#75827E" }}>
-                This feature is currently under development.
-              </p>
-            </div>
-          </main>
-        )}
+              {loading ? <p className="admin-panel" role="status">Loading dashboard statistics…</p>
+                : error ? (
+                  <div className="admin-panel admin-stack">
+                    <p className="admin-error" role="alert">{error}</p>
+                    <div><button className="admin-button" type="button" onClick={() => {
+                      setLoading(true);
+                      setError("");
+                      setAttempt((value) => value + 1);
+                    }}>Try again</button></div>
+                  </div>
+                ) : stats && <DashboardOverview stats={stats} />}
+            </main>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-function StatsRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: number | string;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        padding: "14px 0",
-        borderBottom: "1px solid #F0E7E2",
-        gap: 12,
-      }}
-    >
-      <span style={{ color: "#60716D" }}>
-        {label}
-      </span>
+function DashboardOverview({ stats }: { stats: DashboardStats }) {
+  const groups = [
+    {
+      title: "Accounts by role",
+      rows: [
+        ["Personal users", stats.roles.user],
+        ["Support users", stats.roles.support],
+        ["Administrators", stats.roles.admin],
+        ["Other", stats.roles.other],
+      ],
+    },
+    {
+      title: "Account status",
+      rows: [
+        ["Active", stats.statuses.active],
+        ["Inactive", stats.statuses.inactive],
+        ["Suspended", stats.statuses.suspended],
+        ["Disabled", stats.statuses.disabled],
+        ["Other", stats.statuses.other],
+      ],
+    },
+  ];
 
-      <strong style={{ color: "#173B36" }}>
-        {value}
-      </strong>
+  return (
+    <div className="admin-stack">
+      <section className="admin-metrics" aria-label="Account statistics">
+        <StatCard title="Total accounts" value={stats.totalAccounts} description="All registered accounts" />
+        <StatCard title="Active accounts" value={stats.statuses.active} description="Currently active accounts" />
+        <StatCard title="Support accounts" value={stats.roles.support} description="Registered support accounts" />
+        <StatCard title="Suspended accounts" value={stats.statuses.suspended} description="Accounts currently suspended" />
+      </section>
+      <div className="admin-overview-grid">
+        {groups.map(({ title, rows }) => (
+          <section className="admin-panel" key={title}>
+            <h3>{title}</h3>
+            <dl className="admin-breakdown">
+              {rows.map(([label, value]) => (
+                <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+      <p className="admin-meta">Last updated {new Date(stats.generatedAtMillis).toLocaleString()}</p>
     </div>
   );
 }
-
-const panelStyle = {
-  background: "#FFFFFF",
-  padding: 24,
-  borderRadius: 16,
-  border: "1px solid #EADDD7",
-};
-
-const headingStyle = {
-  color: "#173B36",
-  marginTop: 0,
-  marginBottom: 16,
-  fontSize: 18,
-};
-

@@ -1,109 +1,152 @@
-
-import type { CSSProperties } from "react";
-
-type SidebarProps = {
-  activePage: string;
-  onNavigate: (page: string) => void;
-  onLogout: () => void;
-};
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const menuItems = [
   { id: "dashboard", label: "Dashboard", icon: "▦" },
-  { id: "accounts", label: "Accounts", icon: "♙" },
-  { id: "emergencies", label: "Emergencies", icon: "⚠" },
+  { id: "accounts", label: "Accounts", icon: "◎" },
+  { id: "emergencies", label: "Emergencies", icon: "△" },
   { id: "resources", label: "Regional Resources", icon: "▤" },
   { id: "guides", label: "Emergency Guides", icon: "☷" },
-  { id: "support", label: "Support", icon: "☏" },
-];
+  { id: "support", label: "Support", icon: "◇" },
+] as const;
 
-export default function Sidebar({
-  activePage,
-  onNavigate,
-  onLogout,
-}: SidebarProps) {
-  const sidebarStyle: CSSProperties = {
-    width: 250,
-    minHeight: "100vh",
-    background: "#173B36",
-    color: "#FFFFFF",
-    padding: "28px 18px",
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    gap: 28,
-  };
+export type AdminSection = (typeof menuItems)[number]["id"];
+
+type SidebarProps = {
+  activePage: AdminSection;
+  onNavigate: (page: AdminSection, source?: "drawer") => void;
+  onLogout: () => void;
+};
+
+export default function Sidebar({ activePage, onNavigate, onLogout }: SidebarProps) {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const logoutButton = useRef<HTMLButtonElement>(null);
+  const backdropPressed = useRef(false);
+
+  const closeDrawer = useCallback(() => {
+    if (!drawer.current?.open) return;
+    drawer.current.close();
+    setOpen(false);
+    toggle.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 768px)");
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (!event.matches) closeDrawer();
+    }
+    mobile.addEventListener("change", closeOnDesktop);
+    return () => mobile.removeEventListener("change", closeOnDesktop);
+  }, [closeDrawer]);
+
+  function openDrawer() {
+    if (!drawer.current || drawer.current.open) return;
+    backdropPressed.current = false;
+    drawer.current.showModal();
+    setOpen(true);
+    closeButton.current?.focus({ preventScroll: true });
+  }
 
   return (
-    <aside style={sidebarStyle}>
-      <div style={{ padding: "0 12px" }}>
-        <h1 style={{ margin: 0, fontSize: 30 }}>
-          Amica
-        </h1>
-        <p style={{
-          fontSize: 11,
-          letterSpacing: 2,
-          color: "#E7B5A5",
-        }}>
-          YOUR SAFE FRIEND
-        </p>
-        <p style={{ fontSize: 13, opacity: 0.7 }}>
-          Administration Portal
-        </p>
-      </div>
+    <>
+      <aside className="admin-sidebar">
+        <div className="admin-sidebar-top"><Brand /></div>
+        <div className="admin-sidebar-content">
+          <Navigation activePage={activePage} onNavigate={onNavigate} />
+          <button className="admin-logout" type="button" onClick={onLogout}>Log out</button>
+        </div>
+      </aside>
 
-      <nav aria-label="Admin navigation">
-        {menuItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onNavigate(item.id)}
-            aria-current={
-              activePage === item.id ? "page" : undefined
-            }
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 14,
-              width: "100%",
-              padding: "14px 16px",
-              marginBottom: 6,
-              border: "none",
-              borderRadius: 12,
-              cursor: "pointer",
-              textAlign: "left",
-              fontSize: 14,
-              color: "#FFFFFF",
-              background:
-                activePage === item.id
-                  ? "#315E56"
-                  : "transparent",
-            }}
-          >
-            <span aria-hidden="true">{item.icon}</span>
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      <div style={{ marginTop: "auto" }}>
+      <div className="admin-mobile-header">
         <button
+          ref={toggle}
+          className="admin-menu-toggle"
           type="button"
-          onClick={onLogout}
-          style={{
-            width: "100%",
-            padding: 14,
-            border: "1px solid #72938B",
-            borderRadius: 12,
-            background: "transparent",
-            color: "white",
-            cursor: "pointer",
-            fontSize: 14,
-          }}
+          aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-controls="admin-mobile-drawer"
+          onClick={openDrawer}
         >
-          Log Out
+          <span className="admin-menu-icon" aria-hidden="true" />
         </button>
+        <Brand />
       </div>
-    </aside>
+
+      <dialog
+        id="admin-mobile-drawer"
+        className="admin-mobile-drawer"
+        ref={drawer}
+        aria-label="Amica navigation"
+        onCancel={(event) => {
+          event.preventDefault();
+          closeDrawer();
+        }}
+        onPointerDown={(event) => {
+          backdropPressed.current = event.target === event.currentTarget;
+        }}
+        onClick={(event) => {
+          if (backdropPressed.current && event.target === event.currentTarget) closeDrawer();
+          backdropPressed.current = false;
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          if (event.shiftKey && event.target === closeButton.current) {
+            event.preventDefault();
+            logoutButton.current?.focus();
+          } else if (!event.shiftKey && event.target === logoutButton.current) {
+            event.preventDefault();
+            closeButton.current?.focus();
+          }
+        }}
+      >
+        <div className="admin-drawer-panel">
+          <div className="admin-sidebar-top">
+            <Brand />
+            <button ref={closeButton} className="admin-drawer-close" type="button" onClick={closeDrawer}>
+              <span aria-hidden="true">×</span> Close
+            </button>
+          </div>
+          <div className="admin-sidebar-content">
+            <Navigation activePage={activePage} onNavigate={(page) => {
+              closeDrawer();
+              onNavigate(page, "drawer");
+            }} />
+            <button ref={logoutButton} className="admin-logout" type="button" onClick={() => {
+              closeDrawer();
+              onLogout();
+            }}>Log out</button>
+          </div>
+        </div>
+      </dialog>
+    </>
   );
 }
 
+function Brand() {
+  return (
+    <div className="admin-brand">
+      <strong>Amica</strong>
+      <span>YOUR SAFE FRIEND</span>
+    </div>
+  );
+}
+
+function Navigation({ activePage, onNavigate }: Pick<SidebarProps, "activePage" | "onNavigate">) {
+  return (
+    <nav aria-label="Admin navigation">
+      <ul>
+        {menuItems.map(({ id, label, icon }) => (
+          <li key={id}>
+            <button type="button" aria-current={activePage === id ? "page" : undefined} onClick={() => onNavigate(id)}>
+              <span aria-hidden="true">{icon}</span>
+              {label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}

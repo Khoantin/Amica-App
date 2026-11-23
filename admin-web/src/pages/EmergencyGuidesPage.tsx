@@ -114,14 +114,14 @@ export default function EmergencyGuidesPage() {
   const guide = guides.find(({ id }) => id === selection?.id);
 
   return (
-    <main className="emergency-guides">
-      <div className="eg-row">
+    <main className="admin-page emergency-guides">
+      <div className="admin-page-heading eg-library-heading">
         <div>
           <h2>Guide library</h2>
           <p>Write, review, and publish emergency guidance for users and support accounts.</p>
         </div>
         {!loading && !error && !selection && guides.length < 100 && (
-          <button className="eg-primary" type="button" onClick={() => {
+          <button className="admin-primary eg-new-guide" type="button" onClick={() => {
             setNotice("");
             setSelection({ id: crypto.randomUUID(), isNew: true });
           }}>New guide</button>
@@ -171,17 +171,27 @@ export default function EmergencyGuidesPage() {
           ) : (
             <ul className="eg-list">
               {guides.map((item) => (
-                <li className="eg-panel eg-row" key={item.id}>
+                <li className="eg-panel eg-library-item" key={item.id}>
                   <div className="eg-card">
-                    <div className="eg-badges">
-                      <span>{item.isPublished ? "Published" : "Draft only"}</span>
-                      {item.isPublished && item.hasUnpublishedChanges && <span>Unpublished changes</span>}
-                    </div>
                     <h3>{item.draft.title}</h3>
-                    <p>Draft audience: {audiences[item.draft.audience]}</p>
-                    {item.updatedAtMillis !== null && <p>Updated {dateFormat.format(item.updatedAtMillis)}</p>}
+                    <div className="eg-badges">
+                      <span className={item.isPublished ? "eg-published" : "eg-draft"}>
+                        {item.isPublished ? "Published" : "Draft only"}
+                      </span>
+                      {item.isPublished && item.hasUnpublishedChanges && (
+                        <span className="eg-draft">Unpublished changes</span>
+                      )}
+                    </div>
+                    <div className="eg-card-meta">
+                      <p>Draft audience: {audiences[item.draft.audience]}</p>
+                      {item.updatedAtMillis !== null && (
+                        <p>Updated <time dateTime={new Date(item.updatedAtMillis).toISOString()}>
+                          {dateFormat.format(item.updatedAtMillis)}
+                        </time></p>
+                      )}
+                    </div>
                   </div>
-                  <button type="button" aria-label={`Open ${item.draft.title}`} onClick={() => {
+                  <button type="button" aria-label={`Open guide: ${item.draft.title}`} onClick={() => {
                     setNotice("");
                     setSelection({ id: item.id, isNew: false });
                   }}>Open guide</button>
@@ -319,11 +329,16 @@ function GuideEditor({ id, guide, onBack, onReload, onSuccess }: {
           </label>
         </fieldset>
         <div className="eg-actions">
-          <button className="eg-primary" type="submit" disabled={busy || conflict || confirm !== null || Boolean(guide && !dirty)}>
+          <button className="admin-primary" type="submit" disabled={busy || conflict || confirm !== null || Boolean(guide && !dirty)}>
             {pending === "save" ? "Saving…" : "Save draft"}
           </button>
           {dirty && guide && !conflict && (
-            <button type="button" disabled={busy} onClick={() => { setDraft(initial); setError(""); }}>
+            <button type="button" disabled={busy} onClick={() => {
+              if (window.confirm("Discard your unsaved guide changes?")) {
+                setDraft(initial);
+                setError("");
+              }
+            }}>
               Discard unsaved edits
             </button>
           )}
@@ -353,7 +368,7 @@ function GuideEditor({ id, guide, onBack, onReload, onSuccess }: {
                 </>
               ) : <p>Withdraw “{guide.published?.title ?? guide.draft.title}” from readers? The saved draft will remain available.</p>}
               <div className="eg-actions">
-                <button type="button" className="eg-primary" disabled={busy} onClick={() => {
+                <button type="button" className="admin-primary" disabled={busy} onClick={() => {
                   const target = { guideId: id, expectedRevision: guide.revision };
                   void run(confirm === "publish"
                     ? { ...target, action: "publish", reviewConfirmed: true }
@@ -368,7 +383,7 @@ function GuideEditor({ id, guide, onBack, onReload, onSuccess }: {
             <>
               {dirty && <p>Save or discard your edits before changing publication.</p>}
               <div className="eg-actions">
-                <button type="button" className="eg-primary" disabled={dirty || busy} onClick={() => {
+                <button type="button" className="admin-primary" disabled={dirty || busy} onClick={() => {
                   const validationError = validate(guide.draft, true);
                   setError(validationError);
                   if (!validationError) setConfirm("publish");

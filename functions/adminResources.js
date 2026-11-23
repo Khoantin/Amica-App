@@ -240,47 +240,6 @@ exports.listAdminRegionalResources = onCall(options, async (request) => {
   }
 });
 
-exports.createAdminRegionalResource = onCall(options, async (request) => {
-  try {
-    const uid = requireUid(request);
-    const data = request.data;
-    if (
-      !data || typeof data !== "object" || Array.isArray(data) ||
-      Object.keys(data).some((key) => key !== "regionId" && key !== "fields")
-    ) {
-      invalid("Send only a region and resource fields.");
-    }
-
-    const regionId = checkRegion(data.regionId);
-    const fields = validateFields(data.fields);
-    const db = getFirestore();
-    const adminRef = db.collection("users").doc(uid);
-    const resourceRef = db
-      .collection("regionalResources")
-      .doc(regionId)
-      .collection("resources")
-      .doc();
-
-    await db.runTransaction(async (transaction) => {
-      checkAdmin(await transaction.get(adminRef));
-      const timestamp = FieldValue.serverTimestamp();
-      transaction.create(resourceRef, {
-        ...fields,
-        published: true,
-        isDemo: false,
-        createdAt: timestamp,
-        createdBy: uid,
-        updatedAt: timestamp,
-        updatedBy: uid,
-      });
-    });
-
-    return {created: true, regionId, resourceId: resourceRef.id};
-  } catch (error) {
-    handleError(error, "create");
-  }
-});
-
 exports.updateAdminRegionalResource = onCall(options, async (request) => {
   try {
     const uid = requireUid(request);
