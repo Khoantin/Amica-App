@@ -240,22 +240,22 @@
 }
 
 @media (max-width: 760px) {
-  .regional-resources-layout {
+  .admin-management-layout {
     flex-direction: column;
   }
 
-  .regional-resources-layout > aside {
+  .admin-management-layout > aside {
     width: 100% !important;
     min-height: 0 !important;
     gap: 12px !important;
   }
 
-  .regional-resources-layout > aside nav {
+  .admin-management-layout > aside nav {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .regional-resources-layout > div > header {
+  .admin-management-layout > div > header {
     height: auto !important;
     padding: 16px !important;
     gap: 12px;

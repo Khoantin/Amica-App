@@ -1,0 +1,212 @@
+.emergency-guides {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 32px);
+  color: #173b36;
+  overflow-wrap: anywhere;
+}
+
+.emergency-guides :is(h2, h3, h4, p) {
+  margin: 0;
+}
+
+.emergency-guides p {
+  line-height: 1.5;
+}
+
+.eg-row,
+.eg-actions,
+.eg-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.eg-row {
+  justify-content: space-between;
+}
+
+.eg-row h2 + p,
+.eg-card h3 + p {
+  margin-top: 6px;
+}
+
+.eg-row p {
+  color: #526661;
+}
+
+.eg-panel {
+  min-width: 0;
+  padding: clamp(16px, 2.5vw, 24px);
+  border: 1px solid #eaddd7;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 3%);
+}
+
+.emergency-guides > :is(.eg-panel, .eg-notice, .eg-editor),
+.eg-list {
+  margin-top: 20px;
+}
+
+.eg-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+}
+
+.eg-card {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.eg-badges {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.eg-badges span {
+  border-radius: 999px;
+  padding: 4px 9px;
+  background: #e7f0ed;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.eg-badges span + span,
+.eg-error {
+  background: #f7e2d9;
+}
+
+.eg-stack,
+.eg-grid,
+.eg-step {
+  display: grid;
+  gap: 16px;
+}
+
+.eg-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+
+.eg-step {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.eg-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.eg-fields legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.emergency-guides label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.emergency-guides :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #a8b9b2;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fffaf7;
+  color: #173b36;
+  font: inherit;
+  font-weight: normal;
+}
+
+.emergency-guides textarea {
+  resize: vertical;
+}
+
+.emergency-guides button {
+  border: 1px solid #315e56;
+  border-radius: 8px;
+  padding: 9px 15px;
+  background: #fff;
+  color: #173b36;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.emergency-guides .eg-primary {
+  background: #173b36;
+  color: #fff;
+}
+
+.emergency-guides button:hover:not(:disabled) {
+  background: #e7f0ed;
+}
+
+.emergency-guides .eg-primary:hover:not(:disabled) {
+  background: #315e56;
+}
+
+.emergency-guides button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.emergency-guides :focus-visible {
+  outline: 2px solid #315e56;
+  outline-offset: 3px;
+}
+
+.eg-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.eg-preview {
+  margin-top: 16px;
+  white-space: pre-wrap;
+}
+
+.eg-preview ol {
+  margin: 0;
+  padding-inline-start: 24px;
+}
+
+.eg-preview li + li {
+  margin-top: 8px;
+}
+
+.eg-error,
+.eg-notice {
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.eg-error {
+  color: #762f24;
+}
+
+.eg-notice {
+  background: #e7f0ed;
+}
+
+@media (max-width: 480px) {
+  .eg-step {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .eg-step label {
+    width: 100%;
+  }
+}
