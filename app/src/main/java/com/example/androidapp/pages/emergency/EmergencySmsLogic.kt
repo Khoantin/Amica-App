@@ -247,6 +247,25 @@ object EmergencySmsLogic {
         SmsState.FAILED -> "Failed: ${status.reason ?: REASON_GENERIC}"
     }
 
+    /** Every text failed, so nothing may claim they were sent. */
+    fun allFailed(statuses: List<SmsContactStatus>): Boolean =
+        statuses.isNotEmpty() && statuses.all { it.state == SmsState.FAILED }
+
+    /** What really happened to an alert's texts so far. Counts numbers, since contacts can share one. */
+    fun resultHeading(statuses: List<SmsContactStatus>): String {
+        val total = statuses.size
+        val failed = statuses.count { it.state == SmsState.FAILED }
+        val waiting = statuses.count { it.state == SmsState.SENDING }
+        val numbers = if (total == 1) "1 number" else "$total numbers"
+        return when {
+            allFailed(statuses) -> if (statuses.none(::mayHaveText)) "No texts were sent." else "The texts failed. Part of them may have been sent."
+            waiting > 0 && failed > 0 -> "Sending texts to $numbers. $failed failed so far."
+            waiting > 0 -> "Sending texts to $numbers…"
+            failed > 0 -> "Texts sent to ${total - failed} of $numbers. $failed failed."
+            else -> "Texts sent to $numbers."
+        }
+    }
+
     /** Statuses that should offer "Send by text instead". */
     fun needsFallback(statuses: List<SmsContactStatus>): List<SmsContactStatus> =
         statuses.filter { it.state == SmsState.FAILED }

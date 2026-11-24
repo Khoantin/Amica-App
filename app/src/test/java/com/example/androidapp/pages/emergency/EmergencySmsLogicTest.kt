@@ -354,6 +354,32 @@ class EmergencySmsLogicTest {
         assertTrue(EmergencySmsLogic.fallbackNeedsWarning(listOf(noService, failed(EmergencySmsLogic.REASON_GENERIC)), alreadyOpened = false))
     }
 
+    // ---------------- the heading ----------------
+
+    @Test
+    fun theHeadingSaysWhatReallyHappened() {
+        val sending = status()
+        val sent = EmergencySmsLogic.applySent(status(), RESULT_OK, 1)
+        val delivered = EmergencySmsLogic.applyDelivered(sent, RESULT_OK, 2)
+        val off = EmergencySmsLogic.failed(status(), EmergencySmsLogic.REASON_PERMISSION, 1)
+        val unsure = EmergencySmsLogic.failed(status(), EmergencySmsLogic.REASON_BLOCKED, 1)
+        fun heading(vararg statuses: SmsContactStatus) = EmergencySmsLogic.resultHeading(statuses.toList())
+
+        assertEquals("No texts were sent.", heading(off))
+        assertEquals("No texts were sent.", heading(off, off))
+        assertEquals("The texts failed. Part of them may have been sent.", heading(off, unsure))
+        assertEquals("Sending texts to 1 number…", heading(sending))
+        assertEquals("Sending texts to 2 numbers…", heading(sending, sent))
+        assertEquals("Sending texts to 3 numbers. 1 failed so far.", heading(sending, off, sent))
+        assertEquals("Texts sent to 1 of 2 numbers. 1 failed.", heading(sent, off))
+        assertEquals("Texts sent to 2 numbers.", heading(sent, delivered))
+        assertEquals("Texts sent to 1 number.", heading(delivered))
+
+        assertTrue(EmergencySmsLogic.allFailed(listOf(off, unsure)))
+        assertFalse(EmergencySmsLogic.allFailed(listOf(off, sending)))
+        assertFalse(EmergencySmsLogic.allFailed(emptyList()))
+    }
+
     @Test
     fun smsToUriJoinsDistinctNumbers() {
         assertEquals("smsto:+15555215554;+15555215556",

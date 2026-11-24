@@ -372,10 +372,9 @@ fun EmergencySendScreen(
                 }
                 if (named != null && sent.smsContactIds.isNotEmpty()) {
                     // The in-app part was refused (nothing created); the texts are a separate part.
-                    val started = request?.textsStarted == true ||
-                            EmergencySmsStore.record.value?.alertKey == sent.requestId
+                    val texts = EmergencySmsStore.record.value?.takeIf { it.alertKey == sent.requestId }
                     completeSmsOnly(sent)
-                    error = if (started) "$named Your texts were still sent." else named
+                    error = texts?.let { "$named ${EmergencySmsLogic.resultHeading(it.alertStatuses)}" } ?: named
                 } else if (named != null) {
                     // All or nothing: the server created nothing, so this request can be dropped.
                     EmergencyPendingStore.remove(context, sent.uid)
@@ -554,8 +553,17 @@ fun EmergencySendScreen(
 
         // This alert's texts: progress, the Messages-app fallback, and the "I'm okay" follow-up.
         @Composable
-        fun SmsArea(offerOkay: Boolean, okayLabel: String) {
+        fun SmsArea(offerOkay: Boolean, okayLabel: String, heading: Boolean = true) {
             val record = currentSms ?: return
+            if (heading) {
+                Text(
+                    EmergencySmsLogic.resultHeading(record.alertStatuses),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (EmergencySmsLogic.allFailed(record.alertStatuses)) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onBackground
+                )
+            }
             fun fallback(phones: List<String>, text: String) {
                 EmergencySmsStore.markFallbackOpened(context, record.alertKey)
                 openMessagesApp(phones, text)
@@ -679,19 +687,26 @@ fun EmergencySendScreen(
 
             // Texts only: no server event, so no in-app timeline or cancel. Works offline.
             current != null && uid != null && current.completed && current.state == EmergencyPendingRequest.STATE_SMS_ONLY -> {
+                val failed = currentSms?.let { EmergencySmsLogic.allFailed(it.alertStatuses) } == true
                 Text(
-                    if (current.textsStarted) "Texts started to ${current.smsContactIds.size} contact${if (current.smsContactIds.size == 1) "" else "s"}."
-                    else "The texts haven't been sent yet.",
+                    when {
+                        currentSms != null -> EmergencySmsLogic.resultHeading(currentSms.alertStatuses)
+                        current.textsStarted -> "The texts may not have been sent."
+                        else -> "The texts haven't been sent yet."
+                    },
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground
                 )
-                Text(
-                    if (current.hadLocation) "They include a map link to your location snapshot. It isn't live tracking."
-                    else "They don't include your location.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                if (!failed) {
+                    Text(
+                        if (current.hadLocation) "They include a map link to your location snapshot. It isn't live tracking."
+                        else "They don't include your location.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 StartSavedTexts()
-                SmsArea(offerOkay = true, okayLabel = "Text them that you're okay")
+                SmsArea(offerOkay = true, okayLabel = "Text them that you're okay", heading = false)
                 Button(
                     onClick = onReturnToCover,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
