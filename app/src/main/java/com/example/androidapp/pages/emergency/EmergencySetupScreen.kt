@@ -22,6 +22,9 @@ import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
 import com.example.androidapp.data.isLinkNeedsVerification
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
+import com.example.androidapp.data.EmergencySmsSender
+import com.example.androidapp.security.PrivacyDialogFocus
+import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.pages.contacts.ContactLinkSection
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -79,6 +82,79 @@ fun EmergencySetupScreen(
         externalInteraction(false)
         notificationsAllowed = WeatherNotifications.canPost(context)
         notificationsDenied = !granted
+    }
+
+    // Device SMS (E4). Only the contact's flag is saved to the account.
+    var smsExplainFor by remember { mutableStateOf<String?>(null) }
+    var smsPermissionGranted by remember { mutableStateOf(EmergencySmsSender.hasPermission(context)) }
+
+    fun setSms(contactId: String, enabled: Boolean) {
+        val uid = activeUid
+        if (uid == null || auth.currentUser?.uid != uid) {
+            error = "Please sign in again."
+            return
+        }
+        val requestGeneration = generation
+        saving = true
+        error = null
+        notice = null
+        repository.setContactEmergencySms(uid, contactId, enabled) { result ->
+            if (generation != requestGeneration || auth.currentUser?.uid != uid) return@setContactEmergencySms
+            saving = false
+            result.onSuccess {
+                contacts = contacts.map { if (it.id == contactId) it.copy(emergencySmsRecipient = enabled) else it }
+                notice = "Contact SMS preference saved."
+            }.onFailure {
+                error = (it as? IllegalStateException)?.message
+                    ?: "Could not confirm the SMS preference. Reopen this screen to check before retrying."
+            }
+        }
+    }
+
+    // The contact waiting for the SMS permission answer; turned on whatever the answer.
+    var smsPermissionFor by remember { mutableStateOf<String?>(null) }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        externalInteraction(false)
+        smsPermissionGranted = granted
+        smsPermissionFor?.let { setSms(it, true) }
+        smsPermissionFor = null
+    }
+
+    smsExplainFor?.let { contactId ->
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { smsExplainFor = null },
+            title = { Text("Send emergency texts from this phone?") },
+            text = {
+                PrivacyDialogFocus()
+                Text(EmergencySmsLogic.SMS_PRIVACY_NOTE)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    smsExplainFor = null
+                    if (EmergencySmsSender.hasPermission(context)) {
+                        smsPermissionGranted = true
+                        setSms(contactId, true)
+                    } else {
+                        smsPermissionFor = contactId
+                        // The system dialog takes focus; don't let the privacy guard exit.
+                        externalInteraction(true)
+                        try {
+                            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                        } catch (_: Exception) {
+                            externalInteraction(false)
+                            smsPermissionFor = null
+                            setSms(contactId, true)
+                        }
+                    }
+                }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { smsExplainFor = null }) { Text("Not now") }
+            }
+        )
     }
 
     DisposableEffect(auth, db, repository, reload) {
@@ -572,8 +648,44 @@ fun EmergencySetupScreen(
                                 }
                             )
                         }
+
+                        // Device SMS: only the flag is saved; texts and their status stay on this phone.
+                        val phoneValid = EmergencySmsLogic.isValidE164(contact.phoneNumber)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Send SMS",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Switch(
+                                checked = contact.emergencySmsRecipient,
+                                enabled = !saving && !dirty && (contact.emergencySmsRecipient ||
+                                        (contact.id in savedIds && phoneValid)),
+                                onCheckedChange = { enabled ->
+                                    // The first SMS contact explains texting before asking for the permission.
+                                    if (enabled && contacts.none { it.emergencySmsRecipient }) {
+                                        smsExplainFor = contact.id
+                                    } else {
+                                        setSms(contact.id, enabled)
+                                    }
+                                }
+                            )
+                        }
+                        if (!phoneValid) {
+                            Text(EmergencySmsLogic.PHONE_HINT, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
+            }
+
+            if (contacts.any { it.emergencySmsRecipient } && !smsPermissionGranted) {
+                Text(
+                    "SMS permission is off, so alerts will open your Messages app with the text ready to send instead.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             Text("${selectedIds.size} contact(s) selected")

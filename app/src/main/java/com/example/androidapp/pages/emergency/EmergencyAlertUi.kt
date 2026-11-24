@@ -223,6 +223,47 @@ fun SentAlertTimeline(eventId: String, nameFor: (String) -> String, onSummary: (
 }
 
 // -----------------------------------------------------------------
+// TEXTS (SMS, on this phone only)
+// -----------------------------------------------------------------
+
+private fun smsStep(title: String, status: SmsContactStatus): TimelineStep = TimelineStep(
+    title = title,
+    detail = EmergencySmsLogic.stateLabel(status),
+    atMillis = status.updatedAtMillis.takeIf { it > 0 && status.state != SmsState.SENDING },
+    state = when (status.state) {
+        SmsState.SENDING -> StepState.WAITING
+        SmsState.SENT, SmsState.DELIVERED -> StepState.DONE
+        SmsState.FAILED -> StepState.PROBLEM
+    }
+)
+
+/**
+ * One card per texted contact: the alert text's progress (Sending, Sent,
+ * Delivered, or Failed with a reason), plus the "I'm okay" follow-up if sent.
+ */
+@Composable
+fun SmsStatusSection(alert: List<SmsContactStatus>, okay: List<SmsContactStatus>) {
+    if (alert.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Texts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        alert.forEach { status ->
+            Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(status.name.ifBlank { "A contact" }, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                    TimelineStepRow(smsStep("SMS", status))
+                    okay.firstOrNull { it.contactId == status.contactId }?.let {
+                        TimelineStepRow(smsStep("\"I'm okay\" text", it))
+                    }
+                }
+            }
+        }
+        Text("Delivered depends on the mobile network sending a report; some never do.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+// -----------------------------------------------------------------
 // RECENT ALERTS
 // -----------------------------------------------------------------
 
@@ -424,6 +465,24 @@ private fun ResponseButtonsPreview() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             ResponseButtons(current = "on_my_way", cancelled = false, busy = false) {}
             ResponseButtons(current = null, cancelled = true, busy = false) {}
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Texts: delivered, failed, okay sent")
+@Composable
+private fun SmsStatusPreview() {
+    AndroidAppTheme {
+        Column(Modifier.padding(16.dp)) {
+            SmsStatusSection(
+                alert = listOf(
+                    SmsContactStatus("mum", "mum", "Mum", "+15555215556", SmsState.DELIVERED, updatedAtMillis = previewNow),
+                    SmsContactStatus("alex", "alex", "Alex", "+15555215558", SmsState.FAILED,
+                        reason = "No mobile service", updatedAtMillis = previewNow)
+                ),
+                okay = listOf(SmsContactStatus("okay:mum", "mum", "Mum", "+15555215556", SmsState.SENT,
+                    updatedAtMillis = previewNow + 60_000))
+            )
         }
     }
 }
