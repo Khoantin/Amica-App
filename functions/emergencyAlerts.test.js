@@ -109,6 +109,31 @@ test("valid no-location request creates an event and private notification", asyn
   assert.equal(notice.senderUid, "sender"); assert.equal(notice.message, event.message);
   assert.equal(Object.hasOwn(event, "location"), false); assert.equal(Object.hasOwn(notice, "location"), false);
 });
+const withTrigger = (trigger, extra = {}) => ({data: {requestId: REQUEST_ID, contactIds: ["contact1"], trigger, ...extra}});
+for (const trigger of ["emergency_button", "cover_gesture", "voice_duress"]) {
+  test(`trigger ${trigger} is stored on the event, and the inbox record keeps its type`, async () => {
+    const f = fixture(); await f.send(withTrigger(trigger));
+    assert.equal(f.records.get(EVENT_PATH).triggerType, trigger);
+    assert.equal(f.records.get(NOTIFICATION_PATH).type, "emergency_button");
+  });
+}
+test("a null trigger means the button", async () => { const f = fixture(); await f.send(withTrigger(null)); assert.equal(f.records.get(EVENT_PATH).triggerType, "emergency_button"); });
+for (const trigger of ["", "other", "COVER_GESTURE", 1, true, {}, ["cover_gesture"]]) {
+  test(`trigger ${JSON.stringify(trigger)} is rejected without writes`, async () => expectDenied(fixture(), "invalid-argument", withTrigger(trigger)));
+}
+test("retrying with the same trigger is a duplicate", async () => {
+  const f = fixture(); await f.send(withTrigger("cover_gesture"));
+  assert.equal((await f.send(withTrigger("cover_gesture"))).duplicate, true);
+});
+test("a retry can't change the trigger", async () => {
+  const f = fixture(); await f.send(withTrigger("cover_gesture"));
+  await expectDenied(f, "failed-precondition", withTrigger("voice_duress"));
+  await expectDenied(f, "failed-precondition");
+});
+test("a hidden trigger shares the 30-second limit", async () => {
+  const f = fixture(); await f.send();
+  await expectDenied(f, "resource-exhausted", withTrigger("cover_gesture", {requestId: "22345678-1234-4123-8123-123456789abc"}));
+});
 test("signed-out sender denied", async () => expectDenied(fixture(), "unauthenticated", {auth: null}));
 test("inactive sender denied", async () => { const f = fixture(); f.records.set("users/sender", {accountStatus: "inactive"}); await expectDenied(f, "permission-denied"); });
 test("contact outside sender list denied", async () => expectDenied(fixture(), "failed-precondition", {data: {requestId: REQUEST_ID, contactIds: ["someoneElse"]}}));
