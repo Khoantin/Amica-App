@@ -658,7 +658,9 @@ fun EmergencySendScreen(
                     nameFor = ::nameForRecipient,
                     onSummary = { viewingStatus = it?.status }
                 )
-                if (viewingStatus == "active" && viewed.triggerType == "emergency_button") {
+                // Voice sessions written by earlier versions have no message and can't be cancelled here.
+                if (viewingStatus == "active" &&
+                    (viewed.triggerType != AlertTrigger.VOICE_DURESS || viewed.message != null)) {
                     OutlinedButton(
                         enabled = !cancelling && !sending,
                         onClick = { cancelTarget = viewed.eventId },
