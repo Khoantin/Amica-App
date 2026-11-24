@@ -1,0 +1,146 @@
+package com.example.androidapp.data
+
+import android.content.Context
+import com.example.androidapp.pages.emergency.DispatchPlan
+import com.example.androidapp.pages.emergency.EmergencySmsLogic
+import com.example.androidapp.pages.emergency.HiddenTriggerLogic
+import com.example.androidapp.pages.emergency.NextStep
+import com.example.androidapp.pages.emergency.SendFailure
+import com.google.firebase.functions.FirebaseFunctionsException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.text.DateFormat
+import java.util.Date
+import kotlin.coroutines.resume
+
+/** A saved request with its texts ready to go. */
+data class PreparedAlert(
+    val request: EmergencyPendingRequest,
+    val smsRecipients: List<SmsRecipient>,
+    val smsText: String
+)
+
+/**
+ * The one way alerts leave this phone, whatever started them: texts first
+ * (they need no internet), then the server call for in-app contacts.
+ */
+object EmergencyDispatcher {
+    // Outlives the screen: leaving must never drop an alert.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    fun channelsOf(contact: TrustedContact, uid: String?) = EmergencySmsLogic.channels(
+        contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid)
+
+    /** Who gets what: in-app contact ids, SMS contact ids, and the numbers to text. */
+    fun planFor(contacts: List<TrustedContact>, uid: String): Pair<DispatchPlan, List<SmsRecipient>> {
+        val plan = EmergencySmsLogic.plan(contacts.map { it.id to channelsOf(it, uid) })
+        return plan to contacts.filter { it.id in plan.smsContactIds }.map { SmsRecipient(it.id, it.name, it.phoneNumber) }
+    }
+
+    fun timeText(location: EmergencyLocationSnapshot?): String? =
+        location?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.capturedAtMillis)) }
+
+    fun sendTexts(context: Context, alert: PreparedAlert) = EmergencySmsSender.sendAlert(
+        context, alert.request.uid, alert.request.requestId, alert.smsRecipients, alert.smsText)
+
+    /** One server call for [request]'s in-app contacts; a confirmed alert is saved as such. */
+    fun submit(
+        context: Context,
+        request: EmergencyPendingRequest,
+        repository: EmergencyAlertRepository,
+        onResult: (Result<EmergencyPendingRequest>, savedOnPhone: Boolean) -> Unit
+    ) {
+        val app = context.applicationContext
+        repository.sendInAppAlert(
+            uid = request.uid, requestId = request.requestId, contactIds = request.contactIds,
+            location = request.location, message = request.message, trigger = request.trigger
+        ) { result ->
+            result.onSuccess {
+                val done = request.confirmed(it.state, it.inAppRecordCount)
+                // A newer alert may have taken its place while this one was on its way.
+                val saved = isReplaced(app, request) || EmergencyPendingStore.save(app, done)
+                onResult(Result.success(done), saved)
+            }.onFailure { onResult(Result.failure(it), false) }
+        }
+    }
+
+    /**
+     * Sends an alert nobody is watching (the cover, a voice phrase, or a screen
+     * the user just left): no prompts, a few bounded retries, then it stays
+     * saved for the Send screen.
+     */
+    fun sendUnattended(context: Context, alert: PreparedAlert, repository: EmergencyAlertRepository = EmergencyAlertRepository()) {
+        val app = context.applicationContext
+        sendTexts(app, alert)
+        if (alert.request.contactIds.isEmpty()) {
+            EmergencyPendingStore.save(app, alert.request.asSmsOnly())
+            return
+        }
+        scope.launch { submitWithRetries(app, alert.request, repository) }
+    }
+
+    private suspend fun submitWithRetries(app: Context, first: EmergencyPendingRequest, repository: EmergencyAlertRepository) {
+        var request = first
+        var retries = 0
+        while (!isReplaced(app, request) && !isConfirmed(app, request)) {
+            val error = submitOnce(app, request, repository) ?: return
+            val refusal = error.alertRefusal()
+            when (val next = HiddenTriggerLogic.afterFailure(
+                failure = error.toSendFailure(),
+                contactIds = request.contactIds,
+                refusedContactId = refusal?.contactId,
+                hasLocation = request.location != null,
+                hasTexts = request.smsContactIds.isNotEmpty(),
+                retriesDone = retries
+            )) {
+                is NextStep.WithoutContact -> request = request.copy(contactIds = next.contactIds).also { EmergencyPendingStore.save(app, it) }
+                NextStep.WithoutLocation -> request = request.copy(location = null, hadLocation = false).also { EmergencyPendingStore.save(app, it) }
+                is NextStep.RetryAfter -> {
+                    retries++
+                    delay(next.delayMillis)
+                }
+                NextStep.TextsOnly -> {
+                    EmergencyPendingStore.save(app, request.asSmsOnly())
+                    return
+                }
+                NextStep.LeaveSaved -> return
+            }
+        }
+    }
+
+    /** The failure, or null once confirmed. */
+    private suspend fun submitOnce(app: Context, request: EmergencyPendingRequest, repository: EmergencyAlertRepository): Throwable? =
+        suspendCancellableCoroutine { continuation ->
+            submit(app, request, repository) { result, _ -> continuation.resume(result.exceptionOrNull()) }
+        }
+
+    private fun stored(app: Context, uid: String) = runCatching { EmergencyPendingStore.load(app, uid) }.getOrNull()
+
+    private fun isReplaced(app: Context, request: EmergencyPendingRequest): Boolean =
+        stored(app, request.uid).let { it != null && it.requestId != request.requestId }
+
+    private fun isConfirmed(app: Context, request: EmergencyPendingRequest): Boolean =
+        stored(app, request.uid)?.completed == true
+}
+
+private fun Throwable.toSendFailure(): SendFailure = when {
+    alertRefusal() != null -> SendFailure.REFUSED_CONTACT
+    this is FirebaseFunctionsException -> when (code) {
+        FirebaseFunctionsException.Code.UNAVAILABLE,
+        FirebaseFunctionsException.Code.DEADLINE_EXCEEDED,
+        FirebaseFunctionsException.Code.INTERNAL,
+        FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED,
+        FirebaseFunctionsException.Code.ABORTED,
+        FirebaseFunctionsException.Code.CANCELLED,
+        FirebaseFunctionsException.Code.UNKNOWN -> SendFailure.TRY_AGAIN
+        FirebaseFunctionsException.Code.INVALID_ARGUMENT -> SendFailure.BAD_LOCATION
+        else -> SendFailure.PERMANENT
+    }
+    // Signed out, account changed, or a request the repository itself rejects.
+    this is IllegalStateException || this is IllegalArgumentException -> SendFailure.PERMANENT
+    else -> SendFailure.TRY_AGAIN
+}

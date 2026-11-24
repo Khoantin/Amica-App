@@ -1,6 +1,7 @@
 package com.example.androidapp.data
 
 import android.content.Context
+import com.example.androidapp.pages.emergency.AlertTrigger
 import com.example.androidapp.pages.emergency.EmergencyAlertLogic
 import com.example.androidapp.pages.emergency.OnceClaims
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,8 @@ data class EmergencyPendingRequest(
     val requestId: String,
     val contactIds: List<String>,
     val smsContactIds: List<String>,
+    /** An [AlertTrigger]; a retry must repeat it. */
+    val trigger: String = AlertTrigger.BUTTON,
     val hadLocation: Boolean = false,
     /** Kept, encrypted, only while [keepsContent]. */
     val location: EmergencyLocationSnapshot? = null,
@@ -88,6 +91,7 @@ object EmergencyPendingStore {
             requestId = id,
             contactIds = idList("contactIds"),
             smsContactIds = idList("smsContactIds"),
+            trigger = data.optString("trigger", AlertTrigger.BUTTON),
             hadLocation = data.optBoolean("hadLocation", false),
             completed = data.getBoolean("completed"),
             count = data.optInt("count", 0),
@@ -128,6 +132,7 @@ object EmergencyPendingStore {
                 put("contactIds", JSONArray(current.contactIds))
                 // Contact ids only; numbers and SMS status are kept by EmergencySmsStore.
                 put("smsContactIds", JSONArray(current.smsContactIds))
+                put("trigger", current.trigger)
                 put("completed", current.completed)
                 put("count", current.count)
                 put("state", current.state)
@@ -148,6 +153,18 @@ object EmergencyPendingStore {
             return false
         }
         return prefs(context).edit().putString(current.uid, json.toString()).commit().also { if (it) revision.value++ }
+    }
+
+    /** The saved request as stored, to put back if a newer alert is cancelled before it's sent. */
+    @Synchronized
+    fun snapshot(context: Context, uid: String): String? = prefs(context).getString(uid, null)
+
+    /** Puts [snapshot] back, unless another request than [replacing] was saved since. */
+    @Synchronized
+    fun restore(context: Context, uid: String, snapshot: String?, replacing: String) {
+        val currentId = runCatching { JSONObject(prefs(context).getString(uid, null) ?: "{}").optString("requestId") }.getOrNull()
+        if (currentId != replacing && currentId != "") return
+        if (prefs(context).edit().putString(uid, snapshot).commit()) revision.value++
     }
 
     @Synchronized

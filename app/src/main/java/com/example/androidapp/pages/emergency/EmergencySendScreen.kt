@@ -54,9 +54,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.androidapp.data.EmergencyAlertRepository
+import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencyLocationSnapshot
 import com.example.androidapp.data.EmergencyPendingRequest
 import com.example.androidapp.data.EmergencyPendingStore
+import com.example.androidapp.data.PreparedAlert
 import com.example.androidapp.data.SentAlertSummary
 import com.example.androidapp.data.EmergencySmsSender
 import com.example.androidapp.data.EmergencySmsStore
@@ -88,13 +90,6 @@ import kotlinx.coroutines.delay
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-
-/** Everything needed once the undo countdown ends: the saved request, plus its texts. */
-private data class PendingSend(
-    val request: EmergencyPendingRequest,
-    val smsRecipients: List<SmsRecipient>,
-    val smsText: String
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -140,7 +135,7 @@ fun EmergencySendScreen(
     // Undo countdown: elapsedRealtime, so a clock change can't stretch it.
     var countdown by remember { mutableStateOf<UndoCountdown?>(null) }
     var tick by remember { mutableLongStateOf(0L) }
-    val pendingSend = remember { object { var value: PendingSend? = null } }
+    val pendingSend = remember { object { var value: PreparedAlert? = null } }
 
     var includeLocation by remember { mutableStateOf(false) }
     var locationSnapshot by remember { mutableStateOf<EmergencyLocationSnapshot?>(null) }
@@ -150,10 +145,7 @@ fun EmergencySendScreen(
     var permissionOwner by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val locationClient = remember(context) { LocationServices.getFusedLocationProviderClient(context) }
 
-    fun channelsOf(contact: TrustedContact) = EmergencySmsLogic.channels(
-        contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient,
-        contact.phoneNumber, activeUid
-    )
+    fun channelsOf(contact: TrustedContact) = EmergencyDispatcher.channelsOf(contact, activeUid)
     // Selectable: in-app Ready, SMS-ready, or both.
     val readyContacts = contacts.filter { channelsOf(it).selectable }
     val outgoingMessage = EmergencyAlertLogic.effectiveMessage(savedMessage, overrideMessage)
@@ -322,8 +314,7 @@ fun EmergencySendScreen(
                         if (!current()) return
                         contacts = loaded.filter { it.emergencyContact }.sortedBy { it.name.lowercase() }
                         selectedIds = contacts.filter {
-                            EmergencySmsLogic.channels(it.linkedUserId, it.emergencyInAppOptIn,
-                                it.emergencySmsRecipient, it.phoneNumber, uid).selectable
+                            EmergencyDispatcher.channelsOf(it, uid).selectable
                         }.map { it.id }.toSet()
                         savedMessage = message ?: ""
                         loading = false
@@ -352,10 +343,6 @@ fun EmergencySendScreen(
         }
     }
 
-    // Texts first: they need no internet and don't wait for the server.
-    fun sendTexts(send: PendingSend) = EmergencySmsSender.sendAlert(context, send.request.uid,
-        send.request.requestId, send.smsRecipients, send.smsText)
-
     // A text-only alert has no server event; it's complete once the texts are started.
     fun completeSmsOnly(sent: EmergencyPendingRequest) {
         val done = sent.asSmsOnly()
@@ -369,19 +356,12 @@ fun EmergencySendScreen(
         sending = true
         error = null
         notice = null
-        alertRepository.sendInAppAlert(
-            uid = sent.uid,
-            requestId = sent.requestId,
-            contactIds = sent.contactIds,
-            location = sent.location,
-            message = sent.message
-        ) { result ->
-            if (generation != version || auth.currentUser?.uid != sent.uid) return@sendInAppAlert
+        EmergencyDispatcher.submit(context, sent, alertRepository) { result, savedOnPhone ->
+            if (generation != version || auth.currentUser?.uid != sent.uid) return@submit
             sending = false
-            result.onSuccess { response ->
-                val done = sent.confirmed(response.state, response.inAppRecordCount)
+            result.onSuccess { done ->
                 request = done
-                if (!EmergencyPendingStore.save(context, done)) {
+                if (!savedOnPhone) {
                     error = "The server confirmed the alert, but this phone couldn't save that. Reopening may offer a retry of the same alert, which won't send it twice."
                 }
             }
@@ -415,7 +395,7 @@ fun EmergencySendScreen(
         pendingSend.value = null
         countdown = null
         request = send.request
-        sendTexts(send)
+        EmergencyDispatcher.sendTexts(context, send)
         if (send.request.contactIds.isEmpty()) completeSmsOnly(send.request) else sendRequest(send.request)
     }
 
@@ -423,14 +403,8 @@ fun EmergencySendScreen(
         onDispose {
             pendingSend.value?.let { send ->
                 pendingSend.value = null
-                sendTexts(send)
-                val sent = send.request
-                // Fire and forget; reopening shows the saved request and retries safely.
-                if (sent.contactIds.isNotEmpty()) {
-                    alertRepository.sendInAppAlert(sent.uid, sent.requestId, sent.contactIds, sent.location, sent.message) {}
-                } else {
-                    EmergencyPendingStore.save(context, sent.asSmsOnly())
-                }
+                // Reopening shows the saved request and can retry it safely.
+                EmergencyDispatcher.sendUnattended(context, send, alertRepository)
             }
         }
     }
@@ -458,15 +432,11 @@ fun EmergencySendScreen(
         }
         val id = UUID.randomUUID().toString()
         val ticked = readyContacts.filter { it.id in selectedIds }
-        val plan = EmergencySmsLogic.plan(ticked.map { it.id to channelsOf(it) })
-        val ids = plan.inAppContactIds
-        val smsRecipients = ticked.filter { it.id in plan.smsContactIds }
-            .map { SmsRecipient(it.id, it.name, it.phoneNumber) }
-        val smsText = EmergencySmsLogic.buildSmsText(outgoingMessage, snapshot,
-            snapshot?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(Date(it.capturedAtMillis)) })
+        val (plan, smsRecipients) = EmergencyDispatcher.planFor(ticked, uid)
+        val smsText = EmergencySmsLogic.buildSmsText(outgoingMessage, snapshot, EmergencyDispatcher.timeText(snapshot))
         val message = overrideMessage?.trim()
         val sent = EmergencyPendingRequest(
-            uid = uid, requestId = id, contactIds = ids, smsContactIds = plan.smsContactIds,
+            uid = uid, requestId = id, contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
             hadLocation = snapshot != null, location = snapshot, message = message
         )
         // Saved before the countdown, so the alert survives the app closing.
@@ -476,7 +446,7 @@ fun EmergencySendScreen(
         }
         error = null
         notice = null
-        pendingSend.value = PendingSend(sent, smsRecipients, smsText)
+        pendingSend.value = PreparedAlert(sent, smsRecipients, smsText)
         tick = SystemClock.elapsedRealtime()
         countdown = UndoCountdown(tick)
     }
@@ -633,7 +603,7 @@ fun EmergencySendScreen(
                 .map { SmsRecipient(it.id, it.name, it.phoneNumber) })
             val text = EmergencySmsLogic.buildSmsText(
                 EmergencyAlertLogic.effectiveMessage(savedMessage, saved.message), saved.location,
-                saved.location?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(Date(it.capturedAtMillis)) })
+                EmergencyDispatcher.timeText(saved.location))
             val who = "${saved.smsContactIds.size} contact${if (saved.smsContactIds.size == 1) "" else "s"}"
             if (saved.textsStarted) {
                 Text("Texts to $who were started, but this phone has no record of the result. They may or may not have been sent.")
@@ -647,7 +617,7 @@ fun EmergencySendScreen(
                 Button(
                     enabled = recipients.isNotEmpty() && text.isNotBlank(),
                     onClick = {
-                        sendTexts(PendingSend(saved, recipients, text))
+                        EmergencyDispatcher.sendTexts(context, PreparedAlert(saved, recipients, text))
                         if (saved.contactIds.isEmpty()) completeSmsOnly(saved)
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
