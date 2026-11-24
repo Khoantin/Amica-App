@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.emergency
 
 import com.example.androidapp.data.EmergencyLocationSnapshot
+import com.example.androidapp.data.SmsRecipient
 import java.util.Locale
 
 /** Which channels can reach a contact right now. */
@@ -33,6 +34,18 @@ data class DispatchPlan(val inAppContactIds: List<String>, val smsContactIds: Li
     val callServer: Boolean get() = inAppContactIds.isNotEmpty()
 }
 
+/** Lets each key through once while the app runs, plus whatever was already saved as done. */
+class OnceClaims {
+    private val claimed = mutableSetOf<String>()
+
+    /** True the first time only, and never when it was [alreadySaved] as done. */
+    @Synchronized
+    fun claim(key: String, alreadySaved: Boolean): Boolean = claimed.add(key) && !alreadySaved
+
+    @Synchronized
+    fun isClaimed(key: String): Boolean = key in claimed
+}
+
 /** Pure rules for emergency texts, tested without Android. */
 object EmergencySmsLogic {
     // Same pattern as firestore.rules requires for emergencySmsRecipient.
@@ -54,6 +67,12 @@ object EmergencySmsLogic {
 
     const val REASON_PERMISSION = "SMS permission is off"
     const val REASON_GENERIC = "The text couldn't be sent"
+    const val REASON_NO_SMS = "This phone can't send texts"
+    private const val REASON_NO_SERVICE = "No mobile service"
+    private const val REASON_RADIO_OFF = "Mobile network is off (airplane mode?)"
+
+    // Android reports these before anything leaves the phone.
+    private val NOTHING_LEFT_THE_PHONE = setOf(REASON_PERMISSION, REASON_NO_SMS, REASON_NO_SERVICE, REASON_RADIO_OFF)
 
     fun isValidE164(phone: String?): Boolean = phone != null && E164.matches(phone)
 
@@ -75,6 +94,21 @@ object EmergencySmsLogic {
         inAppContactIds = selected.filter { it.second.inApp }.map { it.first }.distinct().sorted(),
         smsContactIds = selected.filter { it.second.sms }.map { it.first }.distinct().sorted()
     )
+
+    /** One text per phone number: contacts sharing a number become one recipient with both names. */
+    fun mergeByPhone(recipients: List<SmsRecipient>): List<SmsRecipient> =
+        recipients.groupBy { it.phone }.values.map { same ->
+            same.first().copy(name = same.map { it.name }.filter { it.isNotBlank() }.distinct().joinToString(" and "))
+        }
+
+    /** Whether this contact may already have the text, in whole or part. */
+    fun mayHaveText(status: SmsContactStatus): Boolean =
+        status.state != SmsState.FAILED || status.sentParts > 0 || status.deliveredParts > 0 ||
+                status.reason !in NOTHING_LEFT_THE_PHONE
+
+    /** Whether "Send by text instead" must warn first. */
+    fun fallbackNeedsWarning(failed: List<SmsContactStatus>, alreadyOpened: Boolean): Boolean =
+        alreadyOpened || failed.any(::mayHaveText)
 
     /**
      * The text sent by SMS: the alert message, plus a map link when a
@@ -110,14 +144,18 @@ object EmergencySmsLogic {
     }
 
     fun sentFailureReason(resultCode: Int): String = when (resultCode) {
-        RESULT_ERROR_NO_SERVICE -> "No mobile service"
-        RESULT_ERROR_RADIO_OFF -> "Mobile network is off (airplane mode?)"
+        RESULT_ERROR_NO_SERVICE -> REASON_NO_SERVICE
+        RESULT_ERROR_RADIO_OFF -> REASON_RADIO_OFF
         else -> REASON_GENERIC
     }
 
     /** One part's "sent" result. Any failed part fails the contact; all parts sent makes it Sent. */
     fun applySent(status: SmsContactStatus, resultCode: Int, nowMillis: Long): SmsContactStatus {
-        if (status.state == SmsState.FAILED) return status
+        if (status.state == SmsState.FAILED) {
+            // Still failed, but remember that part of it went.
+            return if (resultCode == RESULT_OK) status.copy(sentParts = (status.sentParts + 1).coerceAtMost(status.partCount))
+            else status
+        }
         if (resultCode != RESULT_OK) {
             return status.copy(state = SmsState.FAILED, reason = sentFailureReason(resultCode), updatedAtMillis = nowMillis)
         }

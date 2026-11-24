@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.emergency
 
 import com.example.androidapp.data.EmergencyLocationSnapshot
+import com.example.androidapp.data.SmsRecipient
 import com.example.androidapp.pages.emergency.EmergencySmsLogic.RESULT_ERROR_GENERIC_FAILURE
 import com.example.androidapp.pages.emergency.EmergencySmsLogic.RESULT_ERROR_NO_SERVICE
 import com.example.androidapp.pages.emergency.EmergencySmsLogic.RESULT_ERROR_RADIO_OFF
@@ -202,6 +203,57 @@ class EmergencySmsLogicTest {
         assertEquals("Failed: SMS permission is off", EmergencySmsLogic.stateLabel(failed))
         assertEquals("Sending…", EmergencySmsLogic.stateLabel(status()))
         assertEquals(listOf(failed), EmergencySmsLogic.needsFallback(listOf(failed, EmergencySmsLogic.applySent(status(), RESULT_OK, 1))))
+    }
+
+    // ---------------- one text per contact ----------------
+
+    @Test
+    fun contactsSharingANumberGetOneText() {
+        val merged = EmergencySmsLogic.mergeByPhone(listOf(
+            SmsRecipient("u2", "U2", "+15555215556"),
+            SmsRecipient("mum", "Mum", "+15555215556"),
+            SmsRecipient("sam", "Sam", "+15555215554")
+        ))
+        assertEquals(listOf(
+            SmsRecipient("u2", "U2 and Mum", "+15555215556"),
+            SmsRecipient("sam", "Sam", "+15555215554")
+        ), merged)
+        // Same person saved twice: no doubled or blank names.
+        assertEquals("Mum", EmergencySmsLogic.mergeByPhone(listOf(SmsRecipient("a", "Mum", "+15555215556"),
+            SmsRecipient("b", "Mum", "+15555215556"), SmsRecipient("c", "", "+15555215556"))).single().name)
+        assertEquals(emptyList<SmsRecipient>(), EmergencySmsLogic.mergeByPhone(emptyList()))
+    }
+
+    @Test
+    fun oneAlertStartsItsTextsOnce() {
+        val claims = OnceClaims()
+        assertTrue(claims.claim("uid:a", alreadySaved = false))
+        assertFalse(claims.claim("uid:a", alreadySaved = false))
+        assertTrue(claims.isClaimed("uid:a"))
+        // Another alert, or another account, is separate.
+        assertTrue(claims.claim("uid:b", alreadySaved = false))
+        // After a restart only the saved flag is left, and it still blocks.
+        assertFalse(OnceClaims().claim("uid:a", alreadySaved = true))
+    }
+
+    @Test
+    fun theFallbackWarnsOnlyWhenATextMayHaveGone() {
+        fun failed(reason: String) = EmergencySmsLogic.failed(status(), reason, 1)
+        val noService = EmergencySmsLogic.applySent(status(parts = 2), RESULT_ERROR_NO_SERVICE, 1)
+        assertFalse(EmergencySmsLogic.mayHaveText(failed(EmergencySmsLogic.REASON_PERMISSION)))
+        assertFalse(EmergencySmsLogic.mayHaveText(failed(EmergencySmsLogic.REASON_NO_SMS)))
+        assertFalse(EmergencySmsLogic.mayHaveText(noService))
+        assertFalse(EmergencySmsLogic.mayHaveText(EmergencySmsLogic.applySent(status(), RESULT_ERROR_RADIO_OFF, 1)))
+        // A generic failure can be reported for a text that went.
+        assertTrue(EmergencySmsLogic.mayHaveText(EmergencySmsLogic.applySent(status(), RESULT_ERROR_GENERIC_FAILURE, 1)))
+        // Part of it went, before or after the failed part.
+        assertTrue(EmergencySmsLogic.mayHaveText(EmergencySmsLogic.applySent(noService, RESULT_OK, 2)))
+        val firstPartSent = EmergencySmsLogic.applySent(status(parts = 2), RESULT_OK, 1)
+        assertTrue(EmergencySmsLogic.mayHaveText(EmergencySmsLogic.applySent(firstPartSent, RESULT_ERROR_NO_SERVICE, 2)))
+
+        assertFalse(EmergencySmsLogic.fallbackNeedsWarning(listOf(noService), alreadyOpened = false))
+        assertTrue(EmergencySmsLogic.fallbackNeedsWarning(listOf(noService), alreadyOpened = true))
+        assertTrue(EmergencySmsLogic.fallbackNeedsWarning(listOf(noService, failed(EmergencySmsLogic.REASON_GENERIC)), alreadyOpened = false))
     }
 
     @Test

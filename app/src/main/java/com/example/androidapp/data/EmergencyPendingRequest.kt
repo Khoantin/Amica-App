@@ -1,0 +1,183 @@
+package com.example.androidapp.data
+
+import android.content.Context
+import com.example.androidapp.pages.emergency.EmergencyAlertLogic
+import com.example.androidapp.pages.emergency.OnceClaims
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** The current alert as saved on this phone: one per account, from countdown until the next alert. */
+data class EmergencyPendingRequest(
+    val uid: String,
+    val requestId: String,
+    val contactIds: List<String>,
+    val smsContactIds: List<String>,
+    val hadLocation: Boolean = false,
+    /** Kept, encrypted, only while [keepsContent]. */
+    val location: EmergencyLocationSnapshot? = null,
+    /** One-off message; null means the saved preset. Kept like [location]. */
+    val message: String? = null,
+    val completed: Boolean = false,
+    val count: Int = 0,
+    val state: String = "",
+    val cancellationPending: Boolean = false,
+    /** Set on disk before the first text is handed to Android, so texts start at most once. */
+    val textsStarted: Boolean = false
+) {
+    val eventId: String get() = "${uid}_${requestId.lowercase()}"
+
+    /** The location and message are still needed for a retry, or for texts that haven't started. */
+    val keepsContent: Boolean get() = !completed || (smsContactIds.isNotEmpty() && !textsStarted)
+
+    /** Texts only: there's no server event. The SMS contacts stay on the request. */
+    fun asSmsOnly() = copy(contactIds = emptyList(), completed = true, count = 0,
+        state = STATE_SMS_ONLY, cancellationPending = false)
+
+    fun confirmed(state: String, count: Int) = copy(completed = true, state = state, count = count)
+
+    /** What a later visit accepts. Anything else couldn't be acted on. */
+    fun isConsistent(): Boolean {
+        val lists = listOf(contactIds, smsContactIds)
+        return lists.any { it.isNotEmpty() } &&
+                lists.all { list ->
+                    list.size <= EmergencyAlertLogic.MAX_RECIPIENTS &&
+                            list.all { it.isNotBlank() && !it.contains("/") && it != "." && it != ".." }
+                } &&
+                (!cancellationPending || (completed && state != STATE_SMS_ONLY)) &&
+                when {
+                    !completed -> true
+                    state == STATE_SMS_ONLY -> contactIds.isEmpty() && smsContactIds.isNotEmpty() && count == 0
+                    else -> (state == "active" || state == "cancelled") && count in 1..contactIds.distinct().size
+                }
+    }
+
+    companion object {
+        const val STATE_SMS_ONLY = "sms_only"
+    }
+}
+
+/** Saves [EmergencyPendingRequest]s. Only ids are in clear; the location and message are encrypted. */
+object EmergencyPendingStore {
+    private val claims = OnceClaims()
+    private val revision = MutableStateFlow(0)
+
+    /** Changes whenever a saved request does. */
+    val changes: StateFlow<Int> = revision.asStateFlow()
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences("emergency_pending_requests", Context.MODE_PRIVATE)
+
+    private fun claimKey(uid: String, requestId: String) = "$uid:${requestId.lowercase()}"
+
+    /** Throws when the saved request can't be read. */
+    @Synchronized
+    fun load(context: Context, uid: String): EmergencyPendingRequest? {
+        val data = JSONObject(prefs(context).getString(uid, null) ?: return null)
+        val id = data.getString("requestId")
+        check(UUID.fromString(id).version() == 4)
+        fun idList(name: String): List<String> {
+            val array = data.optJSONArray(name) ?: JSONArray()
+            return List(array.length()) { array.getString(it) }
+        }
+        val request = EmergencyPendingRequest(
+            uid = uid,
+            requestId = id,
+            contactIds = idList("contactIds"),
+            smsContactIds = idList("smsContactIds"),
+            hadLocation = data.optBoolean("hadLocation", false),
+            completed = data.getBoolean("completed"),
+            count = data.optInt("count", 0),
+            state = data.optString("state", ""),
+            cancellationPending = data.optBoolean("cancellationPending", false),
+            // Saved before this flag existed: assume they started, so they can't go twice.
+            textsStarted = data.optBoolean("textsStarted", true) || claims.isClaimed(claimKey(uid, id))
+        )
+        if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty()) {
+            // Earlier versions could save this after a refused retry, and then never read it back.
+            remove(context, uid)
+            return null
+        }
+        check(request.isConsistent())
+        if (!request.keepsContent) return request
+        fun <T> content(needed: Boolean, read: () -> T): T? =
+            if (!needed) null
+            // A confirmed alert is still worth showing without them; a retry isn't possible.
+            else if (request.completed) runCatching(read).getOrNull() else read()
+        return request.copy(
+            location = content(request.hadLocation) {
+                EmergencyPendingLocationCipher.decrypt(uid, id, data.getString("encryptedLocation"))
+            },
+            message = content(data.optBoolean("hadMessage", false)) {
+                EmergencyPendingLocationCipher.decryptMessage(uid, id, data.getString("encryptedMessage"))
+            }
+        )
+    }
+
+    /** False when it couldn't be stored; what was saved before is then unchanged. */
+    @Synchronized
+    fun save(context: Context, request: EmergencyPendingRequest): Boolean {
+        val current = request.copy(
+            textsStarted = request.textsStarted || claims.isClaimed(claimKey(request.uid, request.requestId)))
+        val json = try {
+            JSONObject().apply {
+                put("requestId", current.requestId)
+                put("contactIds", JSONArray(current.contactIds))
+                // Contact ids only; numbers and SMS status are kept by EmergencySmsStore.
+                put("smsContactIds", JSONArray(current.smsContactIds))
+                put("completed", current.completed)
+                put("count", current.count)
+                put("state", current.state)
+                put("hadLocation", current.hadLocation)
+                put("cancellationPending", current.cancellationPending)
+                put("textsStarted", current.textsStarted)
+                put("hadMessage", current.keepsContent && current.message != null)
+                if (current.keepsContent) {
+                    current.location?.let {
+                        put("encryptedLocation", EmergencyPendingLocationCipher.encrypt(current.uid, current.requestId, it))
+                    }
+                    current.message?.let {
+                        put("encryptedMessage", EmergencyPendingLocationCipher.encryptMessage(current.uid, current.requestId, it))
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        return prefs(context).edit().putString(current.uid, json.toString()).commit().also { if (it) revision.value++ }
+    }
+
+    @Synchronized
+    fun remove(context: Context, uid: String): Boolean =
+        prefs(context).edit().remove(uid).commit().also { if (it) revision.value++ }
+
+    /**
+     * True exactly once per alert: the caller may start its texts. Recorded on
+     * disk first, so a restart, another account or a lost SMS record can't
+     * start them again.
+     */
+    @Synchronized
+    fun claimTexts(context: Context, uid: String, requestId: String): Boolean {
+        val stored = try {
+            prefs(context).getString(uid, null)?.let { JSONObject(it) }
+                ?.takeIf { it.optString("requestId").equals(requestId, ignoreCase = true) }
+        } catch (_: Exception) {
+            null
+        }
+        if (!claims.claim(claimKey(uid, requestId), stored?.optBoolean("textsStarted", true) == true)) return false
+        if (stored != null) {
+            stored.put("textsStarted", true)
+            if (stored.optBoolean("completed")) {
+                stored.remove("encryptedLocation")
+                stored.remove("encryptedMessage")
+                stored.put("hadMessage", false)
+            }
+            // If this fails the claim still holds until the app restarts; the alert matters more.
+            if (prefs(context).edit().putString(uid, stored.toString()).commit()) revision.value++
+        }
+        return true
+    }
+}
