@@ -354,6 +354,15 @@ class EmergencySmsLogicTest {
         assertTrue(EmergencySmsLogic.fallbackNeedsWarning(listOf(noService, failed(EmergencySmsLogic.REASON_GENERIC)), alreadyOpened = false))
     }
 
+    // ---------------- permission ----------------
+
+    @Test
+    fun permissionIsAskedOnlyWhenTextsNeedIt() {
+        assertTrue(EmergencySmsLogic.needsPermission(listOf("mum"), hasPermission = false))
+        assertFalse(EmergencySmsLogic.needsPermission(listOf("mum"), hasPermission = true))
+        assertFalse("in-app only", EmergencySmsLogic.needsPermission(emptyList(), hasPermission = false))
+    }
+
     // ---------------- the heading ----------------
 
     @Test

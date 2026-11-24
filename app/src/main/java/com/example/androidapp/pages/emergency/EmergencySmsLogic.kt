@@ -55,6 +55,9 @@ object EmergencySmsLogic {
     const val SMS_PRIVACY_NOTE =
         "Texts are sent from your phone number and will appear in your Messages app's sent history. " +
                 "Anyone who checks your Messages app could see them."
+    const val PERMISSION_WARNING =
+        "SMS permission is off, so this phone can't send emergency texts by itself. To allow it, open your phone's " +
+                "Settings, then Apps, this app, Permissions, SMS."
     const val PHONE_HINT = "Add a phone number with country code (e.g. +1…)"
 
     // Values of SmsManager.RESULT_* and Activity.RESULT_OK, kept here so the
@@ -246,6 +249,10 @@ object EmergencySmsLogic {
         SmsState.DELIVERED -> "Delivered"
         SmsState.FAILED -> "Failed: ${status.reason ?: REASON_GENERIC}"
     }
+
+    /** Whether sending to these contacts must ask for SEND_SMS first. */
+    fun needsPermission(smsContactIds: Collection<String>, hasPermission: Boolean): Boolean =
+        smsContactIds.isNotEmpty() && !hasPermission
 
     /** Every text failed, so nothing may claim they were sent. */
     fun allFailed(statuses: List<SmsContactStatus>): Boolean =

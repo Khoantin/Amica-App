@@ -153,6 +153,10 @@ fun EmergencySendScreen(
     // This alert's texts, if the stored SMS record belongs to it and to this account.
     val currentSms = smsRecord?.takeIf { it.uid == activeUid && it.alertKey == request?.requestId }
 
+    // SEND_SMS is asked for just before texts are needed. Holds what to do after the answer.
+    var afterSmsAnswer by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var smsRefused by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     // "Send by text instead": the Messages app with the text ready, outside this app.
     val externalInteraction = LocalPrivacyExternalInteraction.current
     val messagesLauncher = rememberLauncherForActivityResult(
@@ -168,6 +172,33 @@ fun EmergencySendScreen(
         } catch (_: Exception) {
             externalInteraction(false)
             error = "No messaging app is available on this phone."
+        }
+    }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        externalInteraction(false)
+        val action = afterSmsAnswer
+        afterSmsAnswer = null
+        if (granted) action?.invoke() else smsRefused = action
+    }
+
+    /** Runs [action], asking for SEND_SMS first if texts need it. A refusal warns and lets the user choose. */
+    fun withSmsPermission(smsContactIds: Collection<String>, action: () -> Unit) {
+        if (!EmergencySmsLogic.needsPermission(smsContactIds, EmergencySmsSender.hasPermission(context))) {
+            action()
+            return
+        }
+        afterSmsAnswer = action
+        // The system dialog takes focus; don't let the privacy guard exit.
+        externalInteraction(true)
+        try {
+            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+        } catch (_: Exception) {
+            externalInteraction(false)
+            afterSmsAnswer = null
+            smsRefused = action
         }
     }
 
@@ -264,6 +295,8 @@ fun EmergencySendScreen(
             locationSnapshot = null
             locationError = null
             permissionOwner = null
+            afterSmsAnswer = null
+            smsRefused = null
             // A countdown belongs to the previous account; its request stays saved for a retry.
             countdown = null
             pendingSend.value = null
@@ -488,6 +521,28 @@ fun EmergencySendScreen(
         }
     }
 
+    smsRefused?.let { action ->
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { smsRefused = null },
+            title = { Text("Texts can't be sent") },
+            text = {
+                PrivacyDialogFocus()
+                Text(EmergencySmsLogic.PERMISSION_WARNING + " If you continue, in-app alerts still go, and you can then " +
+                        "send the text from your Messages app.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    smsRefused = null
+                    action()
+                }) { Text("Continue without texts") }
+            },
+            dismissButton = {
+                TextButton(onClick = { smsRefused = null }) { Text("Go back") }
+            }
+        )
+    }
+
     cancelTarget?.let { target ->
         AlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
@@ -625,8 +680,11 @@ fun EmergencySendScreen(
                 Button(
                     enabled = recipients.isNotEmpty() && text.isNotBlank(),
                     onClick = {
-                        EmergencyDispatcher.sendTexts(context, PreparedAlert(saved, recipients, text))
-                        if (saved.contactIds.isEmpty()) completeSmsOnly(saved)
+                        // Asked first: an alert's texts can only be started once.
+                        withSmsPermission(saved.smsContactIds) {
+                            EmergencyDispatcher.sendTexts(context, PreparedAlert(saved, recipients, text))
+                            if (saved.contactIds.isEmpty()) completeSmsOnly(saved)
+                        }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) { Text("Send the texts now") }
@@ -943,7 +1001,11 @@ fun EmergencySendScreen(
                         (!includeLocation || locationSnapshot != null)
                 Button(
                     enabled = canSend,
-                    onClick = ::startSend,
+                    onClick = {
+                        withSmsPermission(readyContacts.filter { it.id in selectedIds && channelsOf(it).sms }.map { it.id }) {
+                            startSend()
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
