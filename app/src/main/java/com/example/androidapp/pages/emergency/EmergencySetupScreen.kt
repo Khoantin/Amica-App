@@ -696,6 +696,7 @@ fun EmergencySetupScreen(
                         it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
                     }
                 )
+                VoicePhraseCard(uid)
             }
 
             Text("${selectedIds.size} contact(s) selected")

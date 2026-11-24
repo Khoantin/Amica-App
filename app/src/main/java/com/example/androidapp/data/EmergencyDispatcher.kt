@@ -1,6 +1,7 @@
 package com.example.androidapp.data
 
 import android.content.Context
+import com.example.androidapp.pages.emergency.AlertTrigger
 import com.example.androidapp.pages.emergency.DispatchPlan
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
 import com.example.androidapp.pages.emergency.HiddenTriggerLogic
@@ -31,6 +32,8 @@ data class PreparedAlert(
 object EmergencyDispatcher {
     // Outlives the screen: leaving must never drop an alert.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private val cancelRequested = mutableSetOf<String>()
 
     fun channelsOf(contact: TrustedContact, uid: String?) = EmergencySmsLogic.channels(
         contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid)
@@ -83,11 +86,43 @@ object EmergencyDispatcher {
         scope.launch { submitWithRetries(app, alert.request, repository) }
     }
 
+    /**
+     * Cancels the account's current hidden alert. Texts can't be recalled, and
+     * no "I'm okay" text is sent. False if there's nothing to cancel.
+     */
+    fun cancelHidden(context: Context, uid: String, repository: EmergencyAlertRepository = EmergencyAlertRepository()): Boolean {
+        val app = context.applicationContext
+        val request = stored(app, uid)?.takeIf { it.trigger != AlertTrigger.BUTTON } ?: return false
+        if (request.state == "cancelled" || request.state == EmergencyPendingRequest.STATE_SMS_ONLY) return false
+        // An attempt still on its way to the server is cancelled again when it ends.
+        cancelRequested += request.requestId
+        cancelOnServer(app, request, repository)
+        return true
+    }
+
+    private fun cancelOnServer(app: Context, request: EmergencyPendingRequest, repository: EmergencyAlertRepository) {
+        // Saved first, so the Send screen can finish it if this doesn't.
+        if (request.completed) EmergencyPendingStore.save(app, request.copy(cancellationPending = true))
+        repository.cancelInAppAlert(request.uid, request.eventId) { result ->
+            result.onSuccess {
+                if (!isReplaced(app, request)) {
+                    EmergencyPendingStore.save(app, request.confirmed(it.state, it.inAppRecordCount).copy(cancellationPending = false))
+                }
+            }
+        }
+    }
+
     private suspend fun submitWithRetries(app: Context, first: EmergencyPendingRequest, repository: EmergencyAlertRepository) {
         var request = first
         var retries = 0
         while (!isReplaced(app, request) && !isConfirmed(app, request)) {
-            val error = submitOnce(app, request, repository) ?: return
+            val error = submitOnce(app, request, repository)
+            if (request.requestId in cancelRequested) {
+                // Even after a failure: the server may have created it before the reply was lost.
+                cancelOnServer(app, stored(app, request.uid)?.takeIf { it.requestId == request.requestId } ?: request, repository)
+                return
+            }
+            if (error == null) return
             val refusal = error.alertRefusal()
             when (val next = HiddenTriggerLogic.afterFailure(
                 failure = error.toSendFailure(),
@@ -102,6 +137,10 @@ object EmergencyDispatcher {
                 is NextStep.RetryAfter -> {
                     retries++
                     delay(next.delayMillis)
+                    if (request.requestId in cancelRequested) {
+                        cancelOnServer(app, request, repository)
+                        return
+                    }
                 }
                 NextStep.TextsOnly -> {
                     EmergencyPendingStore.save(app, request.asSmsOnly())

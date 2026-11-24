@@ -159,6 +159,15 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /** The spoken cancel phrase. False if there's no hidden alert to stop. */
+    fun cancelByVoice(): Boolean {
+        if (open != null) {
+            cancelWindow()
+            return true
+        }
+        return auth.currentUser?.uid?.let { EmergencyDispatcher.cancelHidden(app, it) } ?: false
+    }
+
     private fun close(alert: OpenAlert) {
         open = null
         alert.locationToken.cancel()

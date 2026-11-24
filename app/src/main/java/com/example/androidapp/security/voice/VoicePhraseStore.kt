@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
+import com.example.androidapp.pages.weather.CONTACT_UNLOCK_PHRASE
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
@@ -14,6 +15,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+const val VOICE_PHRASE_MAX = 120
 
 enum class VoicePhraseKind(val label: String) {
     ACCESS("Access"), DURESS("Duress"), CANCEL("Cancel")
@@ -30,13 +33,51 @@ data class VoicePhrases(
         VoicePhraseKind.CANCEL -> cancel
     }
 
+    /** Why these can't be saved. Each phrase is optional. */
     fun validationError(): String? {
-        val values = VoicePhraseKind.values().map { normalizeVoicePhrase(phrase(it)) }
-        if (values.any { it.split(' ').size < 3 || it.length > 120 }) {
-            return "Use 3 or more words per phrase, up to 120 characters."
+        val values = VoicePhraseKind.values().map { normalizeVoicePhrase(phrase(it)) }.filter { it.isNotEmpty() }
+        if (values.any { it.split(' ').size < 3 || it.length > VOICE_PHRASE_MAX }) {
+            return "Use 3 or more words per phrase, up to $VOICE_PHRASE_MAX characters."
         }
-        if (values.distinct().size != values.size) return "Choose three different phrases."
-        return null
+        if (values.distinct().size != values.size) return "Choose a different phrase for each action."
+        return if (duress.isBlank()) null else duressError(duress)
+    }
+
+    /**
+     * What the weather cover listens for. Phrases saved by earlier versions
+     * that are no longer allowed are left out, without disabling the others.
+     */
+    fun usable(): Map<VoicePhraseKind, String> = VoicePhraseKind.values()
+        .associateWith { normalizeVoicePhrase(phrase(it)) }
+        .filterValues { it.isNotEmpty() && it.split(' ').size >= 3 }
+        .filter { (kind, value) -> kind != VoicePhraseKind.DURESS || duressError(value) == null }
+
+    companion object {
+        /** Why [phrase] can't send an alert, or null if it can. */
+        fun duressError(phrase: String): String? {
+            val normalized = normalizeVoicePhrase(phrase)
+            val words = normalized.split(' ').filter { it.isNotEmpty() }
+            return when {
+                words.size < 3 -> "Use at least 3 words."
+                normalized.length > VOICE_PHRASE_MAX -> "Use up to $VOICE_PHRASE_MAX characters."
+                words.distinct().size < 3 -> "Use at least 3 different words."
+                normalized == CONTACT_UNLOCK_PHRASE -> "That phrase already opens the app. Choose another."
+                words.all { it in EVERYDAY_WORDS } -> "That's too easy to say by chance. Add a less common word."
+                else -> null
+            }
+        }
+
+        // A phrase made only of these could come up in ordinary conversation,
+        // or in someone asking a weather app a question.
+        private val EVERYDAY_WORDS = """
+            a an and are am is was be been the this that these those it its i im you your me my we us our they them
+            he she to of in on at for with from up out so very really just not no yes ok okay please thank thanks
+            hello hi hey bye goodbye good great fine nice morning afternoon evening night day today tonight tomorrow
+            yesterday now later soon see how what whats hows when where who why which can could will would do does did
+            doing done going go come get have has had like want need know think say tell show s m re ll t ve d
+            weather forecast rain raining rainy snow snowing sun sunny cloud cloudy wind windy hot cold warm outside
+            temperature degrees week weekend much many time there here all everyone
+        """.split(Regex("\\s+")).filter { it.isNotEmpty() }.toSet()
     }
 }
 

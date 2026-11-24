@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 
+/** Typed into "Describe your issue", opens the passcode screen. It never sends anything. */
+internal const val CONTACT_UNLOCK_PHRASE = "clear skies ahead"
+
 @Composable
 fun WeatherContactSupportScreen(
     onBackClick: () -> Unit,
@@ -618,15 +621,11 @@ private fun WeatherContactSupportContent(
                 Button(
                     onClick = {
 
-                        val secretPhrase =
-                            "clear skies ahead"
-
-
                         if (
                             message
                                 .trim()
                                 .equals(
-                                    secretPhrase,
+                                    CONTACT_UNLOCK_PHRASE,
                                     ignoreCase = true
                                 )
                         ) {

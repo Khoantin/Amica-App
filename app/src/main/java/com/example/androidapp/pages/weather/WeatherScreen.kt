@@ -2,8 +2,6 @@ package com.example.androidapp.pages.weather
 
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -13,7 +11,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.security.voice.VoicePhraseKind
 import com.example.androidapp.security.voice.VoicePhraseStore
 import com.example.androidapp.security.voice.VoicePhraseTester
@@ -57,29 +54,18 @@ fun WeatherScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val externalInteraction = LocalPrivacyExternalInteraction.current
     val latestAccess by rememberUpdatedState(onVoiceAccess)
     val latestDuress by rememberUpdatedState(onVoiceDuress)
     val latestCancel by rememberUpdatedState(onVoiceCancel)
     val tester = remember(context) { VoicePhraseTester(context) }
     val phraseStore = remember(context) { VoicePhraseStore(context) }
     var listening by remember { mutableStateOf(false) }
-    var requestingPermission by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("") }
 
     fun stopListening() {
         tester.cancel()
         listening = false
         voiceStatus = ""
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        requestingPermission = false
-        externalInteraction(false)
-        voiceStatus = if (granted) "Microphone ready. Tap Voice again."
-        else "Microphone permission is needed for voice input."
     }
 
     DisposableEffect(lifecycleOwner, tester) {
@@ -98,25 +84,17 @@ fun WeatherScreen(
     }
 
     fun startListening() {
-        if (listening || requestingPermission ||
-            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (listening || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
 
         val phrases = runCatching { phraseStore.load() }.getOrNull()
-        if (phrases == null || phrases.validationError() != null) {
+        if (phrases == null || phrases.usable().isEmpty()) {
             voiceStatus = "Voice input isn't configured."
             return
         }
+        // Asked for where phrases are set up, never on the cover.
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            requestingPermission = true
-            externalInteraction(true)
-            try {
-                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            } catch (_: Exception) {
-                requestingPermission = false
-                externalInteraction(false)
-                voiceStatus = "Could not request microphone access."
-            }
+            voiceStatus = "Microphone access is off."
             return
         }
 
@@ -124,7 +102,8 @@ fun WeatherScreen(
         voiceStatus = "Starting microphone…"
         tester.startForPhrases(
             phrases = phrases,
-            onStatus = { voiceStatus = it },
+            // Nothing here may hint at phrases.
+            onStatus = { voiceStatus = "Listening…" },
             onMatched = { kind ->
 
                 if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -178,7 +157,6 @@ fun WeatherScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
-                    enabled = !requestingPermission,
                     onClick = { if (listening) stopListening() else startListening() }
                 ) {
                     Icon(Icons.Default.Mic, contentDescription = null)

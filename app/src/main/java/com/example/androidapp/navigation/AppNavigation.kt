@@ -547,8 +547,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         coverStatus = hiddenTrigger.cover,
                         onCoverHold = { hiddenTrigger.trigger(AlertTrigger.COVER_GESTURE) },
                         onCoverCancel = { hiddenTrigger.cancelWindow() },
-                        onVoiceDuress = { voiceSafety.startDuress() },
-                        onVoiceCancel = { voiceSafety.cancelDuress() },
+                        onVoiceDuress = { hiddenTrigger.trigger(AlertTrigger.VOICE_DURESS) },
+                        // Otherwise a live session started by an earlier version.
+                        onVoiceCancel = { if (!hiddenTrigger.cancelByVoice()) voiceSafety.cancelDuress() },
                         onVoiceAccess = {
                             if (mainNavController.currentDestination?.route == "weather") {
                                 mainNavController.navigate("passcode") {
@@ -1509,8 +1510,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     sessionStatus = voiceSafety.status,
                     sessionEventId = voiceSafety.eventId,
                     sessionBusy = voiceSafety.isBusy,
-                    duressEnabled = voiceSafety.duressEnabled,
-                    onDuressEnabledChange = { voiceSafety.updateDuressEnabled(it) },
                     onCancelSession = { voiceSafety.cancelDuress() },
                     onBack = {
                         mainNavController.popBackStack()
