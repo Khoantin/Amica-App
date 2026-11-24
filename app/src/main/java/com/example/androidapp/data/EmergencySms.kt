@@ -163,15 +163,19 @@ object EmergencySmsSender {
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
-    private fun smsManager(context: Context): SmsManager? {
-        val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java)
-        else @Suppress("DEPRECATION") SmsManager.getDefault()
-        // Two SIMs and none chosen for texts: Android would show a SIM picker, even over the cover.
+    private fun defaultManager(context: Context): SmsManager? = EmergencySmsLogic.firstAvailable(
+        { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java) else null },
+        { @Suppress("DEPRECATION") SmsManager.getDefault() }
+    )
+
+    /** Two SIMs and none chosen for texts: Android would show a SIM picker, even over the cover. Otherwise null. */
+    private fun chosenSimManager(context: Context): SmsManager? {
+        if (SubscriptionManager.getDefaultSmsSubscriptionId() != SubscriptionManager.INVALID_SUBSCRIPTION_ID) return null
         val simId = SubscriptionManager.getDefaultSubscriptionId()
-        if (SubscriptionManager.getDefaultSmsSubscriptionId() != SubscriptionManager.INVALID_SUBSCRIPTION_ID ||
-            simId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return manager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) manager?.createForSubscriptionId(simId)
-        else @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(simId)
+        if (simId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(SmsManager::class.java)?.createForSubscriptionId(simId)
+        } else @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(simId)
     }
 
     private val okayClaims = OnceClaims()
@@ -213,20 +217,27 @@ object EmergencySmsSender {
         fun fail(reason: String) = EmergencySmsStore.update(context, alertKey, status.key) {
             EmergencySmsLogic.failed(it, reason, System.currentTimeMillis())
         }
-        if (!hasPermission(context)) return fail(EmergencySmsLogic.REASON_PERMISSION)
-        val manager = smsManager(context) ?: return fail(EmergencySmsLogic.REASON_NO_SMS)
+        // Nothing may escape: the other texts and the in-app alert come after this.
         try {
-            val parts = manager.divideMessage(text)
-            // divideMessage is the real split; correct the estimate made when the record started.
+            if (!hasPermission(context)) return fail(EmergencySmsLogic.REASON_PERMISSION)
+            val chosen = EmergencySmsLogic.firstAvailable({ chosenSimManager(context) })
+            val manager = chosen ?: defaultManager(context) ?: return fail(EmergencySmsLogic.REASON_NO_SMS)
+            val parts = ArrayList(EmergencySmsLogic.partsOrSplit(text, { manager.divideMessage(text) }, ::log))
+            // The real split; correct the estimate made when the record started.
             EmergencySmsStore.update(context, alertKey, status.key) { it.copy(partCount = parts.size.coerceAtLeast(1)) }
             val sent = ArrayList(parts.indices.map { resultIntent(context, alertKey, status.key, "sent", it) })
             val delivered = ArrayList(parts.indices.map { resultIntent(context, alertKey, status.key, "delivered", it) })
-            manager.sendMultipartTextMessage(status.phone, null, parts, sent, delivered)
-        } catch (_: SecurityException) {
-            fail(EmergencySmsLogic.REASON_PERMISSION)
-        } catch (_: Exception) {
-            fail(EmergencySmsLogic.REASON_GENERIC)
+            EmergencySmsLogic.sendOrDefault(manager, if (chosen != null) defaultManager(context) else null) {
+                it.sendMultipartTextMessage(status.phone, null, parts, sent, delivered)
+            }
+        } catch (e: Exception) {
+            log(e)
+            runCatching { fail(EmergencySmsLogic.handOverFailure(hasPermission(context), e)) }
         }
+    }
+
+    private fun log(error: Exception) {
+        Log.w("EmergencySmsSender", EmergencySmsLogic.loggable(error))
     }
 
     private fun resultIntent(context: Context, alertKey: String, key: String, kind: String, part: Int): PendingIntent {
