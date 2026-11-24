@@ -22,6 +22,7 @@ import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
 import com.example.androidapp.data.isLinkNeedsVerification
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
+import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencySmsSender
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -685,6 +686,15 @@ fun EmergencySetupScreen(
                 Text(
                     "SMS permission is off, so alerts will open your Messages app with the text ready to send instead.",
                     style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            activeUid?.let { uid ->
+                HiddenTriggerCard(
+                    uid = uid,
+                    hasReadyContact = contacts.any {
+                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
+                    }
                 )
             }
 
