@@ -12,6 +12,61 @@ class HiddenTriggerLogicTest {
         hasLocation: Boolean = true, hasTexts: Boolean = true, retries: Int = 0
     ) = HiddenTriggerLogic.afterFailure(failure, contactIds, refused, hasLocation, hasTexts, retries)
 
+    // ---------------- the hold ----------------
+
+    @Test
+    fun onlyAStillSingleFingerKeepsHolding() {
+        fun holding(moved: Float = 0f, pointers: Int = 1, consumed: Boolean = false) =
+            HiddenTriggerLogic.stillHolding(moved, 16f, pointers, consumed)
+        assertTrue(holding())
+        assertTrue("a small wobble", holding(moved = 16f))
+        assertFalse("moved", holding(moved = 16.1f))
+        assertFalse("lifted", holding(pointers = 0))
+        assertFalse("second finger", holding(pointers = 2))
+        assertFalse("scrolling", holding(consumed = true))
+        assertEquals(2_000L, HiddenTriggerLogic.HOLD_MILLIS)
+    }
+
+    // ---------------- cooldown ----------------
+
+    @Test
+    fun cooldownLastsAMinuteFromTheSend() {
+        assertFalse("never sent", TriggerCooldown.isActive(null, 0))
+        assertTrue(TriggerCooldown.isActive(1_000, 1_000))
+        assertTrue(TriggerCooldown.isActive(1_000, 60_999))
+        assertFalse(TriggerCooldown.isActive(1_000, 61_000))
+        assertTrue("just after boot counts", TriggerCooldown.isActive(0, 10))
+    }
+
+    @Test
+    fun aRebootEndsTheCooldown() = assertFalse(TriggerCooldown.isActive(9_000_000, 20_000))
+
+    // ---------------- cancel window ----------------
+
+    @Test
+    fun theWindowIsFiveSeconds() {
+        val window = TriggerWindow(1_000)
+        assertFalse(window.isDue(1_000))
+        assertFalse(window.isDue(5_999))
+        assertTrue(window.isDue(6_000))
+    }
+
+    @Test
+    fun aCancelledWindowNeverSends() {
+        val window = TriggerWindow(0)
+        assertTrue(window.cancel())
+        assertFalse(window.claimSend())
+        assertFalse(window.cancel())
+    }
+
+    @Test
+    fun aWindowSendsOnceAndThenCannotBeCancelled() {
+        val window = TriggerWindow(0)
+        assertTrue(window.claimSend())
+        assertFalse(window.claimSend())
+        assertFalse(window.cancel())
+    }
+
     // ---------------- after a failed call ----------------
 
     @Test

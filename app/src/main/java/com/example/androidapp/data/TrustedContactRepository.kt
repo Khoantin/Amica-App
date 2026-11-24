@@ -94,7 +94,7 @@ class TrustedContactRepository(
         readContacts(uid, Source.SERVER, onResult)
     }
 
-    private fun readContacts(
+    fun readContacts(
         uid: String,
         source: Source,
         onResult: (Result<List<TrustedContact>>) -> Unit

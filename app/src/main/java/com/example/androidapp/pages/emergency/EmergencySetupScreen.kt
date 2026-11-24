@@ -210,7 +210,7 @@ fun EmergencySetupScreen(
 
                                             val initialMessage =
                                                 settings.getString("message")
-                                                    ?: "Please check on me. I need help."
+                                                    ?: EmergencyAlertLogic.DEFAULT_MESSAGE
 
                                             selectedIds = initialIds
                                             savedIds = initialIds

@@ -39,6 +39,7 @@ data class UndoCountdown(
 object EmergencyAlertLogic {
     const val UNDO_MILLIS = 5_000L
     const val MESSAGE_MAX = 1000
+    const val DEFAULT_MESSAGE = "Please check on me. I need help."
     const val MAX_RECIPIENTS = 10
 
     val QUICK_MESSAGES = listOf("Please call me", "Please check on me", "I need a safe place")

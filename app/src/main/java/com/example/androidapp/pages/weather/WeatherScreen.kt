@@ -50,7 +50,10 @@ fun WeatherScreen(
     onContactUsClick: () -> Unit = {},
     onVoiceAccess: () -> Unit = {},
     onVoiceDuress: () -> Unit = {},
-    onVoiceCancel: () -> Unit = {}
+    onVoiceCancel: () -> Unit = {},
+    coverStatus: CoverStatus = CoverStatus.IDLE,
+    onCoverHold: () -> Unit = {},
+    onCoverCancel: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -150,7 +153,14 @@ fun WeatherScreen(
     val refreshing by model.isRefreshing.collectAsState()
     val searchState by model.locationSearch.collectAsState()
     val night = rememberWeatherNight(preferences, state)
+    // The bar says the weather is refreshing, so it does.
+    LaunchedEffect(coverStatus) {
+        if (coverStatus == CoverStatus.REFRESHING) model.refreshWeather()
+    }
     WeatherContent(
+        coverStatus = coverStatus,
+        onCoverHold = onCoverHold,
+        onCoverCancel = onCoverCancel,
         preferences = preferences,
         state = state,
         night = night,
@@ -203,6 +213,9 @@ private fun WeatherContent(
     onMapPointSelected: (WeatherLocation) -> Unit = onLocationSelected,
     initialTab: Int = 0,
     onWeatherInteraction: () -> Unit = {},
+    coverStatus: CoverStatus = CoverStatus.IDLE,
+    onCoverHold: () -> Unit = {},
+    onCoverCancel: () -> Unit = {},
     voiceControls: @Composable () -> Unit = {}
 ) {
     val activity = LocalActivity.current as? ComponentActivity
@@ -225,6 +238,7 @@ private fun WeatherContent(
                 containerColor = colors.background,
                 bottomBar = {
                     Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                        CoverStatusBar(coverStatus, onCoverCancel)
                         voiceControls()
                         WeatherBottomNavigation(selectedTab) {
                             onWeatherInteraction()
@@ -239,6 +253,7 @@ private fun WeatherContent(
                     when (selectedTab) {
                         0 -> WeatherHomeScreen(state = state, onRefresh = onRefresh,
                             isRefreshing = isRefreshing, night = night,
+                            onHold = onCoverHold,
                             onChangeLocation = { onWeatherInteraction(); showLocationPicker = true })
                         2 -> WeatherSettingsScreen(
                             onContactUsClick = onContactUsClick,
@@ -314,6 +329,12 @@ private fun WeatherDayPreview() {
 @Composable
 private fun WeatherNightPreview() {
     WeatherContent(WeatherPreferences(), previewWeather(), night = true)
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun WeatherRefreshingPreview() {
+    WeatherContent(WeatherPreferences(), previewWeather(), night = false, coverStatus = CoverStatus.REFRESHING)
 }
 
 @Preview(showBackground = true)

@@ -24,8 +24,39 @@ sealed interface NextStep {
     data object LeaveSaved : NextStep
 }
 
+/** The disguised cancel window. It ends exactly one way: sent or cancelled. */
+class TriggerWindow(startedAtMillis: Long) {
+    private val countdown = UndoCountdown(startedAtMillis)
+    private var ended = false
+
+    fun isDue(nowMillis: Long): Boolean = countdown.isDue(nowMillis)
+
+    /** True if this call cancelled it; false if it was already sent or cancelled. */
+    fun cancel(): Boolean = end()
+
+    /** True if the caller must send it now; false if it was already sent or cancelled. */
+    fun claimSend(): Boolean = end()
+
+    private fun end(): Boolean = !ended.also { ended = true }
+}
+
+/** Shared by every hidden trigger. Uses elapsedRealtime, which a clock change can't move. */
+object TriggerCooldown {
+    const val MILLIS = 60_000L
+
+    /** A [lastSentMillis] in the future is from before a reboot. */
+    fun isActive(lastSentMillis: Long?, nowMillis: Long): Boolean =
+        lastSentMillis != null && nowMillis - lastSentMillis in 0 until MILLIS
+}
+
 /** Pure rules for alerts sent from the weather cover, tested without Android. */
 object HiddenTriggerLogic {
+    const val HOLD_MILLIS = 2_000L
+
+    /** One finger, down and still. A lift leaves no pressed pointer; a scroll moves or consumes. */
+    fun stillHolding(movedPx: Float, slopPx: Float, pressedPointers: Int, consumed: Boolean): Boolean =
+        pressedPointers == 1 && !consumed && movedPx <= slopPx
+
     /** Past the server's 30-second limit by the third try. */
     val RETRY_DELAYS_MILLIS = listOf(5_000L, 15_000L, 35_000L)
 

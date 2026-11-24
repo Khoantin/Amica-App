@@ -50,7 +50,8 @@ fun WeatherHomeScreen(
     onRefresh: () -> Unit = {},
     isRefreshing: Boolean = false,
     night: Boolean = false,
-    onChangeLocation: () -> Unit = {}
+    onChangeLocation: () -> Unit = {},
+    onHold: () -> Unit = {}
 ) {
     val uiState = state
     val preferences = LocalWeatherPreferences.current
@@ -270,6 +271,8 @@ fun WeatherHomeScreen(
                 ) {
 
                     CircularProgressIndicator(
+                        modifier =
+                            Modifier.coverHold(onHold),
                         color =
                             MaterialTheme.colorScheme.onBackground
                     )
@@ -292,6 +295,9 @@ fun WeatherHomeScreen(
                     Text(
                         text =
                             "Weather unavailable",
+
+                        modifier =
+                            Modifier.coverHold(onHold),
 
                         color =
                             MaterialTheme.colorScheme.onBackground,
@@ -349,6 +355,9 @@ fun WeatherHomeScreen(
                     Text(
                         text =
                             preferences.temperature(weather.currentTemperature),
+
+                        modifier =
+                            Modifier.coverHold(onHold),
 
                         color =
                             MaterialTheme.colorScheme.onBackground,
