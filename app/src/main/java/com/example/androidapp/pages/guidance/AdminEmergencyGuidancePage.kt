@@ -2,8 +2,6 @@ package com.example.androidapp.pages.guidance
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,6 +11,15 @@ import com.example.androidapp.data.EmergencyGuideContent
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 fun AdminEmergencyGuidancePage(
@@ -98,36 +105,15 @@ private fun AdminGuidanceContent(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = 20.dp,
-                end = 20.dp,
-                top = 8.dp,
-                bottom = 104.dp
-            ),
+    AmicaScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        TextButton(
-            onClick = handleBack,
-            enabled = !state.isSaving,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text("Back")
-        }
-
-        Text(
-            "Emergency response guidance",
-            style = MaterialTheme.typography.headlineSmall
-        )
-
-        Text(
-            "Maintain guidance for Users and Support. " +
-                    "This page does not monitor emergencies or send alerts."
+        AmicaTopBar(
+            title = "Emergency response guidance",
+            subtitle = "Maintain guidance for Users and Support. " +
+                    "This page does not monitor emergencies or send alerts.",
+            onBack = handleBack,
+            backEnabled = !state.isSaving
         )
 
         state.error?.let {
@@ -148,7 +134,7 @@ private fun AdminGuidanceContent(
         }
 
         if (confirmDiscard) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -156,14 +142,14 @@ private fun AdminGuidanceContent(
                     Text("Discard unsaved edits?")
                     Text("The last saved draft will remain unchanged.")
 
-                    TextButton(onClick = {
+                    AmicaTextButton(onClick = {
                         confirmDiscard = false
                         editor = null
                     }) {
                         Text("Discard edits")
                     }
 
-                    TextButton(onClick = { confirmDiscard = false }) {
+                    AmicaTextButton(onClick = { confirmDiscard = false }) {
                         Text("Keep editing")
                     }
                 }
@@ -187,7 +173,8 @@ private fun AdminGuidanceContent(
                                 "their loaded copy until they refresh or leave."
                     )
 
-                    Button(
+                    AmicaPrimaryButton(
+                        modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
                         onClick = {
                             viewModel.withdraw(currentWithdrawal)
@@ -196,7 +183,7 @@ private fun AdminGuidanceContent(
                         Text("Withdraw guide")
                     }
 
-                    TextButton(
+                    AmicaTextButton(
                         enabled = !busy,
                         onClick = { withdrawal = null }
                     ) {
@@ -220,7 +207,8 @@ private fun AdminGuidanceContent(
                                 "that the practice scenario is fictional."
                     )
 
-                    Button(
+                    AmicaPrimaryButton(
+                        modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
                         onClick = {
                             viewModel.publish(currentPreview)
@@ -229,7 +217,7 @@ private fun AdminGuidanceContent(
                         Text("Reviewed — publish guide")
                     }
 
-                    TextButton(
+                    AmicaTextButton(
                         enabled = !busy,
                         onClick = { preview = null }
                     ) {
@@ -252,26 +240,25 @@ private fun AdminGuidanceContent(
                                 "Preview and publish it separately when ready."
                     )
 
-                    OutlinedTextField(
+                    AmicaTextField(
                         value = title,
                         onValueChange = {
                             if (it.length <= 120) title = it
                         },
                         enabled = !busy,
-                        label = { Text("Title") },
-                        modifier = Modifier.fillMaxWidth(),
+                        label = "Title",
                         singleLine = true
                     )
 
-                    OutlinedTextField(
+                    AmicaTextField(
                         value = summary,
                         onValueChange = {
                             if (it.length <= 1000) summary = it
                         },
                         enabled = !busy,
-                        label = { Text("Summary") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2
+                        label = "Summary",
+                        minLines = 2,
+                        singleLine = false
                     )
 
                     Text("Who is this guide for?")
@@ -289,35 +276,32 @@ private fun AdminGuidanceContent(
                         )
                     }
 
-                    OutlinedTextField(
+                    AmicaTextField(
                         value = stepsText,
                         onValueChange = {
                             if (it.length <= 12012) stepsText = it
                         },
                         enabled = !busy,
-                        label = { Text("Steps — one per line") },
-                        supportingText = {
-                            Text("Up to 12 steps, 1,000 characters per step.")
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 5
+                        label = "Steps — one per line",
+                        supportingText = "Up to 12 steps, 1,000 characters per step.",
+                        minLines = 5,
+                        singleLine = false
                     )
 
-                    OutlinedTextField(
+                    AmicaTextField(
                         value = scenario,
                         onValueChange = {
                             if (it.length <= 2000) scenario = it
                         },
                         enabled = !busy,
-                        label = { Text("Fictional practice scenario") },
-                        supportingText = {
-                            Text("Use invented examples, not personal case details.")
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 4
+                        label = "Fictional practice scenario",
+                        supportingText = "Use invented examples, not personal case details.",
+                        minLines = 4,
+                        singleLine = false
                     )
 
-                    Button(
+                    AmicaPrimaryButton(
+                        modifier = Modifier.fillMaxWidth(),
                         enabled = !busy && title.isNotBlank(),
                         onClick = {
                             viewModel.save(
@@ -345,7 +329,8 @@ private fun AdminGuidanceContent(
                 }
 
                 else -> {
-                    Button(
+                    AmicaPrimaryButton(
+                        modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
                         onClick = {
                             openEditor(
@@ -359,7 +344,8 @@ private fun AdminGuidanceContent(
                         Text("Create guide")
                     }
 
-                    OutlinedButton(
+                    AmicaSecondaryButton(
+                        modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
                         onClick = { viewModel.refresh() }
                     ) {
@@ -375,7 +361,7 @@ private fun AdminGuidanceContent(
                     }
 
                     state.guides.forEach { guide ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -404,14 +390,16 @@ private fun AdminGuidanceContent(
                                     )
                                 }
 
-                                OutlinedButton(
+                                AmicaSecondaryButton(
+                                    modifier = Modifier.fillMaxWidth(),
                                     enabled = !busy,
                                     onClick = { openEditor(guide) }
                                 ) {
                                     Text("Edit draft")
                                 }
 
-                                OutlinedButton(
+                                AmicaSecondaryButton(
+                                    modifier = Modifier.fillMaxWidth(),
                                     enabled = !busy,
                                     onClick = {
                                         viewModel.clearMessages()
@@ -422,7 +410,7 @@ private fun AdminGuidanceContent(
                                 }
 
                                 if (guide.isPublished) {
-                                    TextButton(
+                                    AmicaTextButton(
                                         enabled = !busy,
                                         onClick = {
                                             viewModel.clearMessages()
@@ -489,5 +477,23 @@ internal fun GuidancePreview(content: EmergencyGuideContent) {
                     "or contact anyone.",
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+@Preview(name = "Guide editor", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun AdminGuidancePreview() {
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AmicaTopBar(
+                title = "Emergency response guidance",
+                subtitle = "Maintain guidance for Users and Support.",
+                onBack = {}
+            )
+            GuidancePreview(EmergencyGuideContent(title = "Example guide"))
+            AmicaPrimaryButton(onClick = {}, modifier = Modifier.fillMaxWidth()) {
+                Text("Reviewed — publish guide")
+            }
+        }
     }
 }

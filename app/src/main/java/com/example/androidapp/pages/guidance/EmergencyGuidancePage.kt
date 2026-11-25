@@ -1,15 +1,21 @@
 package com.example.androidapp.pages.guidance
 
+import com.example.androidapp.data.EmergencyGuideContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 fun EmergencyGuidancePage(
@@ -46,38 +52,20 @@ private fun PublishedGuidanceContent(
 
     BackHandler(onBack = handleBack)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = 20.dp,
-                end = 20.dp,
-                top = 8.dp,
-                bottom = 104.dp
-            ),
+    AmicaScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        TextButton(
-            onClick = handleBack,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text(if (selectedId == null) "Back" else "Back to guides")
-        }
-
-        Text(
-            "Emergency response guidance",
-            style = MaterialTheme.typography.headlineSmall
-        )
-
-        Text(
-            "Read published guidance and fictional practice examples. " +
+        AmicaTopBar(
+            title = "Emergency response guidance",
+            subtitle = "Read published guidance and fictional practice examples. " +
                     "Opening this page does not send an emergency alert " +
-                    "or contact anyone."
+                    "or contact anyone.",
+            onBack = handleBack,
+            backDescription = if (selectedId == null) "Back" else "Back to guides"
         )
 
-        OutlinedButton(
+        AmicaSecondaryButton(
+            modifier = Modifier.fillMaxWidth(),
             enabled = !state.isLoading,
             onClick = { viewModel.refresh() }
         ) {
@@ -124,7 +112,7 @@ private fun PublishedGuidanceContent(
 
             else -> {
                 state.guides.forEach { guide ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -136,13 +124,36 @@ private fun PublishedGuidanceContent(
 
                             Text(guide.content.summary)
 
-                            Button(onClick = { selectedId = guide.id }) {
+                            AmicaPrimaryButton(modifier = Modifier.fillMaxWidth(), onClick = { selectedId = guide.id }) {
                                 Text("Read guide")
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Emergency guidance", showBackground = true, widthDp = 412, heightDp = 900)
+@Composable
+private fun EmergencyGuidancePreview() {
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AmicaTopBar(
+                title = "Emergency response guidance",
+                subtitle = "Read published guidance and fictional practice examples.",
+                onBack = {}
+            )
+            GuidancePreview(
+                EmergencyGuideContent(
+                    title = "Example guide",
+                    summary = "What to do first.",
+                    audience = "both",
+                    steps = listOf("Find a safe place.", "Contact someone you trust."),
+                    practiceScenario = "A fictional example."
+                )
+            )
         }
     }
 }
