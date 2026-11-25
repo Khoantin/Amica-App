@@ -1,5 +1,8 @@
 package com.example.androidapp.pages.accountsettings
 import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.pages.emergency.CheckInTimerLogic
+import com.google.firebase.auth.FirebaseAuth
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
 import android.widget.Toast
 import com.example.androidapp.security.PrivacyDialogFocus
@@ -79,6 +82,32 @@ fun AccountSettingsPage(
 ) {
 
     val settings = viewModel.settings
+
+    val signOutContext = LocalContext.current
+    var signOutWarning by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    signOutWarning?.let { warning ->
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { signOutWarning = null },
+            title = { Text("Your timer is still running") },
+            text = {
+                PrivacyDialogFocus()
+                Text(warning)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    signOutWarning = null
+                    onLogoutClick()
+                }) { Text("Sign out anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = { signOutWarning = null }) { Text("Stay signed in") }
+            }
+        )
+    }
 
 
     var showAccountInfoDialog by remember {
@@ -409,7 +438,13 @@ fun AccountSettingsPage(
             SettingRowItem(
                 title = "Log Out",
                 trailing = ">",
-                onClick = onLogoutClick
+                onClick = {
+                    signOutWarning = CheckInTimerLogic.signOutWarning(
+                        CheckInTimerStore.load(signOutContext),
+                        FirebaseAuth.getInstance().currentUser?.uid
+                    )
+                    if (signOutWarning == null) onLogoutClick()
+                }
             )
 
             Spacer(modifier = Modifier.height(32.dp))

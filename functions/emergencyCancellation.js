@@ -7,7 +7,7 @@ const {pushToRecipients} = require("./emergencyPush");
 // apps wrote directly have no selectedContactIds and no notifications to update.
 function cancellable(event) {
   const trigger = event.get("triggerType");
-  return trigger === "emergency_button" || trigger === "cover_gesture" ||
+  return trigger === "emergency_button" || trigger === "cover_gesture" || trigger === "check_in_timer" ||
     (trigger === "voice_duress" && Array.isArray(event.get("selectedContactIds")));
 }
 

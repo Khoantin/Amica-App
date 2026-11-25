@@ -8,6 +8,12 @@ object AlertTrigger {
     const val BUTTON = "emergency_button"
     const val COVER_GESTURE = "cover_gesture"
     const val VOICE_DURESS = "voice_duress"
+
+    /** Set only by the server: sendEmergencyInAppAlert refuses it. */
+    const val CHECK_IN = "check_in_timer"
+
+    /** What the spoken cancel phrase may stop. A check-in alert is cancelled only after unlocking. */
+    fun isHidden(trigger: String): Boolean = trigger == COVER_GESTURE || trigger == VOICE_DURESS
 }
 
 /** Why the server call failed, as far as an alert nobody is watching needs to know. */

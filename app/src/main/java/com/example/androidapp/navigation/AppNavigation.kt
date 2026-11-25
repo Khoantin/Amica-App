@@ -4,10 +4,13 @@ import com.example.androidapp.pages.guidance.EmergencyGuidancePage
 import com.example.androidapp.pages.guidance.AdminEmergencyGuidancePage
 import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
 import com.example.androidapp.pages.emergency.AlertTrigger
+import com.example.androidapp.pages.emergency.CheckInTimerScreen
 import com.example.androidapp.pages.emergency.EmergencySendScreen
 import com.example.androidapp.pages.emergency.HiddenTriggerViewModel
 import com.example.androidapp.data.EmergencyInboxRepository
+import com.example.androidapp.notifications.CheckInTimers
 import com.example.androidapp.notifications.PendingInboxRequest
+import com.example.androidapp.notifications.PendingTimerRequest
 import com.example.androidapp.notifications.PushRegistration
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
@@ -130,6 +133,7 @@ private suspend fun safeSignOut(appContext: Context) {
             .edit().clear().commit()
         PushRegistration.unregisterBeforeSignOut()
     } finally {
+        CheckInTimers.clear(appContext)
         AuthRepository().logout()
     }
 }
@@ -257,6 +261,20 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             PendingInboxRequest.consume()
         ) {
             mainNavController.navigate("emergencyInbox") {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val timerRequested by PendingTimerRequest.requested.collectAsState()
+
+    LaunchedEffect(timerRequested, currentRoute) {
+        if (
+            timerRequested &&
+            currentRoute in setOf("dashboard", "supportDashboard", "adminDashboard") &&
+            PendingTimerRequest.consume()
+        ) {
+            mainNavController.navigate("emergencyTimer") {
                 launchSingleTop = true
             }
         }
@@ -823,6 +841,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     profile = loadedProfile
                                     // Sign-in and every unlock: keep this device's push token current.
                                     PushRegistration.registerCurrentUser()
+                                    CheckInTimers.onAppOpen(context)
                                 }
                             }.onFailure {
                                 error = "Could not load your account."
@@ -1081,6 +1100,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                             .clear()
                                             .apply()
                                     } finally {
+                                        CheckInTimers.clear(appContext)
                                         AuthRepository().logout()
 
                                         // Return to WeatherNow and clear navigation history.
@@ -1379,6 +1399,24 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             }
                         },
                         onOpenSend = {
+                            mainNavController.navigate("emergencySend") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenTimer = {
+                            mainNavController.navigate("emergencyTimer") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable("emergencyTimer") {
+                    CheckInTimerScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        },
+                        onOpenAlert = {
                             mainNavController.navigate("emergencySend") {
                                 launchSingleTop = true
                             }

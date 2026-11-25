@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.navigation.AppNavigation
 import com.example.androidapp.notifications.PendingInboxRequest
+import com.example.androidapp.notifications.PendingTimerRequest
 import com.example.androidapp.notifications.WeatherNotifications
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.PrivacyInteractionTracking
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         CoverAppManager.updateAppIconAndSplash(this, coverAppType)
 
         PendingInboxRequest.init(this)
+        PendingTimerRequest.init(this)
         WeatherNotifications.ensureChannels(this)
         // Not on recreation: the extra is still on the original intent.
         if (savedInstanceState == null) handleNotificationTap(intent)
@@ -52,12 +54,16 @@ class MainActivity : ComponentActivity() {
         handleNotificationTap(intent)
     }
 
-    // A tapped weather notification asks for the emergency inbox after unlock.
+    // A tapped weather notification asks for the inbox or the timer after unlock.
     // The app still opens normally: cover, then passcode.
     private fun handleNotificationTap(intent: Intent?) {
         if (intent?.getBooleanExtra(WeatherNotifications.EXTRA_OPEN_UPDATES, false) == true) {
             intent.removeExtra(WeatherNotifications.EXTRA_OPEN_UPDATES)
             PendingInboxRequest.request()
+        }
+        if (intent?.getBooleanExtra(WeatherNotifications.EXTRA_OPEN_FORECAST, false) == true) {
+            intent.removeExtra(WeatherNotifications.EXTRA_OPEN_FORECAST)
+            PendingTimerRequest.request()
         }
     }
 

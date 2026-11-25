@@ -81,6 +81,7 @@ function fixture({push = {}} = {}) {
       if (name === "firebase-functions/logger") return {error() {},
         warn: (text, fields) => logs.push(JSON.parse(JSON.stringify({text, fields})))};
       if (name === "./emergencyPush") return load("emergencyPush.js");
+      if (name === "./emergencyEvents") return load("emergencyEvents.js");
       throw new Error(`Unexpected import: ${name}`);
     }};
     sandbox.module.exports = sandbox.exports;
@@ -118,7 +119,7 @@ for (const trigger of ["emergency_button", "cover_gesture", "voice_duress"]) {
   });
 }
 test("a null trigger means the button", async () => { const f = fixture(); await f.send(withTrigger(null)); assert.equal(f.records.get(EVENT_PATH).triggerType, "emergency_button"); });
-for (const trigger of ["", "other", "COVER_GESTURE", 1, true, {}, ["cover_gesture"]]) {
+for (const trigger of ["", "other", "check_in_timer", "COVER_GESTURE", 1, true, {}, ["cover_gesture"]]) {
   test(`trigger ${JSON.stringify(trigger)} is rejected without writes`, async () => expectDenied(fixture(), "invalid-argument", withTrigger(trigger)));
 }
 test("retrying with the same trigger is a duplicate", async () => {

@@ -177,3 +177,17 @@ exports.linkTrustedContact =
 
 exports.unlinkTrustedContact =
   contactLinking.unlinkTrustedContact;
+
+const checkInTimer = require("./checkInTimer");
+
+exports.startCheckInTimer =
+  checkInTimer.startCheckInTimer;
+
+exports.confirmCheckIn =
+  checkInTimer.confirmCheckIn;
+
+exports.extendCheckInTimer =
+  checkInTimer.extendCheckInTimer;
+
+exports.sweepCheckInTimers =
+  checkInTimer.sweepCheckInTimers;

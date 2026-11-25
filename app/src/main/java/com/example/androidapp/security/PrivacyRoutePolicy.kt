@@ -22,7 +22,8 @@ object PrivacyRoutePolicy {
             "supportStaffThread",
             "emergencySetup",
             "emergencySend",
-            "emergencyInbox"
+            "emergencyInbox",
+            "emergencyTimer"
         )
 
     fun levelFor(

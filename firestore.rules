@@ -633,6 +633,17 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
+    // CHECK-IN TIMERS
+    // ---------------------------------------------------------
+
+    // One per account. Started, extended, ended and fired only by Cloud
+    // Functions. Only the owner can read it; nobody can list them.
+    match /checkInTimers/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // ---------------------------------------------------------
     // REGIONAL RESOURCES
     // ---------------------------------------------------------
 

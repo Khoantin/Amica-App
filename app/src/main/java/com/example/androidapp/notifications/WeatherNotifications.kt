@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object PushMessages {
     const val TYPE_ALERT = "emergency_alert"
     const val TYPE_CANCELLED = "emergency_cancelled"
+    const val TYPE_CHECK_IN = "check_in_reminder"
 
     const val TITLE = "WeatherNow"
     const val TEXT = "New weather update"
@@ -39,7 +40,7 @@ object PushMessages {
 
     /** Unknown types are ignored, so nothing unexpected is ever shown. */
     fun channelFor(type: String?): String? = when (type) {
-        TYPE_ALERT -> CHANNEL_ALERTS
+        TYPE_ALERT, TYPE_CHECK_IN -> CHANNEL_ALERTS
         TYPE_CANCELLED -> CHANNEL_UPDATES
         else -> null
     }
@@ -50,6 +51,7 @@ object WeatherNotifications {
     // One id, so several updates collapse into a single generic notification.
     private const val NOTIFICATION_ID = 4101
     const val EXTRA_OPEN_UPDATES = "com.example.androidapp.OPEN_UPDATES"
+    const val EXTRA_OPEN_FORECAST = "com.example.androidapp.OPEN_FORECAST"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -84,14 +86,15 @@ object WeatherNotifications {
         ensureChannels(context)
 
         // Opens the app normally: the cover, then the passcode. The extra only
-        // asks for the inbox after unlock (see PendingInboxRequest).
+        // asks for the inbox, or the check-in timer, after unlock (see PendingOpenRequest).
+        val checkIn = type == PushMessages.TYPE_CHECK_IN
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_OPEN_UPDATES, true)
+            putExtra(if (checkIn) EXTRA_OPEN_FORECAST else EXTRA_OPEN_UPDATES, true)
         }
         val pendingIntent = PendingIntent.getActivity(
-            context, 0, intent,
+            context, if (checkIn) 1 else 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -118,27 +121,24 @@ object WeatherNotifications {
 }
 
 /**
- * "Open the emergency inbox after unlock", set when a push notification is
- * tapped. It never bypasses the passcode: navigation only acts on it from a
- * dashboard, which is reachable only after unlocking.
+ * "Open this after unlock", set when a notification is tapped. It never
+ * bypasses the passcode: navigation only acts on it from a dashboard, which is
+ * reachable only after unlocking.
  */
-object PendingInboxRequest {
-    private const val PREFS = "weather_display_state"
-    private const val KEY = "open_updates"
-
+open class PendingOpenRequest(private val key: String) {
     private var prefs: SharedPreferences? = null
     private val state = MutableStateFlow(false)
     val requested: StateFlow<Boolean> = state.asStateFlow()
 
     fun init(context: Context) {
         if (prefs != null) return
-        prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also {
-            state.value = it.getBoolean(KEY, false)
+        prefs = context.applicationContext.getSharedPreferences("weather_display_state", Context.MODE_PRIVATE).also {
+            state.value = it.getBoolean(key, false)
         }
     }
 
     fun request() {
-        prefs?.edit()?.putBoolean(KEY, true)?.apply()
+        prefs?.edit()?.putBoolean(key, true)?.apply()
         state.value = true
     }
 
@@ -150,7 +150,13 @@ object PendingInboxRequest {
     }
 
     fun clear() {
-        prefs?.edit()?.remove(KEY)?.apply()
+        prefs?.edit()?.remove(key)?.apply()
         state.value = false
     }
 }
+
+/** The emergency inbox, from an alert's notification. */
+object PendingInboxRequest : PendingOpenRequest("open_updates")
+
+/** The check-in timer, from its reminder. */
+object PendingTimerRequest : PendingOpenRequest("open_forecast")

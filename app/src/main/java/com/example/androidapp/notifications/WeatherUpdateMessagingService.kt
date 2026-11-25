@@ -17,6 +17,9 @@ class WeatherUpdateMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A signed-out phone has no token, so this is only a safety net.
         if (FirebaseAuth.getInstance().currentUser == null) return
-        WeatherNotifications.show(applicationContext, message.data["type"])
+        val type = message.data["type"]
+        // The phone reminds by itself too; each reminder shows once.
+        if (type == PushMessages.TYPE_CHECK_IN) CheckInTimers.onReminderPush(applicationContext)
+        else WeatherNotifications.show(applicationContext, type)
     }
 }

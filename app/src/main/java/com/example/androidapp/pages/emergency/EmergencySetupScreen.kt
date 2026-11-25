@@ -38,7 +38,8 @@ import com.google.firebase.firestore.Source
 fun EmergencySetupScreen(
     onBack: () -> Unit,
     onOpenInbox: () -> Unit,
-    onOpenSend: () -> Unit
+    onOpenSend: () -> Unit,
+    onOpenTimer: () -> Unit
 )  {
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
@@ -417,6 +418,14 @@ fun EmergencySetupScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Prepare in-app alert")
+        }
+
+        OutlinedButton(
+            onClick = onOpenTimer,
+            enabled = !saving && !dirty,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Check-in timer")
         }
 
         if (dirty) {
