@@ -3,6 +3,7 @@ package com.example.androidapp.pages.emergency
 import com.example.androidapp.data.EmergencyLocationSnapshot
 import com.example.androidapp.data.EmergencyPendingRequest
 import com.example.androidapp.data.SmsRecipient
+import kotlin.math.abs
 
 /** The server's states for a check-in timer. */
 object CheckInState {
@@ -28,11 +29,26 @@ sealed interface ServerAnswer {
 data class ServerClock(val serverMillis: Long, val elapsedMillis: Long, val wallMillis: Long, val bootCount: Int) {
     /** Time since boot can't be changed by the user. After a reboot only the phone's clock is left. */
     fun now(elapsedMillis: Long, wallMillis: Long, bootCount: Int): Long =
-        if (bootCount == this.bootCount && elapsedMillis >= this.elapsedMillis) {
-            serverMillis + (elapsedMillis - this.elapsedMillis)
-        } else {
-            serverMillis + (wallMillis - this.wallMillis)
-        }
+        if (sameBoot(elapsedMillis, bootCount)) serverMillis + (elapsedMillis - this.elapsedMillis)
+        else serverMillis + (wallMillis - this.wallMillis)
+
+    /**
+     * False when time since boot and the phone's clock have drifted apart: the
+     * clock was changed, or the phone was frozen (an emulator snapshot).
+     */
+    fun agrees(elapsedMillis: Long, wallMillis: Long, bootCount: Int): Boolean =
+        !sameBoot(elapsedMillis, bootCount) ||
+                abs((elapsedMillis - this.elapsedMillis) - (wallMillis - this.wallMillis)) <= MAX_DRIFT_MILLIS
+
+    /** A server time on this phone's clock, by the difference when it was saved, so it never drifts. */
+    fun wallTime(serverTimeMillis: Long): Long = serverTimeMillis - serverMillis + wallMillis
+
+    private fun sameBoot(elapsedMillis: Long, bootCount: Int): Boolean =
+        bootCount == this.bootCount && elapsedMillis >= this.elapsedMillis
+
+    companion object {
+        const val MAX_DRIFT_MILLIS = 60_000L
+    }
 }
 
 /** This phone's copy of the timer. Kept encrypted, one per phone. */
@@ -68,6 +84,26 @@ data class LocalTimer(
 }
 
 enum class CheckInAlarm { FIRST_REMINDER, FINAL_REMINDER, TEXTS }
+
+/** How asking the server went, on this visit to the timer screen. */
+enum class ServerCheck { CHECKING, ANSWERED, UNREACHABLE }
+
+/** What the timer screen shows. Only [RUNNING] may count down. */
+enum class TimerView {
+    /** Nothing known yet. */
+    CHECKING,
+    START_FORM,
+    /** Nothing known, and the server can't be reached. */
+    UNREACHABLE,
+    /** This phone has a timer, but the server hasn't confirmed it on this visit. */
+    RUNNING_UNCHECKED,
+    RUNNING_UNREACHABLE,
+    RUNNING,
+    /** The server says it's running, but this phone can't tell the time left. */
+    RUNNING_NO_COUNTDOWN,
+    CHECK_IN_PENDING,
+    ENDED
+}
 
 sealed interface TextDecision {
     data object Send : TextDecision
@@ -114,6 +150,40 @@ object CheckInTimerLogic {
         return "$lead\n$body".trim()
     }
 
+    /** The server's answer comes first: this phone's copy alone never shows a countdown. */
+    fun view(local: LocalTimer?, server: ServerTimer?, check: ServerCheck, clocksAgree: Boolean): TimerView {
+        val elsewhere = runningElsewhere(local, server)
+        val known = local?.takeIf { it.endsAtMillis > 0L && !elsewhere }
+        return when {
+            known != null && known.state != CheckInState.ACTIVE -> TimerView.ENDED
+            known != null && known.checkedIn -> TimerView.CHECK_IN_PENDING
+            known != null || elsewhere -> when (check) {
+                ServerCheck.CHECKING -> TimerView.RUNNING_UNCHECKED
+                ServerCheck.UNREACHABLE -> TimerView.RUNNING_UNREACHABLE
+                ServerCheck.ANSWERED -> if (clocksAgree) TimerView.RUNNING else TimerView.RUNNING_NO_COUNTDOWN
+            }
+            else -> when (check) {
+                ServerCheck.CHECKING -> TimerView.CHECKING
+                ServerCheck.UNREACHABLE -> TimerView.UNREACHABLE
+                ServerCheck.ANSWERED -> TimerView.START_FORM
+            }
+        }
+    }
+
+    /** The account's running timer isn't the one this phone has. */
+    fun runningElsewhere(local: LocalTimer?, server: ServerTimer?): Boolean =
+        server != null && server.state == CheckInState.ACTIVE && server.timerId != local?.timerId
+
+    /** Sets the alarms before asking the server, so a check that fails or never ends can't leave them wrong. */
+    suspend fun rescheduleAround(schedule: () -> Unit, ask: suspend () -> Unit) {
+        schedule()
+        try {
+            ask()
+        } finally {
+            schedule()
+        }
+    }
+
     /** Alarms to set now, with their server times. A text alarm that's already due is still set. */
     fun alarms(timer: LocalTimer, nowMillis: Long): Map<CheckInAlarm, Long> = buildMap {
         if (timer.endsAtMillis <= 0L || timer.checkedIn) return@buildMap
@@ -123,7 +193,10 @@ object CheckInTimerLogic {
             if (timer.remindersShown < 2 && timer.endsAtMillis > nowMillis) put(CheckInAlarm.FINAL_REMINDER, timer.endsAtMillis)
         }
         val mayText = timer.state in setOf(CheckInState.ACTIVE, CheckInState.FIRED, CheckInState.FIRED_NO_RECIPIENTS)
-        if (timer.ownsTexts && !timer.textsDone && mayText) put(CheckInAlarm.TEXTS, timer.fireAtMillis)
+        // Once the server has fired it, it's due now, whatever this phone's clock says.
+        if (timer.ownsTexts && !timer.textsDone && mayText) {
+            put(CheckInAlarm.TEXTS, if (timer.state == CheckInState.ACTIVE) timer.fireAtMillis else minOf(timer.fireAtMillis, nowMillis))
+        }
     }
 
     /** The reminder (1 or 2) to show now, whether an alarm or a push asked; 0 for none, or one already shown. */

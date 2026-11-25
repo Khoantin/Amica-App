@@ -66,6 +66,7 @@ object CheckInTimers {
     private const val SERVER_WAIT_MILLIS = 5_000L
     private const val LOCATION_WAIT_MILLIS = 5_000L
     private const val CACHE_WAIT_MILLIS = 2_000L
+    private const val SYNC_WAIT_MILLIS = 8_000L
     private const val JOB_ID = 8101
     private const val JOB_BACKOFF_MILLIS = 30_000L
 
@@ -74,6 +75,7 @@ object CheckInTimers {
 
     private val uid get() = FirebaseAuth.getInstance().currentUser?.uid
     private val repository get() = CheckInTimerRepository()
+    private var reconnected = false
 
     fun launch(block: suspend () -> Unit): Job = scope.launch {
         try {
@@ -178,8 +180,7 @@ object CheckInTimers {
                 null -> {}
             }
             schedule(app)
-            // Not part of the alarm's time.
-            if (server is ServerAnswer.Found) CheckInTimers.launch {
+            if (server is ServerAnswer.Found) {
                 apply(app, due.timerId, server.timer)
                 schedule(app)
             }
@@ -262,31 +263,53 @@ object CheckInTimers {
             return
         }
         launch {
-            if (timer.checkedIn) confirmPending(app) else sync(app)
-            schedule(app)
+            CheckInTimerLogic.rescheduleAround({ schedule(app) }) {
+                if (timer.checkedIn) confirmPending(app) else sync(app)
+            }
         }
     }
 
-    /** Brings this phone's copy up to date. The server's timer, or null if it has none; throws if it can't be reached. */
-    suspend fun sync(context: Context): ServerTimer? {
+    /** Brings this phone's copy up to date. Never throws, and never waits longer than 8 seconds. */
+    suspend fun sync(context: Context): ServerAnswer {
         val app = context.applicationContext
-        val owner = uid ?: return null
-        val server = repository.read(owner)
-        if (uid != owner) return null
+        val owner = uid ?: return ServerAnswer.Unreachable
+        val answer = reachable(SYNC_WAIT_MILLIS) {
+            repository.read(owner)?.let { ServerAnswer.Found(it) } ?: ServerAnswer.NoTimer
+        } ?: ServerAnswer.Unreachable
+        if (uid != owner) return ServerAnswer.Unreachable
+        if (answer == ServerAnswer.Unreachable) {
+            // Once per run of failures: the next try gets a new connection.
+            if (!reconnected) repository.reconnect()
+            reconnected = true
+            return answer
+        }
+        reconnected = false
         val local = CheckInTimerStore.load(app)?.takeIf { it.uid == owner && !it.checkedIn }
-        if (local != null) apply(app, local.timerId, server)
+        if (local != null) apply(app, local.timerId, (answer as? ServerAnswer.Found)?.timer)
         schedule(app)
-        return server
+        return answer
     }
 
-    private suspend fun apply(context: Context, timerId: String, server: ServerTimer?) {
+    /**
+     * Android changed the time. After a restart that moves the alarms; if the
+     * phone's clocks no longer agree, the server is asked what happened meanwhile.
+     */
+    suspend fun onTimeChanged(context: Context): ServerAnswer? {
+        val app = context.applicationContext
+        schedule(app)
+        val timer = CheckInTimerStore.load(app)?.takeIf { it.running && it.uid == uid } ?: return null
+        return if (CheckInTimerStore.clocksAgree(app, timer)) null else sync(app)
+    }
+
+    private fun apply(context: Context, timerId: String, server: ServerTimer?) {
         val local = CheckInTimerStore.load(context)?.takeIf { it.timerId == timerId && !it.checkedIn } ?: return
         if (CheckInTimerLogic.synced(local, server) == null) {
             CheckInTimerStore.clear(context, timerId)
             return
         }
         val updated = CheckInTimerStore.update(context, timerId) { CheckInTimerLogic.synced(it, server) ?: it } ?: return
-        if (updated.state == CheckInState.FIRED && !updated.adopted) adopt(context, updated)
+        // Not waited for: what the server said is already saved.
+        if (updated.state == CheckInState.FIRED && !updated.adopted) launch { adopt(context, updated) }
     }
 
     /** Makes the fired alert the Send screen's current one, so it can be cancelled there like any other. */
@@ -341,7 +364,7 @@ object CheckInTimers {
         }
     }
 
-    private suspend fun finish(context: Context, timerId: String, server: ServerTimer): CheckInResult {
+    private fun finish(context: Context, timerId: String, server: ServerTimer): CheckInResult {
         if (server.state == CheckInState.CHECKED_IN) {
             forget(context, timerId)
             return CheckInResult.CONFIRMED
@@ -427,11 +450,28 @@ class CheckInAlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** A restart or an app update loses the alarms, and allowing exact alarms makes better ones possible. */
+/**
+ * A restart or an app update loses the alarms, allowing exact alarms makes
+ * better ones possible, and a changed clock may mean the phone was frozen.
+ */
 class CheckInBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // The alarms themselves ask the server; nothing here needs a connection.
-        CheckInTimers.schedule(context)
+        if (intent.action != Intent.ACTION_TIME_CHANGED) {
+            // The alarms themselves ask the server; nothing here needs a connection.
+            CheckInTimers.schedule(context)
+            return
+        }
+        val app = context.applicationContext
+        val pending = goAsync()
+        CheckInTimers.launch {
+            val answer = try {
+                CheckInTimers.onTimeChanged(app)
+            } finally {
+                pending.finish()
+            }
+            // The first try may have found a dead connection; it has been replaced.
+            if (answer == ServerAnswer.Unreachable) CheckInTimers.sync(app)
+        }
     }
 }
 

@@ -49,6 +49,13 @@ class CheckInTimerRepository(
         )
     }
 
+    /** Drops a connection that may be dead without Firestore knowing, for example after the phone was frozen. */
+    fun reconnect() {
+        db.disableNetwork()
+        // Queued behind it, so the network always comes back on.
+        db.enableNetwork()
+    }
+
     /** From the server, never the cache. */
     suspend fun readAlert(eventId: String): TimerAlert {
         val snapshot = db.collection("emergencyEvents").document(eventId).get(Source.SERVER).await()

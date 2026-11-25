@@ -1,6 +1,9 @@
 package com.example.androidapp.pages.emergency
 
 import com.example.androidapp.data.EmergencyPendingRequest
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -76,6 +79,138 @@ class CheckInTimerLogicTest {
         assertEquals(1_060_000, clock.now(elapsedMillis = 100, wallMillis = 960_000, bootCount = 8))
         assertEquals("already up longer than before", 1_060_000, clock.now(90_000, 960_000, bootCount = 8))
         assertEquals("boot count unreadable", 1_060_000, clock.now(100, 960_000, bootCount = -1))
+    }
+
+    // The case from manual test 5: frozen for 5:07, on the same boot.
+    private val frozen = 307_000L
+
+    @Test
+    fun aRealRebootCountsTheTimeItWasOff() {
+        // Started, off for 5:07, and 40 seconds into the next boot.
+        val now = clock.now(elapsedMillis = 40_000, wallMillis = 900_000 + frozen, bootCount = 8)
+        assertEquals(1_000_000 + frozen, now)
+        assertTrue("there's only the phone's clock to go by", clock.agrees(40_000, 900_000 + frozen, bootCount = 8))
+        assertTrue("overdue, so its text alarm goes off at once",
+            CheckInTimerLogic.alarms(timer, fire + frozen).getValue(CheckInAlarm.TEXTS) <= fire + frozen)
+    }
+
+    @Test
+    fun aFrozenPhoneIsNoticed() {
+        assertFalse(clock.agrees(elapsedMillis = 65_000, wallMillis = 960_000 + frozen, bootCount = 7))
+        assertEquals("which is why it's wrong about the time", 1_060_000, clock.now(65_000, 960_000 + frozen, bootCount = 7))
+    }
+
+    @Test
+    fun aChangedClockIsNoticedBothWays() {
+        fun agrees(drift: Long) = clock.agrees(65_000, 960_000 + drift, bootCount = 7)
+        assertTrue(agrees(0))
+        assertTrue(agrees(60_000))
+        assertTrue(agrees(-60_000))
+        assertFalse(agrees(60_001))
+        assertFalse(agrees(-60_001))
+    }
+
+    @Test
+    fun movingTheClockForwardCantSendTextsEarly() {
+        val local = LocalTimer("u1", "t1", clock, endsAtMillis = 1_000_000 + 10 * minute)
+        val now = clock.now(elapsedMillis = 65_000, wallMillis = 900_000 + 3_600_000, bootCount = 7)
+        assertEquals(TextDecision.Wait(local.endsAtMillis), CheckInTimerLogic.decideTexts(local, "u1", ServerAnswer.Unreachable, now))
+        assertEquals(local.fireAtMillis, CheckInTimerLogic.alarms(local, now)[CheckInAlarm.TEXTS])
+    }
+
+    @Test
+    fun theEndTimeShownNeverDrifts() {
+        // Ended 2 minutes after the start, so 4:56, not 5:01.
+        assertEquals(900_000 + 2 * minute, clock.wallTime(1_000_000 + 2 * minute))
+        assertEquals(900_000, clock.wallTime(1_000_000))
+    }
+
+    // ---------------- what the screen shows ----------------
+
+    private fun view(local: LocalTimer? = timer, server: ServerTimer? = null, check: ServerCheck, agree: Boolean = true) =
+        CheckInTimerLogic.view(local, server, check, agree)
+
+    @Test
+    fun noCountdownUntilTheServerHasAnswered() {
+        assertEquals(TimerView.RUNNING_UNCHECKED, view(check = ServerCheck.CHECKING))
+        assertEquals(TimerView.RUNNING_UNREACHABLE, view(check = ServerCheck.UNREACHABLE))
+        assertEquals(TimerView.RUNNING, view(server = server(CheckInState.ACTIVE), check = ServerCheck.ANSWERED))
+    }
+
+    @Test
+    fun noCountdownWhenThePhonesClocksDisagree() {
+        assertEquals(TimerView.RUNNING_NO_COUNTDOWN,
+            view(server = server(CheckInState.ACTIVE), check = ServerCheck.ANSWERED, agree = false))
+        assertEquals("a frozen phone that can't ask", TimerView.RUNNING_UNREACHABLE, view(check = ServerCheck.UNREACHABLE, agree = false))
+    }
+
+    @Test
+    fun whatTheServerSaysReplacesTheCountdown() {
+        // After a reboot or a freeze: the saved copy still says running, then the server answers.
+        ServerCheck.entries.forEach { check ->
+            listOf(true, false).forEach { agree ->
+                listOf(CheckInState.FIRED, CheckInState.FIRED_NO_RECIPIENTS, CheckInState.OWNER_INACTIVE, CheckInState.MISSED).forEach {
+                    val synced = CheckInTimerLogic.synced(timer, server(it))
+                    assertEquals("$it $check", TimerView.ENDED, view(synced, server(it), check, agree))
+                }
+            }
+        }
+        val checkedIn = CheckInTimerLogic.synced(timer, server(CheckInState.CHECKED_IN))
+        assertEquals("checked in elsewhere", TimerView.START_FORM,
+            view(checkedIn, server(CheckInState.CHECKED_IN), ServerCheck.ANSWERED))
+        assertEquals("deleted", TimerView.START_FORM, view(CheckInTimerLogic.synced(timer, null), null, ServerCheck.ANSWERED))
+    }
+
+    @Test
+    fun anUnconfirmedCheckInAlwaysShows() = ServerCheck.entries.forEach {
+        assertEquals(TimerView.CHECK_IN_PENDING, view(timer.copy(checkedIn = true), server(CheckInState.ACTIVE), it))
+    }
+
+    @Test
+    fun withNoTimerOnThisPhone() {
+        assertEquals(TimerView.CHECKING, view(null, check = ServerCheck.CHECKING))
+        assertEquals(TimerView.UNREACHABLE, view(null, check = ServerCheck.UNREACHABLE))
+        assertEquals(TimerView.START_FORM, view(null, check = ServerCheck.ANSWERED))
+        assertEquals("a start that isn't confirmed isn't a timer", TimerView.CHECKING,
+            view(timer.copy(endsAtMillis = 0), check = ServerCheck.CHECKING))
+    }
+
+    @Test
+    fun aTimerFromAnotherPhoneIsShownToo() {
+        val other = server(CheckInState.ACTIVE, id = "t2")
+        assertEquals(TimerView.RUNNING, view(null, other, ServerCheck.ANSWERED))
+        assertEquals("even over an old one here", TimerView.RUNNING, view(timer.copy(state = CheckInState.FIRED), other, ServerCheck.ANSWERED))
+        assertEquals(TimerView.RUNNING_UNREACHABLE, view(null, other, ServerCheck.UNREACHABLE))
+    }
+
+    // ---------------- rescheduling ----------------
+
+    @Test
+    fun alarmsAreSetEvenIfAskingTheServerFails() {
+        val log = mutableListOf<String>()
+        val failed = runCatching {
+            runBlocking { CheckInTimerLogic.rescheduleAround({ log += "schedule" }) { log += "ask"; error("offline") } }
+        }
+        assertTrue(failed.isFailure)
+        assertEquals(listOf("schedule", "ask", "schedule"), log)
+    }
+
+    @Test
+    fun alarmsAreSetBeforeACheckThatNeverEnds() {
+        var scheduled = 0
+        runBlocking {
+            withTimeoutOrNull(50) { CheckInTimerLogic.rescheduleAround({ scheduled++ }) { awaitCancellation() } }
+        }
+        assertEquals(2, scheduled)
+    }
+
+    @Test
+    fun aFiredTimersTextsAreDueNowEvenIfThisPhoneThinksOtherwise() {
+        val slow = fire - 5 * minute
+        val fired = timer.copy(state = CheckInState.FIRED)
+        assertEquals(slow, CheckInTimerLogic.alarms(fired, slow)[CheckInAlarm.TEXTS])
+        assertEquals(TextDecision.Send, CheckInTimerLogic.decideTexts(fired, "u1", found(CheckInState.FIRED), slow))
+        assertEquals("but a running one waits", fire, CheckInTimerLogic.alarms(timer, slow)[CheckInAlarm.TEXTS])
     }
 
     // ---------------- alarms ----------------

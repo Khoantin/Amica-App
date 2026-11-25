@@ -100,6 +100,10 @@ object CheckInTimerStore {
     fun now(context: Context, timer: LocalTimer): Long =
         timer.clock.now(SystemClock.elapsedRealtime(), System.currentTimeMillis(), bootCount(context))
 
+    /** See [ServerClock.agrees]. */
+    fun clocksAgree(context: Context, timer: LocalTimer): Boolean =
+        timer.clock.agrees(SystemClock.elapsedRealtime(), System.currentTimeMillis(), bootCount(context))
+
     private fun bootCount(context: Context): Int =
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
 

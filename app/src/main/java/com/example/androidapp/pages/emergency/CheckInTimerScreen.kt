@@ -79,6 +79,7 @@ import java.util.UUID
 
 private const val START_LOCATION_WAIT_MILLIS = 15_000L
 private const val FIRED_CHECK_MILLIS = 15_000L
+private const val RETRY_MILLIS = 10_000L
 
 /** Check-on-me timer: start it, check in, or add time. The server runs it; nothing shows on the cover. */
 @Composable
@@ -90,8 +91,7 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
     val local = saved?.takeIf { it.uid == uid }
 
     var server by remember { mutableStateOf<ServerTimer?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var offline by remember { mutableStateOf(false) }
+    var check by remember { mutableStateOf(ServerCheck.CHECKING) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -101,17 +101,25 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
 
     LaunchedEffect(uid, reload) {
         CheckInTimerStore.load(context)
-        if (uid == null) {
-            loading = false
-            return@LaunchedEffect
+        if (uid == null) return@LaunchedEffect
+        when (val answer = CheckInTimers.sync(context)) {
+            is ServerAnswer.Found -> {
+                server = answer.timer
+                check = ServerCheck.ANSWERED
+            }
+            ServerAnswer.NoTimer -> {
+                server = null
+                check = ServerCheck.ANSWERED
+            }
+            // Nothing is running as far as anyone knows, so a form being filled in stays.
+            ServerAnswer.Unreachable -> if (check != ServerCheck.ANSWERED || mayBeRunning(uid, server)) check = ServerCheck.UNREACHABLE
         }
-        try {
-            server = CheckInTimers.sync(context)
-            offline = false
-        } catch (_: Exception) {
-            offline = true
+    }
+    LaunchedEffect(check, reload) {
+        if (check == ServerCheck.UNREACHABLE) {
+            delay(RETRY_MILLIS)
+            reload++
         }
-        loading = false
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -120,8 +128,21 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
         }
     }
 
+    // Back in the app: what's shown may be old, so the server is asked again.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, uid) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && mayBeRunning(uid, server)) {
+                check = ServerCheck.CHECKING
+                reload++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // A timer this phone knows, or one started on another phone.
-    val elsewhere = server?.takeIf { it.state == CheckInState.ACTIVE && it.timerId != local?.timerId }
+    val elsewhere = server?.takeIf { CheckInTimerLogic.runningElsewhere(local, it) }
     val known = local?.takeIf { it.endsAtMillis > 0L && elsewhere == null }
     val running: LocalTimer? = known?.takeIf { it.state == CheckInState.ACTIVE }
         ?: elsewhere?.let { other ->
@@ -133,8 +154,15 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
         }
     val now = remember(tick, running, known) { (running ?: known)?.let { CheckInTimerStore.now(context, it) } ?: 0L }
 
-    // Once it's due, find out what the server did.
-    val due = running != null && !running.checkedIn && now >= running.fireAtMillis
+    val clocksAgree = remember(tick, running) { running == null || CheckInTimerStore.clocksAgree(context, running) }
+    val view = CheckInTimerLogic.view(local, server, check, clocksAgree)
+
+    // The phone was frozen or its clock changed, even with this screen open.
+    LaunchedEffect(clocksAgree) { if (!clocksAgree) reload++ }
+
+    // Once it's due, or if this phone can't tell, keep asking what the server did.
+    val due = view == TimerView.RUNNING_NO_COUNTDOWN ||
+            (view == TimerView.RUNNING && running != null && now >= running.fireAtMillis)
     LaunchedEffect(due) {
         while (due) {
             delay(FIRED_CHECK_MILLIS)
@@ -180,24 +208,31 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
         when {
             uid == null -> Text("Please sign in to use the check-in timer.", color = MaterialTheme.colorScheme.error)
 
-            loading && known == null -> CircularProgressIndicator()
+            view == TimerView.CHECKING -> CheckingRow()
 
-            running != null && running.checkedIn -> PendingCheckInCard(running, busy) {
+            view == TimerView.CHECK_IN_PENDING && running != null -> PendingCheckInCard(running, busy) {
                 act {
                     if (!CheckInTimers.confirmPending(context)) error = "Still can't reach the server. It's retried automatically."
-                    else if (CheckInTimerStore.load(context)?.checkedIn != true) notice = "Your check-in is confirmed."
+                    else if (CheckInTimerStore.load(context)?.checkedIn != true) {
+                        server = null
+                        notice = "Your check-in is confirmed."
+                    }
                 }
             }
 
-            running != null -> RunningTimer(
+            running != null && view != TimerView.ENDED -> RunningTimer(
                 timer = running,
+                view = view,
                 now = now,
                 busy = busy,
                 exact = CheckInTimers.canBeExact(context),
                 smsAllowed = EmergencySmsSender.hasPermission(context),
                 onSafe = {
                     act {
-                        when (CheckInTimers.checkIn(context, running)) {
+                        val result = CheckInTimers.checkIn(context, running)
+                        // Its last answer said "running"; it isn't any more.
+                        if (result != CheckInTimers.CheckInResult.NOT_CONFIRMED) server = null
+                        when (result) {
                             CheckInTimers.CheckInResult.CONFIRMED -> notice = "You're checked in. Nobody was alerted."
                             CheckInTimers.CheckInResult.NOT_CONFIRMED -> error =
                                 "Saved on this phone, but the server couldn't be reached."
@@ -220,7 +255,7 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                 }
             )
 
-            known != null -> EndedCard(
+            view == TimerView.ENDED && known != null -> EndedCard(
                 timer = known,
                 busy = busy,
                 cancelled = cancelledEvent == known.eventId,
@@ -242,10 +277,16 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                 }
             )
 
-            offline -> {
-                Text("Could not reach the server. A timer can only be started with a connection.",
+            view == TimerView.UNREACHABLE -> {
+                Text("Can't reach the server. A timer can only be started with a connection. Trying again…",
                     color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { loading = true; reload++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
+                OutlinedButton(
+                    onClick = {
+                        check = ServerCheck.CHECKING
+                        reload++
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Retry") }
             }
 
             else -> StartForm(uid = uid, busy = busy) { minutes, note, location, contacts, message, timerId ->
@@ -281,6 +322,17 @@ private val REFUSED = setOf(
 
 private fun clockTime(millis: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(millis))
 
+/** Including a start that was never confirmed. */
+private fun mayBeRunning(uid: String?, server: ServerTimer?): Boolean =
+    server?.state == CheckInState.ACTIVE ||
+            CheckInTimerStore.timer.value?.let { it.uid == uid && it.state == CheckInState.ACTIVE } == true
+
+@Composable
+private fun CheckingRow() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    CircularProgressIndicator()
+    Text("Checking with the server…")
+}
+
 // -----------------------------------------------------------------
 // RUNNING
 // -----------------------------------------------------------------
@@ -288,18 +340,28 @@ private fun clockTime(millis: Long): String = DateFormat.getTimeInstance(DateFor
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RunningTimer(
-    timer: LocalTimer, now: Long, busy: Boolean, exact: Boolean, smsAllowed: Boolean, onSafe: () -> Unit, onAdd: (Int) -> Unit
+    timer: LocalTimer, view: TimerView, now: Long, busy: Boolean, exact: Boolean, smsAllowed: Boolean, onSafe: () -> Unit,
+    onAdd: (Int) -> Unit
 ) {
-    // The server's times, shown on this phone's clock.
-    val offset = System.currentTimeMillis() - now
+    val confirmed = view == TimerView.RUNNING || view == TimerView.RUNNING_NO_COUNTDOWN
+    val checkInBy = "Check in by ${clockTime(timer.clock.wallTime(timer.endsAtMillis))}."
     Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
+                view == TimerView.RUNNING_UNCHECKED -> CheckingRow()
+                view == TimerView.RUNNING_UNREACHABLE -> {
+                    Text("Can't reach the server, so this may be out of date", style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.error)
+                    Text("$checkInBy Your contacts may already have been alerted. Trying again…")
+                }
+                view == TimerView.RUNNING_NO_COUNTDOWN -> {
+                    Text(checkInBy, style = MaterialTheme.typography.titleLarge)
+                    Text("The time left isn't shown, because this phone's clock changed or the phone was paused.")
+                }
                 now < timer.endsAtMillis -> {
                     Text(CheckInTimerLogic.timeLeft(timer.endsAtMillis - now), style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold)
-                    Text("Check in by ${clockTime(timer.endsAtMillis + offset)}. After that you have 2 more minutes before your " +
-                            "contacts are alerted.")
+                    Text("$checkInBy After that you have 2 more minutes before your contacts are alerted.")
                 }
                 now < timer.fireAtMillis -> {
                     Text("Time's up", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.error)
@@ -317,7 +379,7 @@ private fun RunningTimer(
         onClick = onSafe, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
     ) { Text("I'm safe", style = MaterialTheme.typography.titleLarge) }
 
-    if (!timer.textsDone) {
+    if (confirmed && !timer.textsDone) {
         SectionTitle("Add time")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CheckInTimerLogic.EXTENSIONS.forEach { minutes ->
@@ -329,7 +391,7 @@ private fun RunningTimer(
             }
         }
     }
-    Text(
+    if (confirmed) Text(
         when {
             !timer.ownsTexts -> "This timer was started on another phone. Only that phone can send its texts."
             timer.textsDone -> if (timer.textsStarted) "Texts were sent from this phone." else "No texts are sent from this phone."
@@ -344,13 +406,11 @@ private fun RunningTimer(
 
 @Composable
 private fun PendingCheckInCard(timer: LocalTimer, busy: Boolean, onRetry: () -> Unit) {
-    val context = LocalContext.current
-    val offset = System.currentTimeMillis() - CheckInTimerStore.now(context, timer)
     Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Saved on this phone, not confirmed", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
             Text("This phone won't send texts. Your contacts may still get an in-app alert if it doesn't connect by " +
-                    "${clockTime(timer.fireAtMillis + offset)}. If that happens, the alert is cancelled as soon as it connects.")
+                    "${clockTime(timer.clock.wallTime(timer.fireAtMillis))}. If that happens, the alert is cancelled as soon as it connects.")
             Text("It retries by itself when there's a connection.", style = MaterialTheme.typography.bodySmall)
         }
     }
