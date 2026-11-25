@@ -9,34 +9,23 @@ import com.example.androidapp.security.PrivacyDialogFocus
 
 import android.net.Uri
 import android.util.Patterns
-import android.widget.Space
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -61,6 +49,17 @@ import java.util.UUID
 import com.example.androidapp.pages.weather.PASSCODE_LENGTH
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableLongStateOf
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaRow
+import com.example.androidapp.ui.components.AmicaSwitchRow
 
 
 // ---------------------------------------------------------
@@ -90,7 +89,7 @@ fun AccountSettingsPage(
     }
 
     signOutWarning?.let { warning ->
-        AlertDialog(
+        AmicaAlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = { signOutWarning = null },
             title = { Text("Your timer is still running") },
@@ -99,13 +98,15 @@ fun AccountSettingsPage(
                 Text(warning)
             },
             confirmButton = {
-                TextButton(onClick = {
+                AmicaTextButton(
+                    onClick = {
                     signOutWarning = null
                     onLogoutClick()
-                }) { Text("Sign out anyway") }
+                }
+                ) { Text("Sign out anyway") }
             },
             dismissButton = {
-                TextButton(onClick = { signOutWarning = null }) { Text("Stay signed in") }
+                AmicaTextButton(onClick = { signOutWarning = null }) { Text("Stay signed in") }
             }
         )
     }
@@ -159,301 +160,247 @@ fun AccountSettingsPage(
     // ---------------------------------------------------------
 
 
+    AmicaScreen(modifier = modifier) {
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                MaterialTheme.colorScheme.background
-            )
-            .safeDrawingPadding()
-    ) {
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
+        // -------------------------------------------------
+        // HEADER
+        // -------------------------------------------------
+
+        AmicaTopBar(
+            title = "Settings",
+            onBack = {
+                onBackButtonClick()
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(24.dp)
+        )
+
+        // Shows only while the email is unverified (hidden in previews).
+        VerifyEmailCard(modifier = Modifier.padding(bottom = 24.dp))
+
+
+        // -------------------------------------------------
+        // ACCOUNT
+        // -------------------------------------------------
+
+        SettingSectionHeader(
+            title = "Account"
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingRowItem(
+            title = "Account Information",
+
+            onClick = {
+
+                showAccountInfoDialog = true
+
+                onAccountInfoClick()
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingRowItem(
+            title = "Change Passcode",
+
+            onClick = {
+
+                showChangePasscodeDialog = true
+
+                onChangePasscodeClick()
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingRowItem(
+            title = "Uploaded Personal Documents",
+
+            onClick = {
+
+                // Refreshes the repository-backed document list.
+                // Khoan can later connect the repository to Firebase.
+                viewModel.refreshUploadedDocuments()
+
+                showUploadedDocumentsDialog = true
+
+                onUploadedDocumentsClick()
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingRowItem(
+            title = "Failed Passcode Attempts",
+
+            onClick = {
+                viewModel.refreshFailedAttempts()
+                showFailedAttemptsDialog = true
+            }
+        )
+
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        SettingRowItem(
+            title = "Support Pairing Code",
+            onClick = { showPairingCodeDialog = true }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(28.dp)
+        )
+
+
+        // -------------------------------------------------
+        // PRIVACY & LOCATION
+        // -------------------------------------------------
+
+        SettingSectionHeader(
+            title = "Privacy & Location"
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingToggleRowItem(
+            title = "Location Sharing Enabled",
+
+            isToggled =
+                settings.locationSharingEnabled,
+
+            switched = { newValue ->
+
+                viewModel.updateLocationSharing(
+                    newValue
+                )
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingToggleRowItem(
+            title = "Disguised App Toggle",
+
+            isToggled =
+                settings.disguiseEnabled,
+
+            switched = { newValue ->
+
+                viewModel.updateDisguiseMode(
+                    newValue
+                )
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingRowItem(
+            title = "Cover App: ${if (settings.coverAppType == "IDLE_CLICKER") "Gem Miner Idle Clicker" else "Weather Forecast"}",
+            onClick = {
+                val nextType = if (settings.coverAppType == "IDLE_CLICKER") "WEATHER" else "IDLE_CLICKER"
+                viewModel.updateCoverAppType(nextType)
+            }
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(28.dp)
+        )
+
+
+        SettingToggleRowItem(
+            title = "Extreme Privacy",
+            isToggled = settings.extremePrivacyEnabled,
+            switched = { enabled ->
+                viewModel.updateExtremePrivacy(enabled)
+            }
+        )
+        AmicaTextButton(
+            onClick = onVoiceSafetyClick
         ) {
-
-            Spacer(
-                modifier = Modifier.height(16.dp)
-            )
-
-
-            // -------------------------------------------------
-            // HEADER
-            // -------------------------------------------------
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-
-                horizontalArrangement =
-                    Arrangement.SpaceAround,
-
-                verticalAlignment =
-                    Alignment.CenterVertically
-            ) {
-
-                BackButton(
-                    onClick = {
-                        onBackButtonClick()
-                    }
-                )
-
-
-                Spacer(
-                    modifier = Modifier.weight(1f)
-                )
-
-
-                Text(
-                    text = "Settings",
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-
-            Spacer(
-                modifier = Modifier.height(24.dp)
-            )
-
-            // Shows only while the email is unverified (hidden in previews).
-            VerifyEmailCard(modifier = Modifier.padding(bottom = 24.dp))
-
-
-            // -------------------------------------------------
-            // ACCOUNT
-            // -------------------------------------------------
-
-            SettingSectionHeader(
-                title = "Account"
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingRowItem(
-                title = "Account Information",
-                trailing = ">",
-
-                onClick = {
-
-                    showAccountInfoDialog = true
-
-                    onAccountInfoClick()
-                }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingRowItem(
-                title = "Change Passcode",
-                trailing = ">",
-
-                onClick = {
-
-                    showChangePasscodeDialog = true
-
-                    onChangePasscodeClick()
-                }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingRowItem(
-                title = "Uploaded Personal Documents",
-                trailing = ">",
-
-                onClick = {
-
-                    // Refreshes the repository-backed document list.
-                    // Khoan can later connect the repository to Firebase.
-                    viewModel.refreshUploadedDocuments()
-
-                    showUploadedDocumentsDialog = true
-
-                    onUploadedDocumentsClick()
-                }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingRowItem(
-                title = "Failed Passcode Attempts",
-                trailing = ">",
-
-                onClick = {
-                    viewModel.refreshFailedAttempts()
-                    showFailedAttemptsDialog = true
-                }
-            )
-
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SettingRowItem(
-                title = "Support Pairing Code",
-                trailing = ">",
-                onClick = { showPairingCodeDialog = true }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(48.dp)
-            )
-
-
-            // -------------------------------------------------
-            // PRIVACY & LOCATION
-            // -------------------------------------------------
-
-            SettingSectionHeader(
-                title = "Privacy & Location"
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingToggleRowItem(
-                title = "Location Sharing Enabled",
-
-                isToggled =
-                    settings.locationSharingEnabled,
-
-                switched = { newValue ->
-
-                    viewModel.updateLocationSharing(
-                        newValue
-                    )
-                }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingToggleRowItem(
-                title = "Disguised App Toggle",
-
-                isToggled =
-                    settings.disguiseEnabled,
-
-                switched = { newValue ->
-
-                    viewModel.updateDisguiseMode(
-                        newValue
-                    )
-                }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingRowItem(
-                title = "Cover App: ${if (settings.coverAppType == "IDLE_CLICKER") "Gem Miner Idle Clicker" else "Weather Forecast"}",
-                trailing = ">",
-                onClick = {
-                    val nextType = if (settings.coverAppType == "IDLE_CLICKER") "WEATHER" else "IDLE_CLICKER"
-                    viewModel.updateCoverAppType(nextType)
-                }
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(48.dp)
-            )
-
-
-            SettingToggleRowItem(
-                title = "Extreme Privacy",
-                isToggled = settings.extremePrivacyEnabled,
-                switched = { enabled ->
-                    viewModel.updateExtremePrivacy(enabled)
-                }
-            )
-            androidx.compose.material3.TextButton(
-                onClick = onVoiceSafetyClick
-            ) {
-                androidx.compose.material3.Text(
-                    "Voice Safety — Configure and Test"
-                )
-            }
-
-            Spacer(modifier = Modifier.height(48.dp))
-
-            // -------------------------------------------------
-            // NOTIFICATIONS
-            // -------------------------------------------------
-
-            SettingSectionHeader(
-                title = "Notifications"
-            )
-
-
-            Spacer(
-                modifier = Modifier.height(12.dp)
-            )
-
-
-            SettingToggleRowItem(
-                title = "Email Notifications",
-
-                isToggled =
-                    settings.emailNotificationsEnabled,
-
-                switched = { newValue ->
-
-                    viewModel.updateEmailNotifications(
-                        newValue
-                    )
-                }
-            )
-            SettingRowItem(
-                title = "Log Out",
-                trailing = ">",
-                onClick = {
-                    signOutWarning = CheckInTimerLogic.signOutWarning(
-                        CheckInTimerStore.load(signOutContext),
-                        FirebaseAuth.getInstance().currentUser?.uid
-                    )
-                    if (signOutWarning == null) onLogoutClick()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Spacer(
-                modifier = Modifier.height(32.dp)
+            Text(
+                "Voice Safety — Configure and Test"
             )
         }
 
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // -------------------------------------------------
+        // NOTIFICATIONS
+        // -------------------------------------------------
+
+        SettingSectionHeader(
+            title = "Notifications"
+        )
+
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+
+        SettingToggleRowItem(
+            title = "Email Notifications",
+
+            isToggled =
+                settings.emailNotificationsEnabled,
+
+            switched = { newValue ->
+
+                viewModel.updateEmailNotifications(
+                    newValue
+                )
+            }
+        )
+        Spacer(
+            modifier = Modifier.height(12.dp)
+        )
+
+        SettingRowItem(
+            title = "Log Out",
+            onClick = {
+                signOutWarning = CheckInTimerLogic.signOutWarning(
+                    CheckInTimerStore.load(signOutContext),
+                    FirebaseAuth.getInstance().currentUser?.uid
+                )
+                if (signOutWarning == null) onLogoutClick()
+            }
+        )
 
     }
 
@@ -564,7 +511,6 @@ fun AccountSettingsPage(
     }
 
 
-
     if (showPairingCodeDialog) {
         var currentTime by remember {
             mutableLongStateOf(System.currentTimeMillis())
@@ -591,7 +537,7 @@ fun AccountSettingsPage(
         val minutes = remainingSeconds / 60L
         val seconds = remainingSeconds % 60L
 
-        AlertDialog(
+        AmicaAlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 showPairingCodeDialog = false
@@ -625,9 +571,7 @@ fun AccountSettingsPage(
                                 !isExpired -> {
                             Text(
                                 text = code,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                style = AmicaText.Title
                             )
 
                             Text(
@@ -676,7 +620,7 @@ fun AccountSettingsPage(
                 }
             },
             confirmButton = {
-                TextButton(
+                AmicaTextButton(
                     enabled = !generating,
                     onClick = {
                         currentTime = System.currentTimeMillis()
@@ -693,7 +637,7 @@ fun AccountSettingsPage(
                 }
             },
             dismissButton = {
-                TextButton(
+                AmicaTextButton(
                     onClick = {
                         showPairingCodeDialog = false
                     }
@@ -750,33 +694,30 @@ fun AccountInformationDialog(
     }
 
 
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
-
         title = {
             Text(
-                text = "Account Information",
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                text = "Account Information"
             )
         },
-
         text = {
             PrivacyDialogFocus()
 
-            Column {
+            Column(
+                modifier = Modifier.verticalScroll(
+                    rememberScrollState()
+                )
+            ) {
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = firstName,
                     onValueChange = {
                         firstName = it
                         errorMessage = ""
                     },
-                    label = {
-                        Text("First Name")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "First Name",
                     singleLine = true
                 )
 
@@ -786,16 +727,13 @@ fun AccountInformationDialog(
                 )
 
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = lastName,
                     onValueChange = {
                         lastName = it
                         errorMessage = ""
                     },
-                    label = {
-                        Text("Last Name")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "Last Name",
                     singleLine = true
                 )
 
@@ -805,12 +743,11 @@ fun AccountInformationDialog(
                 )
 
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = email,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Email") },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "Email",
                     singleLine = true
                 )
 
@@ -820,16 +757,13 @@ fun AccountInformationDialog(
                 )
 
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = phoneNumber,
                     onValueChange = {
                         phoneNumber = it
                         errorMessage = ""
                     },
-                    label = {
-                        Text("Phone Number")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "Phone Number",
                     singleLine = true
                 )
 
@@ -839,16 +773,13 @@ fun AccountInformationDialog(
                 )
 
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = address,
                     onValueChange = {
                         address = it
                         errorMessage = ""
                     },
-                    label = {
-                        Text("Address")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "Address",
                     singleLine = true
                 )
 
@@ -862,15 +793,14 @@ fun AccountInformationDialog(
                     Text(
                         text = errorMessage,
                         color = MaterialTheme.colorScheme.error,
-                        fontSize = 14.sp
+                        style = AmicaText.Subtitle
                     )
                 }
             }
         },
-
         confirmButton = {
 
-            TextButton(
+            AmicaTextButton(
                 onClick = {
 
                     when {
@@ -912,15 +842,13 @@ fun AccountInformationDialog(
             ) {
 
                 Text(
-                    text = "Save",
-                    color = MaterialTheme.colorScheme.primary
+                    text = "Save"
                 )
             }
         },
-
         dismissButton = {
 
-            TextButton(
+            AmicaTextButton(
                 onClick = onDismiss
             ) {
 
@@ -959,22 +887,15 @@ fun ChangePasscodeDialog(
     }
 
 
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
-
         onDismissRequest = onDismiss,
-
-
         title = {
 
             Text(
-                text = "Change Passcode",
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                text = "Change Passcode"
             )
         },
-
-
         text = {
             PrivacyDialogFocus()
 
@@ -983,11 +904,7 @@ fun ChangePasscodeDialog(
                 Text(
                     text =
                         "Enter a new passcode for the disguised application.",
-
-                    fontSize = 14.sp,
-
-                    color =
-                        MaterialTheme.colorScheme.tertiary
+                    style = AmicaText.Subtitle
                 )
 
 
@@ -997,27 +914,16 @@ fun ChangePasscodeDialog(
                 )
 
 
-                OutlinedTextField(
-
+                AmicaTextField(
                     value = newPasscode,
-
                     onValueChange = {
 
                         newPasscode = it
 
                         errorMessage = ""
                     },
-
-                    label = {
-
-                        Text("New Passcode")
-                    },
-
-                    modifier =
-                        Modifier.fillMaxWidth(),
-
+                    label = "New Passcode",
                     singleLine = true,
-
                     visualTransformation =
                         PasswordVisualTransformation()
                 )
@@ -1029,27 +935,16 @@ fun ChangePasscodeDialog(
                 )
 
 
-                OutlinedTextField(
-
+                AmicaTextField(
                     value = confirmPasscode,
-
                     onValueChange = {
 
                         confirmPasscode = it
 
                         errorMessage = ""
                     },
-
-                    label = {
-
-                        Text("Confirm Passcode")
-                    },
-
-                    modifier =
-                        Modifier.fillMaxWidth(),
-
+                    label = "Confirm Passcode",
                     singleLine = true,
-
                     visualTransformation =
                         PasswordVisualTransformation()
                 )
@@ -1065,21 +960,16 @@ fun ChangePasscodeDialog(
 
                     Text(
                         text = errorMessage,
-
-                        fontSize = 14.sp,
-
                         color =
-                            MaterialTheme.colorScheme.error
+                            MaterialTheme.colorScheme.error,
+                        style = AmicaText.Subtitle
                     )
                 }
             }
         },
-
-
         confirmButton = {
 
-            TextButton(
-
+            AmicaTextButton(
                 onClick = {
 
                     when {
@@ -1114,16 +1004,13 @@ fun ChangePasscodeDialog(
             ) {
 
                 Text(
-                    text = "Save",
-                    color = MaterialTheme.colorScheme.primary
+                    text = "Save"
                 )
             }
         },
-
-
         dismissButton = {
 
-            TextButton(
+            AmicaTextButton(
                 onClick = onDismiss
             ) {
 
@@ -1169,22 +1056,15 @@ fun UploadedDocumentsDialog(
         }
     }
 
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
-
         onDismissRequest = onDismiss,
-
-
         title = {
 
             Text(
-                text = "Uploaded Personal Documents",
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                text = "Uploaded Personal Documents"
             )
         },
-
-
         text = {
             PrivacyDialogFocus()
 
@@ -1197,7 +1077,7 @@ fun UploadedDocumentsDialog(
                     )
             ) {
 
-                Button(
+                AmicaPrimaryButton(
                     onClick = {
                         onDocumentPickerActiveChange(true)
                         try {
@@ -1216,8 +1096,7 @@ fun UploadedDocumentsDialog(
                         .padding(bottom = 16.dp)
                 ) {
                     Text(
-                        text = "+ Upload New Document",
-                        fontWeight = FontWeight.SemiBold
+                        text = "+ Upload New Document"
                     )
                 }
 
@@ -1226,11 +1105,7 @@ fun UploadedDocumentsDialog(
                     Text(
                         text =
                             "No personal documents have been uploaded yet.",
-
-                        fontSize = 15.sp,
-
-                        color =
-                            MaterialTheme.colorScheme.tertiary
+                        style = AmicaText.Body
                     )
 
                 } else {
@@ -1250,17 +1125,14 @@ fun UploadedDocumentsDialog(
                 }
             }
         },
-
-
         confirmButton = {
 
-            TextButton(
+            AmicaTextButton(
                 onClick = onDismiss
             ) {
 
                 Text(
-                    text = "Close",
-                    color = MaterialTheme.colorScheme.primary
+                    text = "Close"
                 )
             }
         }
@@ -1277,15 +1149,8 @@ fun UploadedDocumentItem(
     document: UserDocument
 ) {
 
-    Surface(
-        modifier =
-            Modifier.fillMaxWidth(),
-
-        shape =
-            MaterialTheme.shapes.medium,
-
-        color =
-            MaterialTheme.colorScheme.surfaceVariant
+    AmicaCardSurface(
+        modifier = Modifier.fillMaxWidth()
     ) {
 
         Column(
@@ -1300,14 +1165,7 @@ fun UploadedDocumentItem(
                     } else {
                         "Uploaded Document"
                     },
-
-                fontSize = 17.sp,
-
-                fontWeight =
-                    FontWeight.Bold,
-
-                color =
-                    MaterialTheme.colorScheme.primary
+                style = AmicaText.Section
             )
 
 
@@ -1324,11 +1182,7 @@ fun UploadedDocumentItem(
                     } else {
                         "Type: Document"
                     },
-
-                fontSize = 14.sp,
-
-                color =
-                    MaterialTheme.colorScheme.tertiary
+                style = AmicaText.Subtitle
             )
         }
     }
@@ -1344,14 +1198,12 @@ fun FailedPasscodeAttemptsDialog(
     attempts: List<String>,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Failed Passcode Attempts",
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                text = "Failed Passcode Attempts"
             )
         },
         text = {
@@ -1365,8 +1217,7 @@ fun FailedPasscodeAttemptsDialog(
                 if (attempts.isEmpty()) {
                     Text(
                         text = "No failed passcode attempts recorded.",
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.tertiary
+                        style = AmicaText.Body
                     )
                 } else {
                     attempts.forEach { timestamp ->
@@ -1377,10 +1228,9 @@ fun FailedPasscodeAttemptsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            AmicaTextButton(onClick = onDismiss) {
                 Text(
-                    text = "Close",
-                    color = MaterialTheme.colorScheme.primary
+                    text = "Close"
                 )
             }
         }
@@ -1396,25 +1246,21 @@ fun FailedPasscodeAttemptsDialog(
 fun FailedPasscodeAttemptItem(
     timestamp: String
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant
+    AmicaCardSurface(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
             Text(
                 text = "Failed Attempt",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error,
+                style = AmicaText.Section
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Time: $timestamp",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.tertiary
+                style = AmicaText.Subtitle
             )
         }
     }
@@ -1459,32 +1305,50 @@ fun AccountSettingsPagePreview() {
 }
 
 
-// ---------------------------------------------------------
-// BACK BUTTON
-// ---------------------------------------------------------
-
+@Preview(
+    showBackground = true,
+    widthDp = 412,
+    heightDp = 600,
+    name = "Settings rows"
+)
 @Composable
-fun BackButton(
-    onClick: () -> Unit
-) {
-    Box(Modifier
-        .width(32.dp)
-        .clickable {
-            onClick()
-        }
-    )
-    {
-        Text(
-            text = "<",
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
+private fun SettingRowsPreview() {
 
-            modifier = Modifier
-                .align(Alignment.Center)
+    AndroidAppTheme {
+
+        AmicaScreen {
+            AmicaTopBar(title = "Settings", onBack = {})
+            Spacer(Modifier.height(24.dp))
+            SettingSectionHeader(title = "Account")
+            Spacer(Modifier.height(12.dp))
+            SettingRowItem(title = "Account Information", onClick = {})
+            Spacer(Modifier.height(12.dp))
+            SettingToggleRowItem(
+                title = "Extreme Privacy",
+                isToggled = true,
+                switched = {}
+            )
+        }
+    }
+}
+
+
+@Preview(
+    widthDp = 412,
+    heightDp = 700,
+    name = "Account information"
+)
+@Composable
+private fun AccountInformationDialogPreview() {
+
+    AndroidAppTheme {
+
+        AccountInformationDialog(
+            accountInformation = AccountInformation(),
+            onDismiss = {},
+            onSave = { _, _, _, _, _ -> }
         )
     }
-
 }
 
 
@@ -1496,13 +1360,7 @@ fun BackButton(
 fun SettingSectionHeader(
     title: String
 ) {
-
-    Text(
-        text = title,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
-    )
+    AmicaSectionTitle(title)
 }
 
 
@@ -1513,39 +1371,14 @@ fun SettingSectionHeader(
 @Composable
 fun SettingRowItem(
     title: String,
-    trailing: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-
-    Row(
+    AmicaRow(
+        title = title,
+        onClick = onClick,
         modifier = modifier
-            .fillMaxWidth()
-            .clickable {
-                onClick()
-            }
-            .padding(5.dp),
-
-        horizontalArrangement =
-            Arrangement.SpaceBetween,
-
-        verticalAlignment =
-            Alignment.CenterVertically
-    ) {
-
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            color = MaterialTheme.colorScheme.tertiary
-        )
-
-
-        Text(
-            text = trailing,
-            fontSize = 16.sp,
-            color = MaterialTheme.colorScheme.tertiary
-        )
-    }
+    )
 }
 
 
@@ -1560,30 +1393,12 @@ fun SettingToggleRowItem(
     isToggled: Boolean = false,
     switched: (Boolean) -> Unit
 ) {
-
-    Row(
+    AmicaSwitchRow(
+        title = title,
+        checked = isToggled,
+        onCheckedChange = switched,
         modifier = modifier
-            .fillMaxWidth(),
-
-        horizontalArrangement =
-            Arrangement.SpaceBetween,
-
-        verticalAlignment =
-            Alignment.CenterVertically
-    ) {
-
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            color = MaterialTheme.colorScheme.tertiary
-        )
-
-
-        Switch(
-            checked = isToggled,
-            onCheckedChange = switched
-        )
-    }
+    )
 }
 
 
