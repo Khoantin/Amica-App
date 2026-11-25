@@ -35,6 +35,7 @@ fun SupportDashboardPage(
             .background(
                 MaterialTheme.colorScheme.background
             )
+            .safeDrawingPadding()
     ) {
 
         Column(
@@ -45,7 +46,7 @@ fun SupportDashboardPage(
                 .padding(horizontal = 24.dp)
         ) {
 
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.height(24.dp))
 
             // DASHBOARD TITLE
 

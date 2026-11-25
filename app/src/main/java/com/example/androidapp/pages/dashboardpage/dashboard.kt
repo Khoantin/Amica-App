@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -85,6 +86,7 @@ fun DashboardPage(
             .background(
                 MaterialTheme.colorScheme.background
             )
+            .safeDrawingPadding()
     ) {
 
         Column(
@@ -101,7 +103,7 @@ fun DashboardPage(
 
             Spacer(
                 modifier =
-                    Modifier.height(96.dp)
+                    Modifier.height(24.dp)
             )
 
 

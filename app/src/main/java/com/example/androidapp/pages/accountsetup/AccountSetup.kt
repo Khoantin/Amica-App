@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -238,6 +239,7 @@ fun AccountTypeStep(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding()
             .padding(horizontal = 24.dp)
     ) {
 
@@ -519,6 +521,7 @@ fun PersonalInformationStep(
             .background(
                 MaterialTheme.colorScheme.background
             )
+            .safeDrawingPadding()
             .verticalScroll(
                 rememberScrollState()
             )
@@ -928,6 +931,7 @@ fun DocumentsStep(
             .background(
                 MaterialTheme.colorScheme.background
             )
+            .safeDrawingPadding()
             .padding(horizontal = 24.dp)
     ) {
 
@@ -1292,6 +1296,7 @@ fun TrustedContactsStep(
             .background(
                 MaterialTheme.colorScheme.background
             )
+            .safeDrawingPadding()
             .verticalScroll(
                 rememberScrollState()
             )
