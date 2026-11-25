@@ -32,6 +32,34 @@ class FirebaseStorageRepository(
     }
 
     suspend fun uploadNoteContent(uid: String, noteId: Long, jsonString: String): Result<String> {
-        return uploadFile(uid, "notes", "note_$noteId.json", jsonString.encodeToByteArray())
+        return try {
+            val ref = storage.reference.child("users/$uid/notes/note_$noteId.json")
+            ref.putBytes(jsonString.encodeToByteArray()).await()
+            val downloadUrl = ref.downloadUrl.await().toString()
+            Result.success(downloadUrl)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNoteContent(uid: String, noteId: Long): Result<Unit> {
+        return try {
+            val ref = storage.reference.child("users/$uid/notes/note_$noteId.json")
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFileByUrl(url: String): Result<Unit> {
+        if (url.isBlank()) return Result.success(Unit)
+        return try {
+            val ref = storage.getReferenceFromUrl(url)
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 }
