@@ -29,6 +29,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,6 +54,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
 
     private var starting = false
     private var open: OpenAlert? = null
+    private var updatedJob: Job? = null
 
     /** An alert inside its cancel window, collecting what's ready by the time it goes. */
     private class OpenAlert(
@@ -70,12 +72,18 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
 
     private val app get() = getApplication<Application>()
 
-    /** Does nothing, visibly or otherwise, unless setup is finished and no cooldown is running. */
+    /**
+     * Does nothing, visibly or otherwise, unless setup is finished. During the
+     * cooldown it only shows that the earlier alert has gone: no buzz, no send.
+     */
     fun trigger(trigger: String) {
         val uid = auth.currentUser?.uid ?: return
-        if (starting || open != null || !settings.isEnabled(uid, trigger) ||
-            TriggerCooldown.isActive(settings.lastSentElapsedMillis, SystemClock.elapsedRealtime())) return
-        starting = true
+        when (HiddenTriggerLogic.respond(settings.isEnabled(uid, trigger), busy = starting || open != null,
+            settings.lastSentElapsedMillis, SystemClock.elapsedRealtime())) {
+            TriggerResponse.IGNORE -> return
+            TriggerResponse.SHOW_UPDATED -> return showUpdated()
+            TriggerResponse.START -> starting = true
+        }
         viewModelScope.launch {
             try {
                 // The cache answers at once and offline; the server refreshes it during the window.
@@ -152,8 +160,14 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
             recipientCount = EmergencySmsLogic.mergeByPhone(recipients).size
         )
         EmergencyDispatcher.sendUnattended(app, PreparedAlert(request, recipients, text))
+        showUpdated()
+    }
+
+    private fun showUpdated() {
+        // Restarted, so a repeat during the bar still gets its full time.
+        updatedJob?.cancel()
         cover = CoverStatus.UPDATED
-        viewModelScope.launch {
+        updatedJob = viewModelScope.launch {
             delay(UPDATED_MILLIS)
             if (cover == CoverStatus.UPDATED) cover = CoverStatus.IDLE
         }

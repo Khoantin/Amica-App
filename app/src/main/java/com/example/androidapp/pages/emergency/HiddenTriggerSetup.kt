@@ -67,7 +67,8 @@ private fun HiddenTriggerContent(enabled: Boolean, hasReadyContact: Boolean, onE
             )
             Text(
                 text = "Your location is included only if the app already has location permission. Leaving the weather " +
-                        "screen doesn't cancel. After sending, it waits 60 seconds before it can send again. " +
+                        "screen doesn't cancel. After sending, it waits 30 seconds before it can send again; " +
+                        "until then, trying again only shows \"Updated just now\". " +
                         "It works only while the weather cover is showing, so keep Disguise on. " +
                         "Unlock the app to see what was sent.",
                 style = MaterialTheme.typography.bodySmall

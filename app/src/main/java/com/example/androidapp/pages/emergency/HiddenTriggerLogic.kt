@@ -40,9 +40,13 @@ class TriggerWindow(startedAtMillis: Long) {
     private fun end(): Boolean = !ended.also { ended = true }
 }
 
+/** What a hold or a spoken phrase does. [SHOW_UPDATED] sends nothing: an alert has just gone. */
+enum class TriggerResponse { IGNORE, SHOW_UPDATED, START }
+
 /** Shared by every hidden trigger. Uses elapsedRealtime, which a clock change can't move. */
 object TriggerCooldown {
-    const val MILLIS = 60_000L
+    /** The same as the server's limit in sendEmergencyInAppAlert. */
+    const val MILLIS = 30_000L
 
     /** A [lastSentMillis] in the future is from before a reboot. */
     fun isActive(lastSentMillis: Long?, nowMillis: Long): Boolean =
@@ -56,6 +60,13 @@ object HiddenTriggerLogic {
     /** One finger, down and still. A lift leaves no pressed pointer; a scroll moves or consumes. */
     fun stillHolding(movedPx: Float, slopPx: Float, pressedPointers: Int, consumed: Boolean): Boolean =
         pressedPointers == 1 && !consumed && movedPx <= slopPx
+
+    /** [busy] is an alert already in its cancel window, whose bar must stay. */
+    fun respond(enabled: Boolean, busy: Boolean, lastSentMillis: Long?, nowMillis: Long): TriggerResponse = when {
+        !enabled || busy -> TriggerResponse.IGNORE
+        TriggerCooldown.isActive(lastSentMillis, nowMillis) -> TriggerResponse.SHOW_UPDATED
+        else -> TriggerResponse.START
+    }
 
     /** Past the server's 30-second limit by the third try. */
     val RETRY_DELAYS_MILLIS = listOf(5_000L, 15_000L, 35_000L)

@@ -30,16 +30,34 @@ class HiddenTriggerLogicTest {
     // ---------------- cooldown ----------------
 
     @Test
-    fun cooldownLastsAMinuteFromTheSend() {
+    fun cooldownLastsThirtySecondsFromTheSend() {
         assertFalse("never sent", TriggerCooldown.isActive(null, 0))
         assertTrue(TriggerCooldown.isActive(1_000, 1_000))
-        assertTrue(TriggerCooldown.isActive(1_000, 60_999))
-        assertFalse(TriggerCooldown.isActive(1_000, 61_000))
+        assertTrue(TriggerCooldown.isActive(1_000, 30_999))
+        assertFalse(TriggerCooldown.isActive(1_000, 31_000))
         assertTrue("just after boot counts", TriggerCooldown.isActive(0, 10))
     }
 
     @Test
     fun aRebootEndsTheCooldown() = assertFalse(TriggerCooldown.isActive(9_000_000, 20_000))
+
+    @Test
+    fun duringTheCooldownATriggerOnlyShowsTheUpdatedBar() {
+        fun respond(now: Long, enabled: Boolean = true, busy: Boolean = false, lastSent: Long? = 1_000) =
+            HiddenTriggerLogic.respond(enabled, busy, lastSent, now)
+        assertEquals(TriggerResponse.SHOW_UPDATED, respond(1_000))
+        assertEquals(TriggerResponse.SHOW_UPDATED, respond(30_999))
+        assertEquals(TriggerResponse.START, respond(31_000))
+        assertEquals("never sent, or only cancelled", TriggerResponse.START, respond(1_000, lastSent = null))
+    }
+
+    @Test
+    fun aTriggerThatIsOffOrAlreadyRunningShowsNothingNew() {
+        listOf(null, 1_000L).forEach { lastSent ->
+            assertEquals(TriggerResponse.IGNORE, HiddenTriggerLogic.respond(false, false, lastSent, 2_000))
+            assertEquals(TriggerResponse.IGNORE, HiddenTriggerLogic.respond(true, true, lastSent, 2_000))
+        }
+    }
 
     // ---------------- cancel window ----------------
 
