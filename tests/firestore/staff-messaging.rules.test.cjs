@@ -20,6 +20,9 @@ const {
   collection,
   getDoc,
   getDocs,
+  onSnapshot,
+  orderBy,
+  query,
   setDoc,
   addDoc,
   updateDoc,
@@ -143,6 +146,35 @@ test("admin can read and list all threads", async () => {
   for (const s of ["support-1", "support-2", "support-suspended"]) await canRead(db, s);
   const all = await assertSucceeds(getDocs(collection(db, "staffConversations")));
   if (all.size !== 3) throw new Error(`expected 3 threads, got ${all.size}`);
+});
+
+function serverSnapshot(reference) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      unsubscribe();
+      reject(new Error("Timed out waiting for the staff inbox snapshot"));
+    }, 5000);
+    function finish(callback, value) {
+      clearTimeout(timeout);
+      unsubscribe();
+      callback(value);
+    }
+    const unsubscribe = onSnapshot(reference, {includeMetadataChanges: true}, (snapshot) => {
+      if (!snapshot.metadata.fromCache) finish(resolve, snapshot);
+    }, (error) => finish(reject, error));
+  });
+}
+
+test("only active admins can listen to the ordered staff inbox", async () => {
+  const inbox = (uid) => query(
+    collection(databaseFor(uid), "staffConversations"),
+    orderBy("lastMessageAt", "desc"),
+  );
+  const snapshot = await assertSucceeds(serverSnapshot(inbox("admin")));
+  if (snapshot.size !== 3) throw new Error(`expected 3 threads, got ${snapshot.size}`);
+  for (const uid of ["admin-suspended", "support-1", "user", "signed-out"]) {
+    await assertFails(serverSnapshot(inbox(uid)));
+  }
 });
 
 test("suspended support can't read their own thread", async () => {

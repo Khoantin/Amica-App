@@ -45,21 +45,21 @@ class StaffMessagingLogicTest {
     // -------------------------------------------------------------
 
     @Test
-    fun `admins see Administration and the support name`() {
-        assertEquals("Administration", StaffMessagingLogic.senderLabel("admin", "admin", "Sam"))
+    fun `admins see Amica Administrator and the support name`() {
+        assertEquals("Amica Administrator", StaffMessagingLogic.senderLabel("admin", "admin", "Sam"))
         assertEquals("Sam", StaffMessagingLogic.senderLabel("support", "admin", "Sam"))
         assertEquals("Support staff", StaffMessagingLogic.senderLabel("support", "admin", " "))
     }
 
     @Test
     fun `support sees the anonymous administrator label and You`() {
-        assertEquals("D.E.A.L.S. Administrator", StaffMessagingLogic.senderLabel("admin", "support", "Sam"))
+        assertEquals("Amica Administrator", StaffMessagingLogic.senderLabel("admin", "support", "Sam"))
         assertEquals("You", StaffMessagingLogic.senderLabel("support", "support", "Sam"))
     }
 
     @Test
     fun `admin preview adds You prefix only when an admin sent last`() {
-        assertEquals("You: Hello", StaffMessagingLogic.adminPreview(thread("a", "A", lastSender = "admin")))
+        assertEquals("Amica Administrator: Hello", StaffMessagingLogic.adminPreview(thread("a", "A", lastSender = "admin")))
         assertEquals("Hello", StaffMessagingLogic.adminPreview(thread("a", "A", lastSender = "support")))
     }
 
@@ -109,7 +109,7 @@ class StaffMessagingLogicTest {
         )
         val first = items[1] as StaffChatItem.Bubble
         assertEquals(false, first.isMine)
-        assertEquals("D.E.A.L.S. Administrator", first.senderLabel)
+        assertEquals("Amica Administrator", first.senderLabel)
         assertEquals(true, (items[2] as StaffChatItem.Bubble).isMine)
     }
 
@@ -142,7 +142,7 @@ class StaffMessagingLogicTest {
         assertEquals(StaffBubbleStatus.SENDING, items[1].status)
         assertEquals(StaffBubbleStatus.FAILED, items[2].status)
         assertEquals("Too fast", items[2].errorMessage)
-        assertTrue(items.all { it.isMine && it.senderLabel == "Administration" })
+        assertTrue(items.all { it.isMine && it.senderLabel == "Amica Administrator" })
     }
 
     // -------------------------------------------------------------

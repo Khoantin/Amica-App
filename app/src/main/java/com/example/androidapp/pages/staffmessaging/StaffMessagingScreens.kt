@@ -88,7 +88,7 @@ import java.util.Calendar
 import java.util.Date
 
 const val ADMIN_ANONYMITY_HINT =
-    "Support staff see your messages as '${StaffMessagingLogic.ADMIN_LABEL_FOR_SUPPORT}'. " +
+    "Support staff see your messages as '${StaffMessagingLogic.ADMIN_LABEL}'. " +
         "Don't include your name."
 
 // -----------------------------------------------------------------
@@ -400,8 +400,8 @@ private fun SupportPickerDialog(
 // -----------------------------------------------------------------
 
 /**
- * One staff conversation. Admins see "Administration" on the right and the
- * support name on the left; support sees "D.E.A.L.S. Administrator" on the
+ * One staff conversation. Admins see "Amica Administrator" on the right and the
+ * support name on the left; support sees "Amica Administrator" on the
  * left and their own messages on the right.
  */
 @Composable
