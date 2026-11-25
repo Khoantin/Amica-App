@@ -206,6 +206,14 @@ object CheckInTimerLogic {
         return request.takeIf { it.isConsistent() }
     }
 
+    /** Shown before signing out; null when there's nothing to say. */
+    fun signOutWarning(timer: LocalTimer?, uid: String?): String? = when {
+        timer == null || timer.uid != uid || timer.state != CheckInState.ACTIVE || timer.endsAtMillis <= 0L -> null
+        timer.checkedIn -> "Your check-in isn't confirmed yet. If you sign out now, your contacts may still be alerted."
+        else -> "Signing out doesn't stop your check-in timer. Your contacts will be alerted unless you sign in again and " +
+                "check in. This phone won't remind you or send texts."
+    }
+
     /** "1 h 05 min", "12 min", "0:45". */
     fun timeLeft(millis: Long): String {
         val seconds = (millis.coerceAtLeast(0L) + 999) / 1000

@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class CheckInTimerLogicTest {
     private val minute = 60_000L
@@ -34,6 +35,15 @@ class CheckInTimerLogicTest {
         assertEquals(listOf(15, 30, 60), CheckInTimerLogic.PRESETS)
         assertEquals(listOf(15, 30, 60), CheckInTimerLogic.EXTENSIONS)
         assertTrue(CheckInTimerLogic.PRESETS.all { it in CheckInTimerLogic.MIN_MINUTES..CheckInTimerLogic.MAX_MINUTES })
+    }
+
+    @Test
+    fun theTestTimerExistsOnlyInDebugBuilds() {
+        val file = "java/com/example/androidapp/pages/emergency/CheckInTestTimer.kt"
+        assertTrue(File("src/release/$file").readText().contains("val CHECK_IN_TEST_MINUTES: Int? = null"))
+        assertTrue(File("src/debug/$file").readText().contains("val CHECK_IN_TEST_MINUTES: Int? = 2"))
+        assertFalse(File("src/main/$file").exists())
+        assertNull("not as a custom time either", CheckInTimerLogic.customMinutes("", "2"))
     }
 
     @Test
@@ -271,6 +281,15 @@ class CheckInTimerLogicTest {
         assertTrue(text.length in 998..1000)
         assertTrue(text.contains("n".repeat(200)))
         assertFalse(text.last().isHighSurrogate())
+    }
+
+    @Test
+    fun signingOutWarnsOnlyAboutThisAccountsRunningTimer() {
+        fun warning(timer: LocalTimer?, uid: String? = "u1") = CheckInTimerLogic.signOutWarning(timer, uid)
+        assertTrue(warning(timer)!!.contains("doesn't stop"))
+        assertTrue(warning(timer.copy(checkedIn = true))!!.contains("isn't confirmed"))
+        listOf(null, timer.copy(state = CheckInState.FIRED), timer.copy(endsAtMillis = 0)).forEach { assertNull("$it", warning(it)) }
+        assertNull(warning(timer, uid = "u2"))
     }
 
     @Test

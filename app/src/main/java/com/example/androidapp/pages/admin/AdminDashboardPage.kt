@@ -71,6 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.data.AdminDashboardStats
 import com.example.androidapp.data.AdminEmergencyStats
+import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.pages.emergency.CheckInTimerLogic
+import com.google.firebase.auth.FirebaseAuth
+import androidx.compose.ui.platform.LocalContext
 import com.example.androidapp.pages.staffmessaging.UnreadBadge
 import com.example.androidapp.pages.staffmessaging.unreadDescription
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -277,7 +281,11 @@ fun AdminDashboardPage(
             text = {
                 Text(
                     "This also clears your passcode and app settings on this " +
-                        "device. You'll need to sign in again to return."
+                        "device. You'll need to sign in again to return." +
+                        CheckInTimerLogic.signOutWarning(
+                            CheckInTimerStore.load(LocalContext.current),
+                            FirebaseAuth.getInstance().currentUser?.uid
+                        )?.let { "\n\n$it" }.orEmpty()
                 )
             },
             confirmButton = {
