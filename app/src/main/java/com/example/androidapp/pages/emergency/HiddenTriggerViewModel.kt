@@ -74,12 +74,13 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Does nothing, visibly or otherwise, unless setup is finished. During the
-     * cooldown it only shows that the earlier alert has gone: no buzz, no send.
+     * cooldown, or while the last alert is still being retried, it only shows
+     * the ordinary updated bar: no buzz, no send.
      */
     fun trigger(trigger: String) {
         val uid = auth.currentUser?.uid ?: return
         when (HiddenTriggerLogic.respond(settings.isEnabled(uid, trigger), busy = starting || open != null,
-            settings.lastSentElapsedMillis, SystemClock.elapsedRealtime())) {
+            EmergencyDispatcher.isHiddenInProgress(app, uid), settings.lastSentElapsedMillis, SystemClock.elapsedRealtime())) {
             TriggerResponse.IGNORE -> return
             TriggerResponse.SHOW_UPDATED -> return showUpdated()
             TriggerResponse.START -> starting = true

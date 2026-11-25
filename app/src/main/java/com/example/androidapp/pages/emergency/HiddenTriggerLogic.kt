@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.emergency
 
 import com.example.androidapp.data.EmergencyLocationSnapshot
+import com.example.androidapp.data.EmergencyPendingRequest
 
 /** How an alert was started: the values sendEmergencyInAppAlert accepts. */
 object AlertTrigger {
@@ -53,6 +54,27 @@ object TriggerCooldown {
         lastSentMillis != null && nowMillis - lastSentMillis in 0 until MILLIS
 }
 
+/**
+ * Alerts still being sent or retried. Not saved: retries end with the app's
+ * process, so after a restart only [TriggerCooldown] counts.
+ */
+class AlertsInProgress {
+    private val running = mutableSetOf<EmergencyPendingRequest>()
+
+    fun start(request: EmergencyPendingRequest) {
+        running += request
+    }
+
+    fun finish(requestId: String) {
+        running.removeAll { it.requestId == requestId }
+    }
+
+    /** The rule that keeps retries going: [saved], the account's request on disk, isn't another one or confirmed. */
+    fun isBlocking(uid: String, saved: EmergencyPendingRequest?): Boolean = running.any {
+        it.uid == uid && (saved == null || (saved.requestId == it.requestId && !saved.completed))
+    }
+}
+
 /** Pure rules for alerts sent from the weather cover, tested without Android. */
 object HiddenTriggerLogic {
     const val HOLD_MILLIS = 2_000L
@@ -61,10 +83,15 @@ object HiddenTriggerLogic {
     fun stillHolding(movedPx: Float, slopPx: Float, pressedPointers: Int, consumed: Boolean): Boolean =
         pressedPointers == 1 && !consumed && movedPx <= slopPx
 
-    /** [busy] is an alert already in its cancel window, whose bar must stay. */
-    fun respond(enabled: Boolean, busy: Boolean, lastSentMillis: Long?, nowMillis: Long): TriggerResponse = when {
+    /**
+     * [busy] is an alert already in its cancel window, whose bar must stay.
+     * [previousInProgress] is one already sent whose retries haven't finished.
+     */
+    fun respond(
+        enabled: Boolean, busy: Boolean, previousInProgress: Boolean, lastSentMillis: Long?, nowMillis: Long
+    ): TriggerResponse = when {
         !enabled || busy -> TriggerResponse.IGNORE
-        TriggerCooldown.isActive(lastSentMillis, nowMillis) -> TriggerResponse.SHOW_UPDATED
+        previousInProgress || TriggerCooldown.isActive(lastSentMillis, nowMillis) -> TriggerResponse.SHOW_UPDATED
         else -> TriggerResponse.START
     }
 

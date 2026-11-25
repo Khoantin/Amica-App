@@ -2,6 +2,7 @@ package com.example.androidapp.data
 
 import android.content.Context
 import com.example.androidapp.pages.emergency.AlertTrigger
+import com.example.androidapp.pages.emergency.AlertsInProgress
 import com.example.androidapp.pages.emergency.DispatchPlan
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
 import com.example.androidapp.pages.emergency.HiddenTriggerLogic
@@ -38,7 +39,9 @@ object EmergencyDispatcher {
     // Longer than the callable's own 70-second timeout.
     private const val ATTEMPT_MILLIS = 80_000L
 
-    private val cancelRequested =mutableSetOf<String>()
+    private val hiddenInProgress = AlertsInProgress()
+
+    private val cancelRequested = mutableSetOf<String>()
 
     fun channelsOf(contact: TrustedContact, uid: String?) = EmergencySmsLogic.channels(
         contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid)
@@ -88,8 +91,19 @@ object EmergencyDispatcher {
             EmergencyPendingStore.save(app, alert.request.asSmsOnly())
             return
         }
-        scope.launch { submitWithRetries(app, alert.request, repository) }
+        if (alert.request.trigger != AlertTrigger.BUTTON) hiddenInProgress.start(alert.request)
+        scope.launch {
+            try {
+                submitWithRetries(app, alert.request, repository)
+            } finally {
+                hiddenInProgress.finish(alert.request.requestId)
+            }
+        }
     }
+
+    /** True while the account's last hidden alert is still being sent or retried; a new one would replace it. */
+    fun isHiddenInProgress(context: Context, uid: String): Boolean =
+        hiddenInProgress.isBlocking(uid, stored(context.applicationContext, uid))
 
     /**
      * Cancels the account's current hidden alert. Texts can't be recalled, and
@@ -101,6 +115,8 @@ object EmergencyDispatcher {
         if (request.state == "cancelled" || request.state == EmergencyPendingRequest.STATE_SMS_ONLY) return false
         // An attempt still on its way to the server is cancelled again when it ends.
         cancelRequested += request.requestId
+        // Nothing is left to send, so it mustn't hold up a new alert.
+        hiddenInProgress.finish(request.requestId)
         cancelOnServer(app, request, repository)
         return true
     }

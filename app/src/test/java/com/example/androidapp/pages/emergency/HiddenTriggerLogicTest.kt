@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.emergency
 
 import com.example.androidapp.data.EmergencyLocationSnapshot
+import com.example.androidapp.data.EmergencyPendingRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,8 +44,7 @@ class HiddenTriggerLogicTest {
 
     @Test
     fun duringTheCooldownATriggerOnlyShowsTheUpdatedBar() {
-        fun respond(now: Long, enabled: Boolean = true, busy: Boolean = false, lastSent: Long? = 1_000) =
-            HiddenTriggerLogic.respond(enabled, busy, lastSent, now)
+        fun respond(now: Long, lastSent: Long? = 1_000) = HiddenTriggerLogic.respond(true, false, false, lastSent, now)
         assertEquals(TriggerResponse.SHOW_UPDATED, respond(1_000))
         assertEquals(TriggerResponse.SHOW_UPDATED, respond(30_999))
         assertEquals(TriggerResponse.START, respond(31_000))
@@ -54,9 +54,62 @@ class HiddenTriggerLogicTest {
     @Test
     fun aTriggerThatIsOffOrAlreadyRunningShowsNothingNew() {
         listOf(null, 1_000L).forEach { lastSent ->
-            assertEquals(TriggerResponse.IGNORE, HiddenTriggerLogic.respond(false, false, lastSent, 2_000))
-            assertEquals(TriggerResponse.IGNORE, HiddenTriggerLogic.respond(true, true, lastSent, 2_000))
+            listOf(false, true).forEach { retrying ->
+                assertEquals(TriggerResponse.IGNORE, HiddenTriggerLogic.respond(false, false, retrying, lastSent, 2_000))
+                assertEquals(TriggerResponse.IGNORE, HiddenTriggerLogic.respond(true, true, retrying, lastSent, 2_000))
+            }
         }
+    }
+
+    @Test
+    fun theCooldownEndsAtTheLaterOfThirtySecondsAndTheLastRetry() {
+        fun respond(now: Long, retrying: Boolean) = HiddenTriggerLogic.respond(true, false, retrying, 1_000, now)
+        assertEquals("retries done early", TriggerResponse.SHOW_UPDATED, respond(30_999, retrying = false))
+        assertEquals("both running", TriggerResponse.SHOW_UPDATED, respond(30_999, retrying = true))
+        assertEquals("still retrying", TriggerResponse.SHOW_UPDATED, respond(31_000, retrying = true))
+        assertEquals("however long", TriggerResponse.SHOW_UPDATED, respond(300_000, retrying = true))
+        assertEquals("retries done late", TriggerResponse.START, respond(300_000, retrying = false))
+    }
+
+    // ---------------- the previous alert's retries ----------------
+
+    private val previous = EmergencyPendingRequest("u1", "r1", listOf("a"), listOf("a"), AlertTrigger.COVER_GESTURE)
+    private fun inProgress() = AlertsInProgress().apply { start(previous) }
+
+    @Test
+    fun anAlertBlocksUntilItsRetriesFinish() {
+        val alerts = inProgress()
+        assertTrue(alerts.isBlocking("u1", previous))
+        assertTrue("a contact was dropped for the next try", alerts.isBlocking("u1", previous.copy(contactIds = listOf("b"))))
+        assertTrue("it couldn't be saved or read", alerts.isBlocking("u1", null))
+        alerts.finish("r1")
+        assertFalse("refused, given up or cancelled", alerts.isBlocking("u1", previous))
+    }
+
+    @Test
+    fun aConfirmedOrTextOnlyAlertNoLongerBlocks() {
+        assertFalse(inProgress().isBlocking("u1", previous.confirmed("active", 1)))
+        assertFalse(inProgress().isBlocking("u1", previous.asSmsOnly()))
+    }
+
+    @Test
+    fun onlyTheAccountsCurrentAlertBlocks() {
+        val newer = previous.copy(requestId = "r2")
+        val alerts = inProgress()
+        assertFalse("replaced from the Send screen", alerts.isBlocking("u1", newer))
+        assertFalse("another account", alerts.isBlocking("u2", null))
+        alerts.start(newer)
+        alerts.finish("r1")
+        assertTrue("the older one ending leaves the newer one", alerts.isBlocking("u1", newer))
+    }
+
+    @Test
+    fun afterARestartOnlyTheThirtySecondsCount() {
+        // A new process has nothing in progress, even with an unconfirmed alert saved.
+        val retrying = AlertsInProgress().isBlocking("u1", previous)
+        fun respond(now: Long) = HiddenTriggerLogic.respond(true, false, retrying, 1_000, now)
+        assertEquals(TriggerResponse.SHOW_UPDATED, respond(30_999))
+        assertEquals(TriggerResponse.START, respond(31_000))
     }
 
     // ---------------- cancel window ----------------
