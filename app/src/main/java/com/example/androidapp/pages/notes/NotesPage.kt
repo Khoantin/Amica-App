@@ -5,7 +5,6 @@ import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 
 import com.example.androidapp.utils.NoteTimestamp
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -18,23 +17,31 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import coil.compose.AsyncImage
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import java.io.File
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaSubtitle
+import com.example.androidapp.ui.theme.AmicaCoralDark
 
 // ---------------------------------------------------------
 // NAVIGATION
@@ -233,7 +240,7 @@ fun NotesPage(
 
 
     noteToDelete?.let { note ->
-        AlertDialog(
+        AmicaAlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = {
                 noteToDelete = null
@@ -249,22 +256,22 @@ fun NotesPage(
                 )
             },
             confirmButton = {
-                TextButton(
+                AmicaTextButton(
                     onClick = {
                         viewModel.deleteNote(note.id)
                         selectedNoteId = null
                         noteToDelete = null
                         destination = NotesDestination.LIST
-                    }
+                    },
+                    contentColor = AmicaCoralDark
                 ) {
                     Text(
-                        "Delete",
-                        color = MaterialTheme.colorScheme.error
+                        "Delete"
                     )
                 }
             },
             dismissButton = {
-                TextButton(
+                AmicaTextButton(
                     onClick = {
                         noteToDelete = null
                     }
@@ -305,12 +312,11 @@ fun NotesListScreen(
         title = "Notes",
         onBackClick = onBackClick
     ) {
-        OutlinedTextField(
+        AmicaTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            label = { Text("Search notes") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            label = "Search notes",
+            singleLine = true
         )
 
         NotesPrimaryButton(
@@ -322,18 +328,18 @@ fun NotesListScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = onDocumentChecklistClick,
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Document Checklist", fontSize = 13.sp)
+                Text("Document Checklist")
             }
 
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = onSafetyPlanClick,
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Safety Plan", fontSize = 13.sp)
+                Text("Safety Plan")
             }
         }
 
@@ -380,13 +386,10 @@ private fun NoteCard(
         mutableStateOf(false)
     }
 
-    Card(
+    AmicaCardSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpenClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+            .clickable(onClick = onOpenClick)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -398,11 +401,9 @@ private fun NoteCard(
                 Text(
                     text = note.title,
                     modifier = Modifier.weight(1f),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    style = AmicaText.Section
                 )
 
                 Box {
@@ -411,8 +412,7 @@ private fun NoteCard(
                     ) {
                         Text(
                             text = "⋮",
-                            fontSize = 24.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = AmicaText.DialogTitle
                         )
                     }
 
@@ -456,10 +456,9 @@ private fun NoteCard(
 
             Text(
                 text = note.content,
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                style = AmicaText.Subtitle
             )
 
             Row(
@@ -502,24 +501,22 @@ fun NoteEditorScreen(
         title = if (isEditing) "Edit Note" else "New Note",
         onBackClick = onBackClick
     ) {
-        OutlinedTextField(
+        AmicaTextField(
             value = title,
             onValueChange = onTitleChange,
-            label = { Text("Title") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            label = "Title",
+            singleLine = true
         )
 
-        OutlinedTextField(
+        AmicaTextField(
             value = content,
             onValueChange = onContentChange,
-            label = { Text("Note content") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 160.dp)
+            label = "Note content",
+            singleLine = false,
+            minLines = 5
         )
 
-        OutlinedButton(
+        AmicaSecondaryButton(
             onClick = {
                 val newItem = if (content.isBlank()) "[ ] " else "\n[ ] "
                 onContentChange(content + newItem)
@@ -620,8 +617,7 @@ fun NoteDetailsScreen(
 
             Text(
                 text = note.content,
-                fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                style = AmicaText.Body
             )
 
             ChecklistEditor(
@@ -661,15 +657,15 @@ fun NoteDetailsScreen(
                 onClick = onEditClick
             )
 
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = onDeleteClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 56.dp),
+                contentColor = AmicaCoralDark
             ) {
                 Text(
-                    text = "Delete Note",
-                    color = MaterialTheme.colorScheme.error
+                    text = "Delete Note"
                 )
             }
         }
@@ -710,7 +706,7 @@ private fun AttachmentRow(
     onOpen: () -> Unit,
     onRemove: (() -> Unit)? = null
 ) {
-    Card(
+    AmicaCardSurface(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -719,8 +715,7 @@ private fun AttachmentRow(
         ) {
             Text(
                 text = attachment.name,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
+                style = AmicaText.CardTitle
             )
 
             if (isImageAttachment(attachment)) {
@@ -779,12 +774,12 @@ private fun AttachmentRow(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                TextButton(onClick = onOpen) {
+                AmicaTextButton(onClick = onOpen) {
                     Text("View File")
                 }
 
                 if (onRemove != null) {
-                    TextButton(onClick = onRemove) {
+                    AmicaTextButton(onClick = onRemove) {
                         Text("Remove")
                     }
                 }
@@ -815,7 +810,7 @@ private fun AttachmentDetailsDialog(
         mutableStateOf<String?>(null)
     }
 
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
         title = { Text("Attachment") },
@@ -890,7 +885,7 @@ private fun AttachmentDetailsDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AmicaTextButton(
                 onClick = {
                     onExternalInteractionChanged(true)
                     error = openAttachment(context, attachment) { intent ->
@@ -905,7 +900,7 @@ private fun AttachmentDetailsDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AmicaTextButton(onClick = onDismiss) {
                 Text("Close")
             }
         }
@@ -921,7 +916,7 @@ private fun DiscardChangesDialog(
     onKeepEditing: () -> Unit,
     onDiscard: () -> Unit
 ) {
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onKeepEditing,
         title = { Text("Discard changes?") },
@@ -930,13 +925,13 @@ private fun DiscardChangesDialog(
             Text("Your unsaved changes will be lost.")
         },
         confirmButton = {
-            TextButton(onClick = onDiscard) {
+            AmicaTextButton(onClick = onDiscard) {
                 Text("Discard")
             }
         },
         dismissButton = {
-            TextButton(onClick = onKeepEditing) {
-                Text("Keep editing", color = MaterialTheme.colorScheme.primary)
+            AmicaTextButton(onClick = onKeepEditing) {
+                Text("Keep editing")
             }
         }
     )
@@ -948,21 +943,12 @@ private fun DiscardChangesDialog(
 
 @Composable
 private fun NotesSectionTitle(text: String) {
-    Text(
-        text = text,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
-    )
+    AmicaSectionTitle(text)
 }
 
 @Composable
 private fun NotesSupportingText(text: String) {
-    Text(
-        text = text,
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    AmicaSubtitle(text)
 }
 
 @Composable
@@ -970,14 +956,14 @@ private fun EmptyNotesCard(
     title: String,
     message: String
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = title,
-                fontWeight = FontWeight.SemiBold
+                style = AmicaText.CardTitle
             )
             NotesSupportingText(message)
         }
@@ -989,20 +975,14 @@ private fun NotesPrimaryButton(
     text: String,
     onClick: () -> Unit
 ) {
-    Button(
+    AmicaPrimaryButton(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
+            .heightIn(min = 56.dp)
     ) {
         Text(
-            text = text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
+            text = text
         )
     }
 }
@@ -1012,16 +992,14 @@ private fun NotesSecondaryButton(
     text: String,
     onClick: () -> Unit
 ) {
-    OutlinedButton(
+    AmicaSecondaryButton(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
     ) {
         Text(
-            text = text,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold
+            text = text
         )
     }
 }
@@ -1060,9 +1038,7 @@ private fun ChecklistEditor(
         ) {
             Text(
                 text = "Interactive Checklist",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                style = AmicaText.CardTitle
             )
             lines.forEachIndexed { index, line ->
                 when {
@@ -1087,18 +1063,15 @@ private fun ChecklistEditor(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = text,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = AmicaText.Body
                             )
                         }
                     }
                     line.isNotBlank() -> {
                         Text(
                             text = line,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                            style = AmicaText.Label
                         )
                     }
                 }
@@ -1117,40 +1090,13 @@ private fun NotesScreenLayout(
     onBackClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+    AmicaScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = onBackClick,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Text(
-                    text = "←",
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Text(
-                text = title,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        AmicaTopBar(
+            title = title,
+            onBack = onBackClick
+        )
 
         content()
     }
@@ -1220,3 +1166,65 @@ private fun openAttachment(
     }
 }
 
+// ---------------------------------------------------------
+// PREVIEWS
+// ---------------------------------------------------------
+
+private val previewNote = NoteEntry(
+    id = 1L,
+    title = "Safety Plan",
+    content = "Things to bring.\n[x] Keys\n[ ] Documents",
+    createdAt = 1792418400000L,
+    updatedAt = 1792422000000L,
+    attachments = listOf(
+        NoteAttachment(uri = "content://preview/letter.pdf", name = "letter.pdf")
+    )
+)
+
+@Preview(name = "Notes", showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun NotesListPreview() {
+    AndroidAppTheme {
+        NotesListScreen(
+            notes = listOf(previewNote),
+            searchQuery = "",
+            onSearchChange = {},
+            onBackClick = {},
+            onNewNoteClick = {},
+            onNoteClick = {},
+            onEditClick = {}
+        )
+    }
+}
+
+@Preview(name = "Edit note", showBackground = true, widthDp = 412, heightDp = 1200)
+@Composable
+private fun NoteEditorPreview() {
+    AndroidAppTheme {
+        NoteEditorScreen(
+            title = previewNote.title,
+            content = previewNote.content,
+            attachments = previewNote.attachments,
+            errorMessage = null,
+            onTitleChange = {},
+            onContentChange = {},
+            onRemoveAttachment = {},
+            onAddAttachmentsClick = {},
+            onBackClick = {},
+            onSaveClick = {},
+            isEditing = true
+        )
+    }
+}
+
+@Preview(name = "Note details", showBackground = true, widthDp = 412, heightDp = 1000)
+@Composable
+private fun NoteDetailsPreview() {
+    AndroidAppTheme {
+        NoteDetailsScreen(
+            note = previewNote,
+            onBackClick = {},
+            onEditClick = {}
+        )
+    }
+}
