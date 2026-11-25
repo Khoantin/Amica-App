@@ -115,7 +115,7 @@ object EmergencyDispatcher {
      */
     fun cancelHidden(context: Context, uid: String, repository: EmergencyAlertRepository = EmergencyAlertRepository()): Boolean {
         val app = context.applicationContext
-        val request = stored(app, uid)?.takeIf { it.trigger != AlertTrigger.BUTTON } ?: return false
+        val request = stored(app, uid)?.takeIf { AlertTrigger.isHidden(it.trigger) } ?: return false
         if (request.state == "cancelled" || request.state == EmergencyPendingRequest.STATE_SMS_ONLY) return false
         // An attempt still on its way to the server is cancelled again when it ends.
         cancelRequested += request.requestId
