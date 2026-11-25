@@ -1,9 +1,6 @@
 package com.example.androidapp.repository
 
-
-// ---------------------------------------------------------
-// ACCOUNT INFORMATION
-// ---------------------------------------------------------
+import android.content.Context
 
 data class AccountInformation(
     val firstName: String = "",
@@ -14,215 +11,154 @@ data class AccountInformation(
     val accountType: String = "Normal User"
 )
 
-
-// ---------------------------------------------------------
-// USER DOCUMENT
-// ---------------------------------------------------------
-
 data class UserDocument(
     val id: String = "",
     val name: String = "",
-    val type: String = "",
-    val storagePath: String = ""
+    val type: String = "Identification",
+
+    // Local file path used for viewing on this device.
+    val storagePath: String = "",
+
+    // Retained for compatibility with previously uploaded documents.
+    val onlineUrl: String? = null,
+
+    val uploadedAt: Long = System.currentTimeMillis(),
+    val sharedWithSupport: Boolean = false,
+
+    // Account that owns this document.
+    val ownerUid: String = "",
+
+    // Firebase Storage object path, separate from the local path.
+    val cloudStoragePath: String = ""
 )
-
-
-// ---------------------------------------------------------
-// USER SETTINGS
-// ---------------------------------------------------------
 
 data class UserSettings(
-
-    val accountInformation: AccountInformation =
-        AccountInformation(),
-
+    val accountInformation: AccountInformation = AccountInformation(),
     val locationSharingEnabled: Boolean = false,
-
     val disguiseEnabled: Boolean = true,
-
     val emailNotificationsEnabled: Boolean = true,
-
-    /*
-     * We do NOT store the actual disguise passcode
-     * in this temporary local model.
-     *
-     * This tells the UI/data layer whether a disguise
-     * passcode has been configured.
-     *
-     * The real secure passcode implementation can later
-     * be connected through Firebase/backend.
-     */
     val disguisePasscodeConfigured: Boolean = false,
-
-    val uploadedDocuments: List<UserDocument> =
-        emptyList()
+    val uploadedDocuments: List<UserDocument> = emptyList(),
+    val extremePrivacyEnabled: Boolean = false,
+    val coverAppType: String = "WEATHER"
 )
 
+class SettingsRepository(context: Context? = null) {
 
-// ---------------------------------------------------------
-// SETTINGS REPOSITORY
-// ---------------------------------------------------------
+    private val prefs = context?.applicationContext?.getSharedPreferences(
+        "app_settings", Context.MODE_PRIVATE
+    )
 
-class SettingsRepository {
+    private var userSettings = loadSettingsFromPrefs()
 
-    /*
-     * Temporary in-memory storage.
-     *
-     * Khoan can replace these implementations with
-     * Firebase/Firestore calls without requiring changes
-     * to the Compose UI.
-     */
-    private var userSettings =
-        UserSettings()
+    private fun loadSettingsFromPrefs(): UserSettings {
+        if (prefs == null) return UserSettings()
+        return UserSettings(
+            accountInformation = AccountInformation(
+                firstName = prefs.getString("first_name", "") ?: "",
+                lastName = prefs.getString("last_name", "") ?: "",
+                email = prefs.getString("email", "") ?: "",
+                phoneNumber = prefs.getString("phone_number", "") ?: "",
+                address = prefs.getString("address", "") ?: "",
+                accountType = prefs.getString("account_type", "Normal User") ?: "Normal User"
+            ),
+            locationSharingEnabled = prefs.getBoolean("location_sharing", false),
+            disguiseEnabled = prefs.getBoolean("disguise_enabled", true),
+            emailNotificationsEnabled = prefs.getBoolean("email_notifications", true),
+            disguisePasscodeConfigured = prefs.getBoolean("disguise_passcode_configured", false),
+            extremePrivacyEnabled = prefs.getBoolean("extreme_privacy_enabled", false),
+            coverAppType = prefs.getString("cover_app_type", "WEATHER") ?: "WEATHER"
+        )
+    }
 
-
-    // -----------------------------------------------------
-    // GET SETTINGS
-    // -----------------------------------------------------
+    private fun saveSettingsToPrefs(settings: UserSettings) {
+        prefs?.edit()?.apply {
+            putString("first_name", settings.accountInformation.firstName)
+            putString("last_name", settings.accountInformation.lastName)
+            putString("email", settings.accountInformation.email)
+            putString("phone_number", settings.accountInformation.phoneNumber)
+            putString("address", settings.accountInformation.address)
+            putString("account_type", settings.accountInformation.accountType)
+            putBoolean("location_sharing", settings.locationSharingEnabled)
+            putBoolean("disguise_enabled", settings.disguiseEnabled)
+            putBoolean("email_notifications", settings.emailNotificationsEnabled)
+            putBoolean("disguise_passcode_configured", settings.disguisePasscodeConfigured)
+            putString("cover_app_type", settings.coverAppType)
+            // Extreme Privacy is saved only by its dedicated updater.
+            apply()
+        }
+    }
 
     fun getSettings(): UserSettings {
-
+        userSettings = userSettings.copy(
+            extremePrivacyEnabled = isExtremePrivacyEnabled()
+        )
         return userSettings
     }
 
-
-    // -----------------------------------------------------
-    // ACCOUNT INFORMATION
-    // -----------------------------------------------------
-
-    fun updateAccountInformation(
-        accountInformation: AccountInformation
-    ) {
-
-        userSettings =
-            userSettings.copy(
-                accountInformation =
-                    accountInformation
-            )
+    fun updateAccountInformation(accountInformation: AccountInformation) {
+        userSettings = userSettings.copy(accountInformation = accountInformation)
+        saveSettingsToPrefs(userSettings)
     }
 
-
-    // -----------------------------------------------------
-    // LOCATION SHARING
-    // -----------------------------------------------------
-
-    fun updateLocationSharing(
-        enabled: Boolean
-    ) {
-
-        userSettings =
-            userSettings.copy(
-                locationSharingEnabled =
-                    enabled
-            )
+    fun updateLocationSharing(enabled: Boolean) {
+        userSettings = userSettings.copy(locationSharingEnabled = enabled)
+        saveSettingsToPrefs(userSettings)
     }
 
-
-    // -----------------------------------------------------
-    // DISGUISE MODE
-    // -----------------------------------------------------
-
-    fun updateDisguiseMode(
-        enabled: Boolean
-    ) {
-
-        userSettings =
-            userSettings.copy(
-                disguiseEnabled =
-                    enabled
-            )
+    fun updateDisguiseMode(enabled: Boolean) {
+        userSettings = userSettings.copy(disguiseEnabled = enabled)
+        saveSettingsToPrefs(userSettings)
     }
 
-
-    // -----------------------------------------------------
-    // EMAIL NOTIFICATIONS
-    // -----------------------------------------------------
-
-    fun updateEmailNotifications(
-        enabled: Boolean
-    ) {
-
-        userSettings =
-            userSettings.copy(
-                emailNotificationsEnabled =
-                    enabled
-            )
+    fun getCoverAppType(): String {
+        return prefs?.getString("cover_app_type", "WEATHER") ?: userSettings.coverAppType
     }
 
+    private val appContext = context?.applicationContext
 
-    // -----------------------------------------------------
-    // DISGUISE PASSCODE
-    // -----------------------------------------------------
-
-    fun updateDisguisePasscode(
-        newPasscode: String
-    ) {
-
-        /*
-         * IMPORTANT:
-         *
-         * Do NOT persist newPasscode directly.
-         *
-         * This method is intentionally the handoff point
-         * for the future secure Firebase/backend
-         * implementation.
-         *
-         * The real implementation should securely create
-         * and store the appropriate passcode verifier.
-         */
-
-        if (newPasscode.isBlank()) {
-            return
+    fun updateCoverAppType(type: String) {
+        userSettings = userSettings.copy(coverAppType = type)
+        saveSettingsToPrefs(userSettings)
+        appContext?.let { ctx ->
+            com.example.androidapp.utils.CoverAppManager.updateAppIconAndSplash(ctx, type)
         }
-
-
-        /*
-         * For now we only record that a passcode
-         * has been configured.
-         */
-
-        userSettings =
-            userSettings.copy(
-                disguisePasscodeConfigured =
-                    true
-            )
     }
 
+    fun isExtremePrivacyEnabled(): Boolean {
+        return prefs?.getBoolean("extreme_privacy_enabled", false)
+            ?: userSettings.extremePrivacyEnabled
+    }
 
-    // -----------------------------------------------------
-    // DOCUMENTS
-    // -----------------------------------------------------
+    fun updateExtremePrivacy(enabled: Boolean) {
+        userSettings = userSettings.copy(extremePrivacyEnabled = enabled)
+        prefs?.edit()
+            ?.putBoolean("extreme_privacy_enabled", enabled)
+            ?.apply()
+    }
 
-    fun getUploadedDocuments():
-            List<UserDocument> {
+    fun updateEmailNotifications(enabled: Boolean) {
+        userSettings = userSettings.copy(emailNotificationsEnabled = enabled)
+        saveSettingsToPrefs(userSettings)
+    }
 
+    fun updateDisguisePasscode(newPasscode: String) {
+        if (newPasscode.isBlank()) return
+        userSettings = userSettings.copy(disguisePasscodeConfigured = true)
+        saveSettingsToPrefs(userSettings)
+    }
+
+    fun getUploadedDocuments(): List<UserDocument> {
         return userSettings.uploadedDocuments
     }
 
-
-    fun setUploadedDocuments(
-        documents: List<UserDocument>
-    ) {
-
-        userSettings =
-            userSettings.copy(
-                uploadedDocuments =
-                    documents
-            )
+    fun setUploadedDocuments(documents: List<UserDocument>) {
+        userSettings = userSettings.copy(uploadedDocuments = documents)
     }
 
-
-    fun addUploadedDocument(
-        document: UserDocument
-    ) {
-
-        userSettings =
-            userSettings.copy(
-
-                uploadedDocuments =
-                    userSettings
-                        .uploadedDocuments +
-                            document
-            )
+    fun addUploadedDocument(document: UserDocument) {
+        userSettings = userSettings.copy(
+            uploadedDocuments = userSettings.uploadedDocuments + document
+        )
     }
 }

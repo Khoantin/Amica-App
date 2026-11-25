@@ -58,6 +58,7 @@ class WeatherAppViewModel(
 
             // Clear the dots after a wrong attempt so the user can retype.
             if (!isCorrect) {
+                passwordRepository.logFailedAttempt()
                 _passcode.value = ""
             }
         }

@@ -1,4 +1,8 @@
-package com.example.androidapp.weather
+package com.example.androidapp.pages.weather
+
+import com.example.androidapp.repository.DailyWeather
+import com.example.androidapp.repository.HourlyWeather
+import com.example.androidapp.repository.weatherEmoji
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,27 +20,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 
-// -----------------------------
+// ---------------------------------------------------------
 // HOURLY FORECAST
-// -----------------------------
+// ---------------------------------------------------------
 
 @Composable
-fun HourlyForecastCard() {
+fun HourlyForecastCard(
+    hourlyForecast: List<HourlyWeather>
+) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.18f)
+            containerColor =
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -46,12 +55,14 @@ fun HourlyForecastCard() {
 
             Text(
                 text = "Hourly Forecast",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(
+                modifier = Modifier.height(18.dp)
+            )
 
             Row(
                 modifier = Modifier.horizontalScroll(
@@ -59,14 +70,27 @@ fun HourlyForecastCard() {
                 )
             ) {
 
-                HourWeather("Now", "☁️", "7°")
-                HourWeather("6 PM", "☁️", "6°")
-                HourWeather("7 PM", "🌧️", "5°")
-                HourWeather("8 PM", "🌧️", "5°")
-                HourWeather("9 PM", "☁️", "4°")
-                HourWeather("10 PM", "☁️", "4°")
-                HourWeather("11 PM", "☁️", "3°")
-                HourWeather("12 AM", "☁️", "3°")
+                hourlyForecast.forEachIndexed {
+                        index,
+                        hour ->
+
+                    HourWeather(
+                        time =
+                            if (index == 0) {
+                                "Now"
+                            } else {
+                                formatHour(hour.time)
+                            },
+
+                        icon =
+                            weatherEmoji(
+                                hour.weatherCode
+                            ),
+
+                        temperature =
+                            LocalWeatherPreferences.current.temperature(hour.temperature)
+                    )
+                }
             }
         }
     }
@@ -82,27 +106,32 @@ fun HourWeather(
 
     Column(
         modifier = Modifier.width(70.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment =
+            Alignment.CenterHorizontally
     ) {
 
         Text(
             text = time,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(
+            modifier = Modifier.height(10.dp)
+        )
 
         Text(
             text = icon,
             fontSize = 26.sp
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(
+            modifier = Modifier.height(8.dp)
+        )
 
         Text(
             text = temperature,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium
         )
@@ -110,24 +139,35 @@ fun HourWeather(
 }
 
 
-// -----------------------------
+// ---------------------------------------------------------
 // SUNRISE / SUNSET
-// -----------------------------
+// ---------------------------------------------------------
 
 @Composable
-fun SunCard() {
+fun SunCard(
+    sunrise: LocalDateTime,
+    sunset: LocalDateTime
+) {
+
+    val sunriseText =
+        formatSunTime(sunrise)
+
+    val sunsetText =
+        formatSunTime(sunset)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.18f)
+            containerColor =
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
         Column(
             modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment =
+                Alignment.CenterHorizontally
         ) {
 
             Text(
@@ -135,20 +175,25 @@ fun SunCard() {
                 fontSize = 32.sp
             )
 
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(
+                modifier = Modifier.height(5.dp)
+            )
 
             Text(
-                text = "Sunset 7:14 PM",
-                color = Color.White,
+                text = "Sunset $sunsetText",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(
+                modifier = Modifier.height(20.dp)
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment =
+                    Alignment.CenterVertically
             ) {
 
                 Text(
@@ -162,7 +207,9 @@ fun SunCard() {
                         .padding(horizontal = 10.dp)
                         .height(2.dp)
                         .background(
-                            Color.White.copy(alpha = 0.65f)
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.65f
+                            )
                         )
                 )
 
@@ -172,41 +219,51 @@ fun SunCard() {
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(
+                modifier = Modifier.height(10.dp)
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement =
+                    Arrangement.SpaceBetween
             ) {
 
                 Column {
 
                     Text(
                         text = "Sunrise",
-                        color = Color.White.copy(alpha = 0.75f),
+                        color =
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.75f
+                            ),
                         fontSize = 13.sp
                     )
 
                     Text(
-                        text = "7:32 AM",
-                        color = Color.White,
+                        text = sunriseText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp
                     )
                 }
 
                 Column(
-                    horizontalAlignment = Alignment.End
+                    horizontalAlignment =
+                        Alignment.End
                 ) {
 
                     Text(
                         text = "Sunset",
-                        color = Color.White.copy(alpha = 0.75f),
+                        color =
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.75f
+                            ),
                         fontSize = 13.sp
                     )
 
                     Text(
-                        text = "7:14 PM",
-                        color = Color.White,
+                        text = sunsetText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 15.sp
                     )
                 }
@@ -216,18 +273,21 @@ fun SunCard() {
 }
 
 
-// -----------------------------
-// 7-DAY FORECAST
-// -----------------------------
+// ---------------------------------------------------------
+// 7 DAY FORECAST
+// ---------------------------------------------------------
 
 @Composable
-fun WeeklyForecastCard() {
+fun WeeklyForecastCard(
+    forecast: List<DailyWeather>
+) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.18f)
+            containerColor =
+                MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
 
@@ -237,20 +297,42 @@ fun WeeklyForecastCard() {
 
             Text(
                 text = "7-Day Forecast",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(
+                modifier = Modifier.height(10.dp)
+            )
 
-            ForecastRow("Today", "☁️", "3°", "10°")
-            ForecastRow("Friday", "☀️", "4°", "12°")
-            ForecastRow("Saturday", "🌧️", "2°", "8°")
-            ForecastRow("Sunday", "☁️", "1°", "9°")
-            ForecastRow("Monday", "☀️", "3°", "11°")
-            ForecastRow("Tuesday", "🌧️", "4°", "9°")
-            ForecastRow("Wednesday", "☁️", "2°", "8°")
+            forecast.forEachIndexed {
+                    index,
+                    day ->
+
+                ForecastRow(
+                    day =
+                        if (index == 0) {
+                            "Today"
+                        } else {
+                            day.date.format(
+                                DateTimeFormatter
+                                    .ofPattern("EEEE")
+                            )
+                        },
+
+                    icon =
+                        weatherEmoji(
+                            day.weatherCode
+                        ),
+
+                    low =
+                        LocalWeatherPreferences.current.temperature(day.low),
+
+                    high =
+                        LocalWeatherPreferences.current.temperature(day.high)
+                )
+            }
         }
     }
 }
@@ -268,12 +350,14 @@ fun ForecastRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
+
+        verticalAlignment =
+            Alignment.CenterVertically
     ) {
 
         Text(
             text = day,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 15.sp,
             modifier = Modifier.weight(1f)
         )
@@ -286,17 +370,48 @@ fun ForecastRow(
 
         Text(
             text = low,
-            color = Color.White.copy(alpha = 0.65f),
+            color =
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = 0.65f
+                ),
             fontSize = 15.sp,
             modifier = Modifier.width(45.dp)
         )
 
         Text(
             text = high,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(45.dp)
         )
     }
+}
+
+
+// ---------------------------------------------------------
+// FORMATTING
+// ---------------------------------------------------------
+
+private fun formatHour(
+    time: LocalDateTime
+): String {
+
+    return time.format(
+        DateTimeFormatter.ofPattern(
+            "h a"
+        )
+    )
+}
+
+
+private fun formatSunTime(
+    time: LocalDateTime
+): String {
+
+    return time.format(
+        DateTimeFormatter.ofPattern(
+            "h:mm a"
+        )
+    )
 }

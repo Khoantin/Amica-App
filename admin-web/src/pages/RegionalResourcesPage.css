@@ -1,0 +1,174 @@
+.regional-resources h2,
+.regional-resources h3,
+.regional-resources p {
+  margin: 0;
+}
+
+.regional-resources p {
+  line-height: 1.5;
+}
+
+.rr-intro,
+.rr-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.rr-intro p {
+  margin-top: 6px;
+  color: #526661;
+}
+
+.rr-filters,
+.rr-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+
+.rr-filters,
+.rr-editor {
+  margin: 20px 0 16px;
+}
+
+.regional-resources label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.regional-resources input:not([type="checkbox"]),
+.regional-resources select,
+.regional-resources textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #a8b9b2;
+  border-radius: 8px;
+  background: #fff;
+  color: #173b36;
+  padding: 10px 12px;
+  font: inherit;
+  font-weight: normal;
+}
+
+.regional-resources textarea {
+  resize: vertical;
+}
+
+.rr-count {
+  color: #526661;
+  font-size: 0.875rem;
+}
+
+.rr-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.rr-card-body {
+  flex: 1 1 250px;
+  min-width: 0;
+}
+
+.rr-card-body p {
+  margin-top: 6px;
+  color: #526661;
+  white-space: pre-line;
+}
+
+.rr-tags,
+.rr-actions,
+.rr-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rr-tags {
+  margin-bottom: 8px;
+}
+
+.rr-tags span,
+.rr-demo {
+  border-radius: 999px;
+  background: #e7f0ed;
+  padding: 4px 9px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.rr-tags .rr-demo,
+.rr-demo,
+.rr-error {
+  background: #f7e2d9;
+}
+
+.rr-fields,
+.rr-methods {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.rr-editor {
+  display: grid;
+  gap: 20px;
+}
+
+.rr-wide {
+  grid-column: 1 / -1;
+}
+
+.rr-methods legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.rr-methods label {
+  display: flex;
+  align-items: center;
+}
+
+.rr-methods input {
+  accent-color: #173b36;
+}
+
+.rr-notice,
+.rr-error {
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.regional-resources .rr-notice {
+  margin-top: 16px;
+  background: #e7f0ed;
+}
+
+.rr-error {
+  color: #762f24;
+}
+
+.rr-error + button,
+.rr-error p + p {
+  margin-top: 8px;
+}
+
+.rr-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

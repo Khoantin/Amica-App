@@ -1,9 +1,16 @@
 package com.example.androidapp.pages.accountsettings
+import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.pages.emergency.CheckInTimerLogic
+import com.google.firebase.auth.FirebaseAuth
+import com.example.androidapp.pages.emailverification.VerifyEmailCard
+import android.widget.Toast
+import com.example.androidapp.security.PrivacyDialogFocus
 
 import android.net.Uri
 import android.util.Patterns
 import android.widget.Space
-
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -45,13 +52,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
-import com.example.androidapp.pages.quickexit.QuickExitButton
 import com.example.androidapp.repository.AccountInformation
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.getFileNameFromUri
 import java.util.UUID
 import com.example.androidapp.pages.weather.PASSCODE_LENGTH
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+
 
 // ---------------------------------------------------------
 // ACCOUNT SETTINGS PAGE
@@ -67,10 +76,38 @@ fun AccountSettingsPage(
     onUploadedDocumentsClick: () -> Unit,
     onBackButtonClick: () -> Unit,
     onQuickExit: () -> Unit,
-    onLogoutClick: () -> Unit = {}
+    onLogoutClick: () -> Unit = {},
+    onDocumentPickerActiveChange: (Boolean) -> Unit = {},
+    onVoiceSafetyClick: () -> Unit = {}
 ) {
 
     val settings = viewModel.settings
+
+    val signOutContext = LocalContext.current
+    var signOutWarning by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    signOutWarning?.let { warning ->
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { signOutWarning = null },
+            title = { Text("Your timer is still running") },
+            text = {
+                PrivacyDialogFocus()
+                Text(warning)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    signOutWarning = null
+                    onLogoutClick()
+                }) { Text("Sign out anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = { signOutWarning = null }) { Text("Stay signed in") }
+            }
+        )
+    }
 
 
     var showAccountInfoDialog by remember {
@@ -88,6 +125,17 @@ fun AccountSettingsPage(
     }
 
 
+    var showFailedAttemptsDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var showPairingCodeDialog by remember {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadProfile()
+    }
     // ---------------------------------------------------------
     // QUICK EXIT
     // ---------------------------------------------------------
@@ -173,6 +221,9 @@ fun AccountSettingsPage(
                 modifier = Modifier.height(24.dp)
             )
 
+            // Shows only while the email is unverified (hidden in previews).
+            VerifyEmailCard(modifier = Modifier.padding(bottom = 24.dp))
+
 
             // -------------------------------------------------
             // ACCOUNT
@@ -242,6 +293,31 @@ fun AccountSettingsPage(
 
 
             Spacer(
+                modifier = Modifier.height(12.dp)
+            )
+
+
+            SettingRowItem(
+                title = "Failed Passcode Attempts",
+                trailing = ">",
+
+                onClick = {
+                    viewModel.refreshFailedAttempts()
+                    showFailedAttemptsDialog = true
+                }
+            )
+
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingRowItem(
+                title = "Support Pairing Code",
+                trailing = ">",
+                onClick = { showPairingCodeDialog = true }
+            )
+
+
+            Spacer(
                 modifier = Modifier.height(48.dp)
             )
 
@@ -296,9 +372,41 @@ fun AccountSettingsPage(
 
 
             Spacer(
+                modifier = Modifier.height(12.dp)
+            )
+
+
+            SettingRowItem(
+                title = "Cover App: ${if (settings.coverAppType == "IDLE_CLICKER") "Gem Miner Idle Clicker" else "Weather Forecast"}",
+                trailing = ">",
+                onClick = {
+                    val nextType = if (settings.coverAppType == "IDLE_CLICKER") "WEATHER" else "IDLE_CLICKER"
+                    viewModel.updateCoverAppType(nextType)
+                }
+            )
+
+
+            Spacer(
                 modifier = Modifier.height(48.dp)
             )
 
+
+            SettingToggleRowItem(
+                title = "Extreme Privacy",
+                isToggled = settings.extremePrivacyEnabled,
+                switched = { enabled ->
+                    viewModel.updateExtremePrivacy(enabled)
+                }
+            )
+            androidx.compose.material3.TextButton(
+                onClick = onVoiceSafetyClick
+            ) {
+                androidx.compose.material3.Text(
+                    "Voice Safety — Configure and Test"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(48.dp))
 
             // -------------------------------------------------
             // NOTIFICATIONS
@@ -330,20 +438,19 @@ fun AccountSettingsPage(
             SettingRowItem(
                 title = "Log Out",
                 trailing = ">",
-                onClick = onLogoutClick
+                onClick = {
+                    signOutWarning = CheckInTimerLogic.signOutWarning(
+                        CheckInTimerStore.load(signOutContext),
+                        FirebaseAuth.getInstance().currentUser?.uid
+                    )
+                    if (signOutWarning == null) onLogoutClick()
+                }
             )
 
             Spacer(modifier = Modifier.height(32.dp))
 
             Spacer(
                 modifier = Modifier.height(32.dp)
-            )
-
-            QuickExitButton(
-                onClick = {
-
-                    exitButtonViewModel.onExitClicked()
-                }
             )
         }
 
@@ -426,6 +533,7 @@ fun AccountSettingsPage(
     if (showUploadedDocumentsDialog) {
 
         UploadedDocumentsDialog(
+            onDocumentPickerActiveChange = onDocumentPickerActiveChange,
 
             documents =
                 settings.uploadedDocuments,
@@ -440,6 +548,163 @@ fun AccountSettingsPage(
             }
         )
     }
+
+
+    // ---------------------------------------------------------
+    // FAILED PASSCODE ATTEMPTS POPUP
+    // ---------------------------------------------------------
+
+    if (showFailedAttemptsDialog) {
+        FailedPasscodeAttemptsDialog(
+            attempts = settings.failedPasscodeAttempts,
+            onDismiss = {
+                showFailedAttemptsDialog = false
+            }
+        )
+    }
+
+
+
+    if (showPairingCodeDialog) {
+        var currentTime by remember {
+            mutableLongStateOf(System.currentTimeMillis())
+        }
+
+        LaunchedEffect(Unit) {
+            while (true) {
+                currentTime = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+
+        val code = viewModel.pairingCode
+        val expiresAt = viewModel.pairingCodeExpiresAt
+        val generating = viewModel.isGeneratingPairingCode
+        val generationError = viewModel.pairingCodeError
+
+        val remainingMillis = expiresAt?.let {
+            (it - currentTime).coerceAtLeast(0L)
+        } ?: 0L
+
+        val isExpired = expiresAt != null && remainingMillis == 0L
+        val remainingSeconds = (remainingMillis + 999L) / 1000L
+        val minutes = remainingSeconds / 60L
+        val seconds = remainingSeconds % 60L
+
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = {
+                showPairingCodeDialog = false
+            },
+            title = {
+                Text("Support Pairing Code")
+            },
+            text = {
+                PrivacyDialogFocus()
+
+                Column(
+                    modifier = Modifier.verticalScroll(
+                        rememberScrollState()
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Share this code with the Support account " +
+                                "you want to connect with. You must approve " +
+                                "their request before the connection is accepted."
+                    )
+
+                    when {
+                        generating -> {
+                            CircularProgressIndicator()
+                            Text("Generating your code...")
+                        }
+
+                        code != null &&
+                                expiresAt != null &&
+                                !isExpired -> {
+                            Text(
+                                text = code,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+
+                            Text(
+                                text = "Expires in %02d:%02d".format(
+                                    minutes,
+                                    seconds
+                                )
+                            )
+
+                            Text(
+                                "The code can be used once. " +
+                                        "This display does not update when " +
+                                        "someone uses it.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
+                        isExpired -> {
+                            Text("Your pairing code has expired.")
+                        }
+
+                        generationError == null -> {
+                            Text("Tap Generate Code to get started.")
+                        }
+                    }
+
+                    generationError?.let { message ->
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Text(
+                        "Codes expire after 10 minutes. Generating a " +
+                                "new code replaces your previous code. " +
+                                "Wait at least 30 seconds between generations.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Text(
+                        "Closing this dialog does not cancel the code " +
+                                "or a pending connection request.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !generating,
+                    onClick = {
+                        currentTime = System.currentTimeMillis()
+                        viewModel.generatePairingCode()
+                    }
+                ) {
+                    Text(
+                        when {
+                            generating -> "Generating..."
+                            code != null -> "Generate New Code"
+                            else -> "Generate Code"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPairingCodeDialog = false
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+
 }
 
 
@@ -486,6 +751,7 @@ fun AccountInformationDialog(
 
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
 
         title = {
@@ -497,6 +763,7 @@ fun AccountInformationDialog(
         },
 
         text = {
+            PrivacyDialogFocus()
 
             Column {
 
@@ -540,13 +807,9 @@ fun AccountInformationDialog(
 
                 OutlinedTextField(
                     value = email,
-                    onValueChange = {
-                        email = it
-                        errorMessage = ""
-                    },
-                    label = {
-                        Text("Email")
-                    },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Email") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -697,6 +960,7 @@ fun ChangePasscodeDialog(
 
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
 
         onDismissRequest = onDismiss,
 
@@ -712,6 +976,7 @@ fun ChangePasscodeDialog(
 
 
         text = {
+            PrivacyDialogFocus()
 
             Column {
 
@@ -880,13 +1145,15 @@ fun ChangePasscodeDialog(
 fun UploadedDocumentsDialog(
     documents: List<UserDocument>,
     onAddDocument: (UserDocument) -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDocumentPickerActiveChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
+        onDocumentPickerActiveChange(false)
         if (uri != null) {
             val fileName = getFileNameFromUri(context, uri) ?: "Uploaded Document"
             val extension = fileName.substringAfterLast('.', "").uppercase()
@@ -903,6 +1170,7 @@ fun UploadedDocumentsDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
 
         onDismissRequest = onDismiss,
 
@@ -918,6 +1186,7 @@ fun UploadedDocumentsDialog(
 
 
         text = {
+            PrivacyDialogFocus()
 
             Column(
                 modifier = Modifier
@@ -930,7 +1199,17 @@ fun UploadedDocumentsDialog(
 
                 Button(
                     onClick = {
-                        filePickerLauncher.launch("*/*")
+                        onDocumentPickerActiveChange(true)
+                        try {
+                            filePickerLauncher.launch("*/*")
+                        } catch (exception: RuntimeException) {
+                            onDocumentPickerActiveChange(false)
+                            Toast.makeText(
+                                context,
+                                "Unable to open the file picker. Please try again.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1050,6 +1329,92 @@ fun UploadedDocumentItem(
 
                 color =
                     MaterialTheme.colorScheme.tertiary
+            )
+        }
+    }
+}
+
+
+// ---------------------------------------------------------
+// FAILED PASSCODE ATTEMPTS DIALOG
+// ---------------------------------------------------------
+
+@Composable
+fun FailedPasscodeAttemptsDialog(
+    attempts: List<String>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        modifier = Modifier.trackPrivacyInteraction(),
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Failed Passcode Attempts",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        },
+        text = {
+            PrivacyDialogFocus()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (attempts.isEmpty()) {
+                    Text(
+                        text = "No failed passcode attempts recorded.",
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                } else {
+                    attempts.forEach { timestamp ->
+                        FailedPasscodeAttemptItem(timestamp = timestamp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Close",
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    )
+}
+
+
+// ---------------------------------------------------------
+// FAILED PASSCODE ATTEMPT ITEM
+// ---------------------------------------------------------
+
+@Composable
+fun FailedPasscodeAttemptItem(
+    timestamp: String
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = "Failed Attempt",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Time: $timestamp",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.tertiary
             )
         }
     }

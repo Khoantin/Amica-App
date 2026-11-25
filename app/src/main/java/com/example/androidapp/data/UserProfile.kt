@@ -10,8 +10,10 @@ data class UserProfile(
     val legalName: String = "",
     val email: String = "",
     val phoneNumber: String = "",
+    val address: String = "",
     val role: String = "user",
     val accountStatus: String = "active",
     val regionId: String = "",
+    val uploadedDocuments: List<String> = emptyList(),
     val createdAt: Timestamp? = null
 )
