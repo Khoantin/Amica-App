@@ -874,7 +874,7 @@ private fun ResourceContactActions(
                         Text(target)
                         InfoBox {
                             Text(
-                                "This opens another app. D.E.A.L.S. will return to WeatherNow " +
+                                "This opens another app. Amica will close to your cover screen " +
                                         "and clear your draft message. Its privacy protections " +
                                         "do not cover the other app."
                             )

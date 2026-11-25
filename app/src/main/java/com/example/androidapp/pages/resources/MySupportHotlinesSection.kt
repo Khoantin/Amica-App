@@ -459,8 +459,8 @@ private fun SavedHotlineCard(
                         InfoBox {
                             Text(
                                 "This opens another app with the saved number. " +
-                                        "No call is placed automatically. D.E.A.L.S. " +
-                                        "will return to WeatherNow and clear any " +
+                                        "No call is placed automatically. Amica " +
+                                        "will close to your cover screen and clear any " +
                                         "unsaved forms on this page."
                             )
 
