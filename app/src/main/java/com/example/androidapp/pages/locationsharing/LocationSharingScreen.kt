@@ -1,8 +1,7 @@
 package com.example.androidapp.pages.locationsharing
+import com.example.androidapp.data.TrustedContact
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.safeDrawingPadding
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -12,29 +11,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 
 @Composable
@@ -148,64 +147,33 @@ fun LocationSharingScreen(
     }
 
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = 24.dp,
-                end = 24.dp,
-                top = 8.dp,
-                bottom = 96.dp
-            )
-    ) {
-
-        Spacer(
-            modifier =
-                Modifier.height(16.dp)
-        )
+    LocationSharingContent(
+        state = state,
+        onBackClick = onBackClick,
+        onToggleContact = { viewModel.toggleContact(it) },
+        onSaveSelection = { viewModel.saveSelection() },
+        onGetLocation = { requestOrGetLocation() },
+        onStartSharing = { viewModel.startSharing() },
+        onStopSharing = { viewModel.stopSharing() }
+    )
+}
 
 
-        TextButton(
-            onClick = onBackClick,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text("Back")
-        }
-
-
-        Text(
-            text =
-                "Location Sharing",
-
-            fontSize =
-                32.sp,
-
-            fontWeight =
-                FontWeight.Bold,
-
-            color =
-                MaterialTheme
-                    .colorScheme
-                    .primary
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(8.dp)
-        )
-
-
-        Text(
-            text =
-                "Choose who can receive your location.",
-
-            color =
-                MaterialTheme
-                    .colorScheme
-                    .onSurfaceVariant
+@Composable
+private fun LocationSharingContent(
+    state: LocationSharingUiState,
+    onBackClick: () -> Unit,
+    onToggleContact: (String) -> Unit,
+    onSaveSelection: () -> Unit,
+    onGetLocation: () -> Unit,
+    onStartSharing: () -> Unit,
+    onStopSharing: () -> Unit
+) {
+    AmicaScreen {
+        AmicaTopBar(
+            title = "Location Sharing",
+            subtitle = "Choose who can receive your location.",
+            onBack = onBackClick
         )
 
 
@@ -252,8 +220,7 @@ fun LocationSharingScreen(
                                             .sharingActive
                                 ) {
 
-                                    viewModel
-                                        .toggleContact(
+                                    onToggleContact(
                                             contact.id
                                         )
                                 }
@@ -282,8 +249,7 @@ fun LocationSharingScreen(
 
                                 onCheckedChange = {
 
-                                    viewModel
-                                        .toggleContact(
+                                    onToggleContact(
                                             contact.id
                                         )
                                 }
@@ -303,41 +269,21 @@ fun LocationSharingScreen(
                                 Text(
                                     text =
                                         contact.name,
-
-                                    fontWeight =
-                                        FontWeight
-                                            .SemiBold,
-
-                                    fontSize =
-                                        17.sp
+                                    style = AmicaText.Section
                                 )
 
 
                                 Text(
                                     text =
                                         contact.relationship,
-
-                                    fontSize =
-                                        14.sp,
-
-                                    color =
-                                        MaterialTheme
-                                            .colorScheme
-                                            .onSurfaceVariant
+                                    style = AmicaText.Subtitle
                                 )
 
 
                                 Text(
                                     text =
                                         contact.phoneNumber,
-
-                                    fontSize =
-                                        14.sp,
-
-                                    color =
-                                        MaterialTheme
-                                            .colorScheme
-                                            .onSurfaceVariant
+                                    style = AmicaText.Subtitle
                                 )
                             }
                         }
@@ -352,23 +298,18 @@ fun LocationSharingScreen(
         )
 
 
-        Button(
+        AmicaPrimaryButton(
             onClick = {
 
-                viewModel
-                    .saveSelection()
+                onSaveSelection()
             },
-
             enabled =
                 !state.isSaving &&
                         !state.sharingActive &&
                         state.contacts
                             .isNotEmpty(),
-
-            modifier =
-                Modifier
+            modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
         ) {
 
 
@@ -406,12 +347,7 @@ fun LocationSharingScreen(
         Text(
             text =
                 "Your Location",
-
-            fontSize =
-                20.sp,
-
-            fontWeight =
-                FontWeight.Bold
+            style = AmicaText.Section
         )
 
 
@@ -438,22 +374,18 @@ fun LocationSharingScreen(
         )
 
 
-        OutlinedButton(
+        AmicaSecondaryButton(
             onClick = {
 
-                requestOrGetLocation()
+                onGetLocation()
             },
-
             enabled =
                 !state
                     .isGettingLocation &&
                         !state
                             .sharingActive,
-
-            modifier =
-                Modifier
+            modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
         ) {
 
 
@@ -559,12 +491,7 @@ fun LocationSharingScreen(
         Text(
             text =
                 "Sharing Status",
-
-            fontSize =
-                20.sp,
-
-            fontWeight =
-                FontWeight.Bold
+            style = AmicaText.Section
         )
 
 
@@ -598,21 +525,16 @@ fun LocationSharingScreen(
             )
 
 
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = {
 
-                    viewModel
-                        .stopSharing()
+                    onStopSharing()
                 },
-
                 enabled =
                     !state
                         .isStoppingShare,
-
-                modifier =
-                    Modifier
+                modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
             ) {
 
 
@@ -650,13 +572,11 @@ fun LocationSharingScreen(
             )
 
 
-            Button(
+            AmicaPrimaryButton(
                 onClick = {
 
-                    viewModel
-                        .startSharing()
+                    onStartSharing()
                 },
-
                 enabled =
                     !state
                         .isStartingShare &&
@@ -665,11 +585,8 @@ fun LocationSharingScreen(
                                 .isNotEmpty() &&
                             state.latitude != null &&
                             state.longitude != null,
-
-                modifier =
-                    Modifier
+                modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
             ) {
 
 
@@ -731,11 +648,34 @@ fun LocationSharingScreen(
                         FontWeight.Medium
                 )
             }
+    }
+}
 
 
-        Spacer(
-            modifier =
-                Modifier.height(40.dp)
+@Preview(name = "Location sharing", showBackground = true, widthDp = 412, heightDp = 1100)
+@Composable
+private fun LocationSharingPreview() {
+    AndroidAppTheme {
+        LocationSharingContent(
+            state = LocationSharingUiState(
+                isLoading = false,
+                contacts = listOf(
+                    TrustedContact(
+                        id = "preview",
+                        name = "Sarah",
+                        phoneNumber = "780-555-0100",
+                        relationship = "Friend",
+                        accessGiven = true
+                    )
+                ),
+                selectedContactIds = setOf("preview")
+            ),
+            onBackClick = {},
+            onToggleContact = {},
+            onSaveSelection = {},
+            onGetLocation = {},
+            onStartSharing = {},
+            onStopSharing = {}
         )
     }
 }
