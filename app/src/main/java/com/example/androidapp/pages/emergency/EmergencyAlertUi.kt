@@ -1,5 +1,7 @@
 package com.example.androidapp.pages.emergency
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,13 +29,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -53,6 +58,7 @@ import com.example.androidapp.pages.admin.CardShape
 import com.example.androidapp.pages.admin.SectionTitle
 import com.example.androidapp.pages.admin.tileColors
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
@@ -173,7 +179,8 @@ fun SentAlertTimelineContent(
     summary: SentAlertSummary?,
     timelines: List<RecipientTimeline>,
     nameFor: (String) -> String,
-    error: String?
+    error: String?,
+    escalation: EscalationCard? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -189,6 +196,7 @@ fun SentAlertTimelineContent(
             Text("Sent ${dateTimeFormat.format(Date(it))}", style = MaterialTheme.typography.bodySmall)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        escalation?.let { EscalationCardView(it) }
         if (timelines.isEmpty() && error == null) {
             Text("Waiting for delivery details…")
         }
@@ -219,7 +227,88 @@ fun SentAlertTimeline(eventId: String, nameFor: (String) -> String, onSummary: (
             timelineListener.remove()
         }
     }
-    SentAlertTimelineContent(summary, timelines, nameFor, error)
+    SentAlertTimelineContent(summary, timelines, nameFor, error,
+        escalation = EscalationLogic.inAppCard(summary, timelines, rememberNow()))
+}
+
+// -----------------------------------------------------------------
+// ESCALATION (sender only, after unlocking)
+// -----------------------------------------------------------------
+
+private const val NOW_TICK_MILLIS = 10_000L
+
+/** This phone's clock, kept current while it's on screen. */
+@Composable
+fun rememberNow(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(NOW_TICK_MILLIS)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** The card alone, for an alert whose timeline isn't shown. */
+@Composable
+fun SentAlertEscalation(eventId: String) {
+    if (LocalInspectionMode.current) return
+    val repository = remember { EmergencyLiveRepository() }
+    var summary by remember(eventId) { mutableStateOf<SentAlertSummary?>(null) }
+    var timelines by remember(eventId) { mutableStateOf<List<RecipientTimeline>>(emptyList()) }
+    DisposableEffect(eventId) {
+        val eventListener = repository.listenSentAlert(eventId) { result -> result.onSuccess { summary = it } }
+        val timelineListener = repository.listenTimeline(eventId) { result -> result.onSuccess { timelines = it } }
+        onDispose {
+            eventListener.remove()
+            timelineListener.remove()
+        }
+    }
+    EscalationLogic.inAppCard(summary, timelines, rememberNow())?.let { EscalationCardView(it) }
+}
+
+@Composable
+fun EscalationCardView(card: EscalationCard) {
+    val context = LocalContext.current
+    var dialError by remember { mutableStateOf(false) }
+    Card(
+        shape = CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                card.headline,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            if (card.remindersSentAt.isNotEmpty()) {
+                val times = card.remindersSentAt.joinToString { timeFormat.format(Date(it)) }
+                Text(if (card.remindersSentAt.size == 1) "Reminder sent at $times." else "Reminders sent at $times.")
+            }
+            if (card.suggest911) {
+                if (card.headline != EscalationLogic.TEXTS_ONLY) Text("Consider calling 911.", fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = {
+                        // Only opens the dialer. Leaving the app drops it to the cover, as always.
+                        dialError = runCatching {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "911", null)))
+                        }.isFailure
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) { Text("Call 911") }
+                Text(
+                    if (dialError) "This phone can't open a dialer. Call 911 from another phone."
+                    else "Opens your phone's dialer. The call stays in your call history.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
 }
 
 // -----------------------------------------------------------------
@@ -436,6 +525,17 @@ private fun SentAlertTimelinePreview() {
                 nameFor = mapOf("bob" to "Bob", "cara" to "Cara")::getValue,
                 error = null
             )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Escalation: unanswered, and texts only")
+@Composable
+private fun EscalationPreview() {
+    AndroidAppTheme {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EscalationCardView(EscalationCard(EscalationLogic.NO_RESPONSE, listOf(previewNow, previewNow + 300_000), true))
+            EscalationCardView(EscalationCard(EscalationLogic.TEXTS_ONLY, suggest911 = true))
         }
     }
 }

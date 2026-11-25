@@ -764,6 +764,8 @@ fun EmergencySendScreen(
                     )
                 }
                 StartSavedTexts()
+                EscalationLogic.textOnlyCard(current, currentSms, rememberNow(), TEXT_ONLY_CARD_MILLIS)
+                    ?.let { EscalationCardView(it) }
                 SmsArea(offerOkay = true, okayLabel = "Text them that you're okay", heading = false)
                 Button(
                     onClick = onReturnToCover,
