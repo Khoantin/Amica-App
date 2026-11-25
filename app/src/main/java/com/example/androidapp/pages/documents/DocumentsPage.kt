@@ -6,10 +6,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Description
@@ -19,9 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
@@ -30,6 +25,16 @@ import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.NoteTimestamp
 import java.io.File
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaDropdown
+import androidx.compose.ui.tooling.preview.Preview
 
 private val DOCUMENT_TYPES = listOf(
     "Identification (Passport, License, Birth Cert)",
@@ -64,54 +69,18 @@ fun DocumentsPage(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+    AmicaScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = onBackClick,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Text(
-                    text = "←",
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Text(
-                text = "Personal Documents",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        Text(
-            text = "Upload and store critical identification, legal, and incident evidence documents securely.",
-            fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        AmicaTopBar(
+            title = "Personal Documents",
+            subtitle = "Upload and store critical identification, legal, and incident evidence documents securely.",
+            onBack = onBackClick
         )
 
         // Upload Box
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
-            )
+        AmicaCardSurface(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -119,47 +88,27 @@ fun DocumentsPage(
             ) {
                 Text(
                     text = "Upload New Document",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    style = AmicaText.Section
                 )
 
-                Text(
-                    text = "Document Category:",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { expandedTypeDropdown = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = selectedType,
-                            modifier = Modifier.weight(1f),
-                            fontSize = 14.sp
+                AmicaDropdown(
+                    label = "Document Category:",
+                    value = selectedType,
+                    expanded = expandedTypeDropdown,
+                    onExpandedChange = { expandedTypeDropdown = it }
+                ) {
+                    DOCUMENT_TYPES.forEach { type ->
+                        DropdownMenuItem(
+                            text = { Text(type) },
+                            onClick = {
+                                selectedType = type
+                                expandedTypeDropdown = false
+                            }
                         )
-                        Text("▼")
-                    }
-
-                    DropdownMenu(
-                        expanded = expandedTypeDropdown,
-                        onDismissRequest = { expandedTypeDropdown = false }
-                    ) {
-                        DOCUMENT_TYPES.forEach { type ->
-                            DropdownMenuItem(
-                                text = { Text(type) },
-                                onClick = {
-                                    selectedType = type
-                                    expandedTypeDropdown = false
-                                }
-                            )
-                        }
                     }
                 }
 
-                Button(
+                AmicaPrimaryButton(
                     onClick = {
                         onExternalInteractionChanged(true)
                         try {
@@ -169,8 +118,7 @@ fun DocumentsPage(
                         }
                     },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
+                        .fillMaxWidth(),
                     enabled = !viewModel.isUploading
                 ) {
                     if (viewModel.isUploading) {
@@ -197,16 +145,14 @@ fun DocumentsPage(
             Text(
                 text = error,
                 color = MaterialTheme.colorScheme.error,
-                fontSize = 14.sp
+                style = AmicaText.Subtitle
             )
         }
 
         viewModel.successMessage?.let { msg ->
             Text(
                 text = msg,
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
+                style = AmicaText.Label
             )
         }
 
@@ -214,25 +160,22 @@ fun DocumentsPage(
 
         Text(
             text = "Your Documents (${viewModel.documents.size})",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            style = AmicaText.Section
         )
 
         if (viewModel.documents.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "No documents uploaded yet.",
-                        fontWeight = FontWeight.SemiBold
+                        style = AmicaText.CardTitle
                     )
                     Text(
                         text = "Select a document category above and tap upload to store your critical papers.",
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = AmicaText.Subtitle
                     )
                 }
             }
@@ -274,11 +217,8 @@ private fun DocumentCard(
     onDelete: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+    AmicaCardSurface(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -299,19 +239,15 @@ private fun DocumentCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = document.name,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        style = AmicaText.CardTitle
                     )
                     Text(
                         text = "Category: ${document.type}",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = AmicaText.Subtitle
                     )
                     Text(
                         text = "Uploaded: ${NoteTimestamp.format(document.uploadedAt)}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = AmicaText.Caption
                     )
                 }
 
@@ -339,13 +275,12 @@ private fun DocumentCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Synced to Cloud",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.primary
+                        style = AmicaText.Caption
                     )
                 }
             }
 
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = onOpen,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -367,14 +302,11 @@ private fun ImagePreviewDialog(
         else -> document.storagePath
     }
 
-    AlertDialog(
+    AmicaAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = document.name,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = MaterialTheme.colorScheme.primary
+                text = document.name
             )
         },
         text = {
@@ -395,18 +327,17 @@ private fun ImagePreviewDialog(
                 )
                 Text(
                     text = "Category: ${document.type}",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = AmicaText.Subtitle
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            AmicaTextButton(onClick = onDismiss) {
                 Text("Close")
             }
         },
         dismissButton = {
-            TextButton(onClick = onOpenExternal) {
+            AmicaTextButton(onClick = onOpenExternal) {
                 Text("External App")
             }
         }
@@ -487,5 +418,31 @@ private fun openDocumentFile(
             "No app available on this device to open this document type.",
             Toast.LENGTH_SHORT
         ).show()
+    }
+}
+
+@Preview(name = "Personal documents", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun DocumentsPreview() {
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AmicaTopBar(title = "Personal Documents", onBack = {})
+            AmicaDropdown(
+                label = "Document Category:",
+                value = DOCUMENT_TYPES[0],
+                expanded = false,
+                onExpandedChange = {}
+            ) {}
+            DocumentCard(
+                document = UserDocument(
+                    id = "preview",
+                    name = "letter.pdf",
+                    type = DOCUMENT_TYPES[0],
+                    storagePath = ""
+                ),
+                onDelete = {},
+                onOpen = {}
+            )
+        }
     }
 }

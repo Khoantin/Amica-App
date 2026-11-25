@@ -23,6 +23,16 @@ import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.security.trackPrivacyInteraction
 import java.io.File
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTitle
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaBackButton
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 private val sharingDocumentTypes = listOf(
     "Identification (Passport, License, Birth Cert)",
@@ -139,434 +149,425 @@ private fun DocumentSharingContent(
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize()) {
+    AmicaScreen(
+        modifier = Modifier.trackPrivacyInteraction(),
+        scrollable = false,
+        bottomClearance = 0.dp
+    ) {
+        Spacer(Modifier.height(6.dp))
+
+        AmicaBackButton(onClick = handleBack)
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .trackPrivacyInteraction()
-                .safeDrawingPadding()
-                .imePadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TextButton(
-                    onClick = handleBack,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Back")
+            AmicaTitle("Documents")
+
+            val currentPreview = preview
+            val sharingDocument = viewModel.selectedDocument
+
+            when {
+                viewModel.currentUid == null -> {
+                    Text("Sign in to manage documents.")
                 }
-            }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    "Documents",
-                    style = MaterialTheme.typography.headlineMedium
-                )
+                currentPreview != null -> {
+                    Text(
+                        currentPreview.document.name,
+                        style = MaterialTheme.typography.titleLarge
+                    )
 
-                val currentPreview = preview
-                val sharingDocument = viewModel.selectedDocument
+                    val isImage = currentPreview.file.extension
+                        .lowercase() in setOf(
+                        "png", "jpg", "jpeg",
+                        "webp", "gif", "bmp"
+                    )
 
-                when {
-                    viewModel.currentUid == null -> {
-                        Text("Sign in to manage documents.")
+                    if (isImage) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(currentPreview.file)
+                                .memoryCachePolicy(CachePolicy.DISABLED)
+                                .diskCachePolicy(CachePolicy.DISABLED)
+                                .build(),
+                            contentDescription =
+                                currentPreview.document.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 450.dp)
+                        )
                     }
 
-                    currentPreview != null -> {
+                    Text(
+                        "Opening another app will return D.E.A.L.S. " +
+                                "to WeatherNow. The other app may retain " +
+                                "a copy, and D.E.A.L.S. privacy protections " +
+                                "do not cover it."
+                    )
+
+                    viewerError?.let {
                         Text(
-                            currentPreview.document.name,
-                            style = MaterialTheme.typography.titleLarge
+                            it,
+                            color = MaterialTheme.colorScheme.error
                         )
+                    }
 
-                        val isImage = currentPreview.file.extension
-                            .lowercase() in setOf(
-                            "png", "jpg", "jpeg",
-                            "webp", "gif", "bmp"
-                        )
+                    AmicaPrimaryButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            try {
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    currentPreview.file
+                                )
 
-                        if (isImage) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(currentPreview.file)
-                                    .memoryCachePolicy(CachePolicy.DISABLED)
-                                    .diskCachePolicy(CachePolicy.DISABLED)
-                                    .build(),
-                                contentDescription =
-                                    currentPreview.document.name,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 180.dp, max = 450.dp)
-                            )
+                                val mimeType =
+                                    context.contentResolver.getType(uri)
+                                        ?: "application/octet-stream"
+
+                                val intent = Intent(Intent.ACTION_VIEW)
+                                    .apply {
+                                        setDataAndType(uri, mimeType)
+                                        addFlags(
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        )
+                                    }
+
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        intent,
+                                        "Open document"
+                                    )
+                                )
+
+                                externallyOpenedFiles.add(
+                                    currentPreview.file
+                                )
+                                onQuickExit()
+                            } catch (_: ActivityNotFoundException) {
+                                viewerError =
+                                    "No app is available for this file type."
+                            } catch (_: SecurityException) {
+                                viewerError =
+                                    "This device could not open the file."
+                            } catch (_: IllegalArgumentException) {
+                                viewerError =
+                                    "The document viewer's file access " +
+                                            "configuration needs updating."
+                            }
+                        }
+                    ) {
+                        Text("Continue to external viewer")
+                    }
+
+                    AmicaTextButton(onClick = { closePreview() }) {
+                        Text("Close preview")
+                    }
+                }
+
+                sharingDocument != null -> {
+                    Text(
+                        "Share ${sharingDocument.name}",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+
+                    Text(
+                        "Choose who can view this document. " +
+                                "Your other documents remain private."
+                    )
+
+                    Text(
+                        "Removing access stops future downloads through " +
+                                "the app. It cannot remove copies a recipient " +
+                                "has already saved."
+                    )
+
+                    when {
+                        viewModel.isLoadingPermissions -> {
+                            CircularProgressIndicator()
+                            Text("Loading sharing permissions…")
                         }
 
-                        Text(
-                            "Opening another app will return D.E.A.L.S. " +
-                                    "to WeatherNow. The other app may retain " +
-                                    "a copy, and D.E.A.L.S. privacy protections " +
-                                    "do not cover it."
-                        )
-
-                        viewerError?.let {
+                        viewModel.permissionsError != null -> {
                             Text(
-                                it,
+                                viewModel.permissionsError.orEmpty(),
                                 color = MaterialTheme.colorScheme.error
                             )
-                        }
 
-                        Button(
-                            onClick = {
-                                try {
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        currentPreview.file
-                                    )
-
-                                    val mimeType =
-                                        context.contentResolver.getType(uri)
-                                            ?: "application/octet-stream"
-
-                                    val intent = Intent(Intent.ACTION_VIEW)
-                                        .apply {
-                                            setDataAndType(uri, mimeType)
-                                            addFlags(
-                                                Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                            )
-                                        }
-
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            intent,
-                                            "Open document"
-                                        )
-                                    )
-
-                                    externallyOpenedFiles.add(
-                                        currentPreview.file
-                                    )
-                                    onQuickExit()
-                                } catch (_: ActivityNotFoundException) {
-                                    viewerError =
-                                        "No app is available for this file type."
-                                } catch (_: SecurityException) {
-                                    viewerError =
-                                        "This device could not open the file."
-                                } catch (_: IllegalArgumentException) {
-                                    viewerError =
-                                        "The document viewer's file access " +
-                                                "configuration needs updating."
+                            AmicaTextButton(
+                                enabled =
+                                    viewModel.changingRecipientUid == null,
+                                onClick = {
+                                    viewModel.loadSelectedDocumentPermissions()
                                 }
+                            ) {
+                                Text("Retry")
                             }
-                        ) {
-                            Text("Continue to external viewer")
                         }
 
-                        TextButton(onClick = { closePreview() }) {
-                            Text("Close preview")
+                        viewModel.recipients.isEmpty() -> {
+                            Text(
+                                "No recipients are available. Link a trusted contact " +
+                                        "to an app account or approve a Support connection first."
+                            )
                         }
-                    }
 
-                    sharingDocument != null -> {
-                        Text(
-                            "Share ${sharingDocument.name}",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-
-                        Text(
-                            "Choose who can view this document. " +
-                                    "Your other documents remain private."
-                        )
-
-                        Text(
-                            "Removing access stops future downloads through " +
-                                    "the app. It cannot remove copies a recipient " +
-                                    "has already saved."
-                        )
-
-                        when {
-                            viewModel.isLoadingPermissions -> {
-                                CircularProgressIndicator()
-                                Text("Loading sharing permissions…")
-                            }
-
-                            viewModel.permissionsError != null -> {
-                                Text(
-                                    viewModel.permissionsError.orEmpty(),
-                                    color = MaterialTheme.colorScheme.error
-                                )
-
-                                TextButton(
-                                    enabled =
-                                        viewModel.changingRecipientUid == null,
-                                    onClick = {
-                                        viewModel.loadSelectedDocumentPermissions()
-                                    }
-                                ) {
-                                    Text("Retry")
-                                }
-                            }
-
-                            viewModel.recipients.isEmpty() -> {
-                                Text(
-                                    "No recipients are available. Link a trusted contact " +
-                                            "to an app account or approve a Support connection first."
-                                )
-                            }
-
-                            else -> {
-                                viewModel.recipients.forEach { recipient ->
-                                    key(recipient.uid) {
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth()
+                        else -> {
+                            viewModel.recipients.forEach { recipient ->
+                                key(recipient.uid) {
+                                    AmicaCardSurface(
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(16.dp),
+                                            verticalArrangement =
+                                                Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(16.dp),
-                                                verticalArrangement =
-                                                    Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text(
-                                                    recipient.name,
-                                                    style = MaterialTheme
-                                                        .typography.titleMedium
-                                                )
+                                            Text(
+                                                recipient.name,
+                                                style = MaterialTheme
+                                                    .typography.titleMedium
+                                            )
 
-                                                val isShared =
-                                                    recipient.uid in
-                                                            viewModel.sharedRecipientIds
+                                            val isShared =
+                                                recipient.uid in
+                                                        viewModel.sharedRecipientIds
 
-                                                Text(
-                                                    when {
-                                                        isShared &&
-                                                                recipient.uid in viewModel.expiredSupportRecipientIds ->
-                                                            "Access expired. Remove access, then share again " +
-                                                                    "to authorize the new connection."
+                                            Text(
+                                                when {
+                                                    isShared &&
+                                                            recipient.uid in viewModel.expiredSupportRecipientIds ->
+                                                        "Access expired. Remove access, then share again " +
+                                                                "to authorize the new connection."
 
-                                                        isShared -> "Sharing permission saved"
-                                                        else -> "Not shared"
-                                                    }
-                                                )
+                                                    isShared -> "Sharing permission saved"
+                                                    else -> "Not shared"
+                                                }
+                                            )
 
-                                                OutlinedButton(
-                                                    enabled =
-                                                        viewModel.changingRecipientUid ==
-                                                                null,
-                                                    onClick = {
-                                                        viewModel.setSharing(
-                                                            recipient,
-                                                            !isShared
-                                                        )
-                                                    }
-                                                ) {
-                                                    Text(
-                                                        when {
-                                                            viewModel.changingRecipientUid ==
-                                                                    recipient.uid ->
-                                                                "Saving…"
-
-                                                            isShared ->
-                                                                "Remove access"
-
-                                                            else ->
-                                                                "Share document"
-                                                        }
+                                            AmicaSecondaryButton(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled =
+                                                    viewModel.changingRecipientUid ==
+                                                            null,
+                                                onClick = {
+                                                    viewModel.setSharing(
+                                                        recipient,
+                                                        !isShared
                                                     )
                                                 }
+                                            ) {
+                                                Text(
+                                                    when {
+                                                        viewModel.changingRecipientUid ==
+                                                                recipient.uid ->
+                                                            "Saving…"
+
+                                                        isShared ->
+                                                            "Remove access"
+
+                                                        else ->
+                                                            "Share document"
+                                                    }
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        viewModel.successMessage?.let {
-                            Text(it)
-                        }
+                    viewModel.successMessage?.let {
+                        Text(it)
+                    }
 
-                        TextButton(
-                            enabled =
-                                viewModel.changingRecipientUid == null,
-                            onClick = { viewModel.closeSharing() }
+                    AmicaTextButton(
+                        enabled =
+                            viewModel.changingRecipientUid == null,
+                        onClick = { viewModel.closeSharing() }
+                    ) {
+                        Text("Done")
+                    }
+                }
+
+                else -> {
+                    Text(
+                        "Upload a document, then choose which trusted contacts " +
+                                "or approved Support accounts can view it."
+                    )
+
+                    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Done")
+                            Text(
+                                "Upload document",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+
+                            Box {
+                                AmicaSecondaryButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !viewModel.isUploading,
+                                    onClick = { categoryExpanded = true }
+                                ) {
+                                    Text(category)
+                                }
+
+                                DropdownMenu(
+                                    expanded = categoryExpanded,
+                                    onDismissRequest = {
+                                        categoryExpanded = false
+                                    }
+                                ) {
+                                    sharingDocumentTypes.forEach { type ->
+                                        DropdownMenuItem(
+                                            text = { Text(type) },
+                                            onClick = {
+                                                category = type
+                                                categoryExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text("Maximum file size: 20 MB.")
+
+                            AmicaPrimaryButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !viewModel.isUploading,
+                                onClick = {
+                                    viewerError = null
+                                    externalInteraction(true)
+
+                                    try {
+                                        picker.launch("*/*")
+                                    } catch (_: Exception) {
+                                        externalInteraction(false)
+                                        viewerError =
+                                            "The file picker could not open."
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    if (viewModel.isUploading) {
+                                        "Uploading…"
+                                    } else {
+                                        "Select file"
+                                    }
+                                )
+                            }
                         }
                     }
 
-                    else -> {
+                    viewerError?.let {
                         Text(
-                            "Upload a document, then choose which trusted contacts " +
-                                    "or approved Support accounts can view it."
+                            it,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    viewModel.errorMessage?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    viewModel.successMessage?.let {
+                        Text(it)
+                    }
+
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(8.dp)
+                    ) {
+                        AmicaTextButton(
+                            enabled = !viewModel.isLoading,
+                            onClick = { viewModel.refresh() }
+                        ) {
+                            Text("Refresh")
+                        }
+
+                        AmicaTextButton(onClick = onEarlierUploadsClick) {
+                            Text("Earlier uploads")
+                        }
+                    }
+
+                    if (viewModel.isLoading) {
+                        CircularProgressIndicator()
+                        Text("Loading documents…")
+                    } else {
+                        Text(
+                            "Your documents",
+                            style = MaterialTheme.typography.titleLarge
                         )
 
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    "Upload document",
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-
-                                Box {
-                                    OutlinedButton(
-                                        enabled = !viewModel.isUploading,
-                                        onClick = { categoryExpanded = true }
-                                    ) {
-                                        Text(category)
-                                    }
-
-                                    DropdownMenu(
-                                        expanded = categoryExpanded,
-                                        onDismissRequest = {
-                                            categoryExpanded = false
-                                        }
-                                    ) {
-                                        sharingDocumentTypes.forEach { type ->
-                                            DropdownMenuItem(
-                                                text = { Text(type) },
-                                                onClick = {
-                                                    category = type
-                                                    categoryExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Text("Maximum file size: 20 MB.")
-
-                                Button(
-                                    enabled = !viewModel.isUploading,
-                                    onClick = {
-                                        viewerError = null
-                                        externalInteraction(true)
-
-                                        try {
-                                            picker.launch("*/*")
-                                        } catch (_: Exception) {
-                                            externalInteraction(false)
-                                            viewerError =
-                                                "The file picker could not open."
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        if (viewModel.isUploading) {
-                                            "Uploading…"
-                                        } else {
-                                            "Select file"
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        viewerError?.let {
+                        if (viewModel.ownDocuments.isEmpty()) {
                             Text(
-                                it,
-                                color = MaterialTheme.colorScheme.error
+                                "No documents uploaded through this " +
+                                        "sharing screen yet."
                             )
                         }
 
-                        viewModel.errorMessage?.let {
-                            Text(
-                                it,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-
-                        viewModel.successMessage?.let {
-                            Text(it)
-                        }
-
-                        Row(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(8.dp)
-                        ) {
-                            TextButton(
-                                enabled = !viewModel.isLoading,
-                                onClick = { viewModel.refresh() }
-                            ) {
-                                Text("Refresh")
-                            }
-
-                            TextButton(onClick = onEarlierUploadsClick) {
-                                Text("Earlier uploads")
-                            }
-                        }
-
-                        if (viewModel.isLoading) {
-                            CircularProgressIndicator()
-                            Text("Loading documents…")
-                        } else {
-                            Text(
-                                "Your documents",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-
-                            if (viewModel.ownDocuments.isEmpty()) {
-                                Text(
-                                    "No documents uploaded through this " +
-                                            "sharing screen yet."
+                        viewModel.ownDocuments.forEach { document ->
+                            key("own-${document.id}") {
+                                SharingDocumentCard(
+                                    document = document,
+                                    opening =
+                                        viewModel.openingDocumentId ==
+                                                document.id,
+                                    canOpen =
+                                        viewModel.openingDocumentId == null,
+                                    onOpen = { openDocument(document) },
+                                    onShare = {
+                                        viewModel.selectDocumentForSharing(
+                                            document
+                                        )
+                                    }
                                 )
                             }
+                        }
 
-                            viewModel.ownDocuments.forEach { document ->
-                                key("own-${document.id}") {
-                                    SharingDocumentCard(
-                                        document = document,
-                                        opening =
-                                            viewModel.openingDocumentId ==
-                                                    document.id,
-                                        canOpen =
-                                            viewModel.openingDocumentId == null,
-                                        onOpen = { openDocument(document) },
-                                        onShare = {
-                                            viewModel.selectDocumentForSharing(
-                                                document
-                                            )
-                                        }
-                                    )
-                                }
-                            }
+                        HorizontalDivider()
 
-                            HorizontalDivider()
+                        Text(
+                            "Shared with me",
+                            style = MaterialTheme.typography.titleLarge
+                        )
 
-                            Text(
-                                "Shared with me",
-                                style = MaterialTheme.typography.titleLarge
-                            )
+                        if (viewModel.sharedDocuments.isEmpty()) {
+                            Text("No documents are currently shared with you.")
+                        }
 
-                            if (viewModel.sharedDocuments.isEmpty()) {
-                                Text("No documents are currently shared with you.")
-                            }
-
-                            viewModel.sharedDocuments.forEach { document ->
-                                key("shared-${document.id}") {
-                                    SharingDocumentCard(
-                                        document = document,
-                                        opening =
-                                            viewModel.openingDocumentId ==
-                                                    document.id,
-                                        canOpen =
-                                            viewModel.openingDocumentId == null,
-                                        onOpen = { openDocument(document) },
-                                        onShare = null
-                                    )
-                                }
+                        viewModel.sharedDocuments.forEach { document ->
+                            key("shared-${document.id}") {
+                                SharingDocumentCard(
+                                    document = document,
+                                    opening =
+                                        viewModel.openingDocumentId ==
+                                                document.id,
+                                    canOpen =
+                                        viewModel.openingDocumentId == null,
+                                    onOpen = { openDocument(document) },
+                                    onShare = null
+                                )
                             }
                         }
                     }
                 }
             }
+
+            Spacer(Modifier.height(AmicaDimens.QuickExitClearance))
         }
     }
 }
@@ -579,7 +580,7 @@ private fun SharingDocumentCard(
     onOpen: () -> Unit,
     onShare: (() -> Unit)?
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -591,7 +592,8 @@ private fun SharingDocumentCard(
 
             Text(document.type)
 
-            OutlinedButton(
+            AmicaSecondaryButton(
+                modifier = Modifier.fillMaxWidth(),
                 enabled = canOpen,
                 onClick = onOpen
             ) {
@@ -599,10 +601,29 @@ private fun SharingDocumentCard(
             }
 
             if (onShare != null) {
-                Button(onClick = onShare) {
+                AmicaPrimaryButton(modifier = Modifier.fillMaxWidth(), onClick = onShare) {
                     Text("Manage sharing")
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Document sharing", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun DocumentSharingPreview() {
+    val document = UserDocument(
+        id = "preview",
+        name = "letter.pdf",
+        type = sharingDocumentTypes.first(),
+        storagePath = ""
+    )
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AmicaBackButton(onClick = {})
+            AmicaTitle("Documents")
+            SharingDocumentCard(document, false, true, {}, {})
+            SharingDocumentCard(document, true, false, {}, null)
         }
     }
 }
