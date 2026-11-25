@@ -14,8 +14,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.TimeoutException
 import kotlin.coroutines.resume
 
 /** A saved request with its texts ready to go. */
@@ -33,7 +35,10 @@ object EmergencyDispatcher {
     // Outlives the screen: leaving must never drop an alert.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val cancelRequested = mutableSetOf<String>()
+    // Longer than the callable's own 70-second timeout.
+    private const val ATTEMPT_MILLIS = 80_000L
+
+    private val cancelRequested =mutableSetOf<String>()
 
     fun channelsOf(contact: TrustedContact, uid: String?) = EmergencySmsLogic.channels(
         contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid)
@@ -151,11 +156,15 @@ object EmergencyDispatcher {
         }
     }
 
-    /** The failure, or null once confirmed. */
-    private suspend fun submitOnce(app: Context, request: EmergencyPendingRequest, repository: EmergencyAlertRepository): Throwable? =
-        suspendCancellableCoroutine { continuation ->
-            submit(app, request, repository) { result, _ -> continuation.resume(result.exceptionOrNull()) }
+    /** The failure, or null once confirmed. Bounded, so a call that never answers can't hold up the retries for good. */
+    private suspend fun submitOnce(app: Context, request: EmergencyPendingRequest, repository: EmergencyAlertRepository): Throwable? {
+        val result = withTimeoutOrNull(ATTEMPT_MILLIS) {
+            suspendCancellableCoroutine<Result<EmergencyPendingRequest>> { continuation ->
+                submit(app, request, repository) { result, _ -> if (continuation.isActive) continuation.resume(result) }
+            }
         }
+        return if (result == null) TimeoutException() else result.exceptionOrNull()
+    }
 
     private fun stored(app: Context, uid: String) = runCatching { EmergencyPendingStore.load(app, uid) }.getOrNull()
 
