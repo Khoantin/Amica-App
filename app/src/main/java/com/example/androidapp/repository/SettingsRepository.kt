@@ -39,7 +39,8 @@ data class UserSettings(
     val emailNotificationsEnabled: Boolean = true,
     val disguisePasscodeConfigured: Boolean = false,
     val uploadedDocuments: List<UserDocument> = emptyList(),
-    val extremePrivacyEnabled: Boolean = false
+    val extremePrivacyEnabled: Boolean = false,
+    val coverAppType: String = "WEATHER"
 )
 
 class SettingsRepository(context: Context? = null) {
@@ -65,7 +66,8 @@ class SettingsRepository(context: Context? = null) {
             disguiseEnabled = prefs.getBoolean("disguise_enabled", true),
             emailNotificationsEnabled = prefs.getBoolean("email_notifications", true),
             disguisePasscodeConfigured = prefs.getBoolean("disguise_passcode_configured", false),
-            extremePrivacyEnabled = prefs.getBoolean("extreme_privacy_enabled", false)
+            extremePrivacyEnabled = prefs.getBoolean("extreme_privacy_enabled", false),
+            coverAppType = prefs.getString("cover_app_type", "WEATHER") ?: "WEATHER"
         )
     }
 
@@ -81,6 +83,7 @@ class SettingsRepository(context: Context? = null) {
             putBoolean("disguise_enabled", settings.disguiseEnabled)
             putBoolean("email_notifications", settings.emailNotificationsEnabled)
             putBoolean("disguise_passcode_configured", settings.disguisePasscodeConfigured)
+            putString("cover_app_type", settings.coverAppType)
             // Extreme Privacy is saved only by its dedicated updater.
             apply()
         }
@@ -106,6 +109,20 @@ class SettingsRepository(context: Context? = null) {
     fun updateDisguiseMode(enabled: Boolean) {
         userSettings = userSettings.copy(disguiseEnabled = enabled)
         saveSettingsToPrefs(userSettings)
+    }
+
+    fun getCoverAppType(): String {
+        return prefs?.getString("cover_app_type", "WEATHER") ?: userSettings.coverAppType
+    }
+
+    private val appContext = context?.applicationContext
+
+    fun updateCoverAppType(type: String) {
+        userSettings = userSettings.copy(coverAppType = type)
+        saveSettingsToPrefs(userSettings)
+        appContext?.let { ctx ->
+            com.example.androidapp.utils.CoverAppManager.updateAppIconAndSplash(ctx, type)
+        }
     }
 
     fun isExtremePrivacyEnabled(): Boolean {

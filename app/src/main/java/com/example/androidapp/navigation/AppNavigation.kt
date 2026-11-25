@@ -93,6 +93,7 @@ import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
 import com.example.androidapp.pages.weather.WeatherScreen
+import com.example.androidapp.pages.covergame.IdleClickerScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.pages.notes.NotesPage
 import com.example.androidapp.pages.notes.NotesViewModel
@@ -542,29 +543,49 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
 
                     if (showWeatherCover) {
-
-                    WeatherScreen(
-                        coverStatus = hiddenTrigger.cover,
-                        onCoverHold = { hiddenTrigger.trigger(AlertTrigger.COVER_GESTURE) },
-                        onCoverCancel = { hiddenTrigger.cancelWindow() },
-                        onVoiceDuress = { hiddenTrigger.trigger(AlertTrigger.VOICE_DURESS) },
-                        // Otherwise a live session started by an earlier version.
-                        onVoiceCancel = { if (!hiddenTrigger.cancelByVoice()) voiceSafety.cancelDuress() },
-                        onVoiceAccess = {
-                            if (mainNavController.currentDestination?.route == "weather") {
-                                mainNavController.navigate("passcode") {
-                                    launchSingleTop = true
+                        val coverType = settingsRepo.getCoverAppType()
+                        if (coverType == "IDLE_CLICKER") {
+                            IdleClickerScreen(
+                                onVoiceCancel = { voiceSafety.cancelDuress() },
+                                onVoiceAccess = {
+                                    if (mainNavController.currentDestination?.route == "weather") {
+                                        mainNavController.navigate("passcode") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                },
+                                onContactUsClick = {
+                                    mainNavController.navigate("passcode") {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onSwitchCoverApp = { newType ->
+                                    settingsRepo.updateCoverAppType(newType)
+                                    mainNavController.navigate("weather") {
+                                        popUpTo("weather") { inclusive = true }
+                                    }
                                 }
-                            }
-                        },
-                        onContactUsClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "weatherContact"
-                                    )
-                            }
-                        )
+                            )
+                        } else {
+                            WeatherScreen(
+                                coverStatus = hiddenTrigger.cover,
+                                onCoverHold = { hiddenTrigger.trigger(AlertTrigger.COVER_GESTURE) },
+                                onCoverCancel = { hiddenTrigger.cancelWindow() },
+                                onVoiceDuress = { hiddenTrigger.trigger(AlertTrigger.VOICE_DURESS) },
+                                // Otherwise a live session started by an earlier version.
+                                onVoiceCancel = { if (!hiddenTrigger.cancelByVoice()) voiceSafety.cancelDuress() },
+                                onVoiceAccess = {
+                                    if (mainNavController.currentDestination?.route == "weather") {
+                                        mainNavController.navigate("passcode") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                },
+                                onContactUsClick = {
+                                    mainNavController.navigate("weatherContact")
+                                }
+                            )
+                        }
                     }
                 }
 

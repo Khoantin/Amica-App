@@ -343,6 +343,21 @@ fun AccountSettingsPage(
 
 
             Spacer(
+                modifier = Modifier.height(12.dp)
+            )
+
+
+            SettingRowItem(
+                title = "Cover App: ${if (settings.coverAppType == "IDLE_CLICKER") "Gem Miner Idle Clicker" else "Weather Forecast"}",
+                trailing = ">",
+                onClick = {
+                    val nextType = if (settings.coverAppType == "IDLE_CLICKER") "WEATHER" else "IDLE_CLICKER"
+                    viewModel.updateCoverAppType(nextType)
+                }
+            )
+
+
+            Spacer(
                 modifier = Modifier.height(48.dp)
             )
 

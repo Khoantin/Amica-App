@@ -24,7 +24,9 @@ data class AccountSettingsState(
     val emailNotificationsEnabled: Boolean = true,
     val uploadedDocuments: List<UserDocument> = emptyList(),
     val failedPasscodeAttempts: List<String> = emptyList(),
-    val extremePrivacyEnabled: Boolean = false
+    val extremePrivacyEnabled: Boolean = false,
+    val role: String = "user",
+    val coverAppType: String = "WEATHER"
 )
 
 class AccountSettingsViewModel(
@@ -113,7 +115,8 @@ class AccountSettingsViewModel(
             disguiseEnabled = repositorySettings.disguiseEnabled,
             emailNotificationsEnabled = repositorySettings.emailNotificationsEnabled,
             uploadedDocuments = repositorySettings.uploadedDocuments,
-            extremePrivacyEnabled = repositorySettings.extremePrivacyEnabled
+            extremePrivacyEnabled = repositorySettings.extremePrivacyEnabled,
+            coverAppType = settingsRepository.getCoverAppType()
         )
     }
 
@@ -156,6 +159,11 @@ class AccountSettingsViewModel(
     fun updateDisguiseMode(enabled: Boolean) {
         settingsRepository.updateDisguiseMode(enabled)
         settings = settings.copy(disguiseEnabled = enabled)
+    }
+
+    fun updateCoverAppType(type: String) {
+        settingsRepository.updateCoverAppType(type)
+        settings = settings.copy(coverAppType = type)
     }
 
     fun updateExtremePrivacy(enabled: Boolean) {
