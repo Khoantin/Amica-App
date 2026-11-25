@@ -59,19 +59,33 @@ object TriggerCooldown {
  * process, so after a restart only [TriggerCooldown] counts.
  */
 class AlertsInProgress {
-    private val running = mutableSetOf<EmergencyPendingRequest>()
+    class Entry(val uid: String, val requestId: String, val startedAtMillis: Long)
 
-    fun start(request: EmergencyPendingRequest) {
-        running += request
+    private val running = mutableSetOf<Entry>()
+
+    /** Retrying by hand an alert that's already in progress doesn't restart its two minutes. */
+    fun start(request: EmergencyPendingRequest, nowMillis: Long): Entry {
+        val startedAt = running.filter { it.requestId == request.requestId }.minOfOrNull { it.startedAtMillis } ?: nowMillis
+        return Entry(request.uid, request.requestId, startedAt).also { running += it }
     }
 
-    fun finish(requestId: String) {
+    fun finish(entry: Entry) {
+        running -= entry
+    }
+
+    fun cancel(requestId: String) {
         running.removeAll { it.requestId == requestId }
     }
 
     /** The rule that keeps retries going: [saved], the account's request on disk, isn't another one or confirmed. */
-    fun isBlocking(uid: String, saved: EmergencyPendingRequest?): Boolean = running.any {
-        it.uid == uid && (saved == null || (saved.requestId == it.requestId && !saved.completed))
+    fun isBlocking(uid: String, saved: EmergencyPendingRequest?, nowMillis: Long): Boolean = running.any {
+        it.uid == uid && nowMillis - it.startedAtMillis < MAX_WAIT_MILLIS &&
+                (saved == null || (saved.requestId == it.requestId && !saved.completed))
+    }
+
+    companion object {
+        /** After this a new hidden alert can always start. */
+        const val MAX_WAIT_MILLIS = 120_000L
     }
 }
 
@@ -85,7 +99,7 @@ object HiddenTriggerLogic {
 
     /**
      * [busy] is an alert already in its cancel window, whose bar must stay.
-     * [previousInProgress] is one already sent whose retries haven't finished.
+     * [previousInProgress] is one already sent, hidden or not, whose retries haven't finished.
      */
     fun respond(
         enabled: Boolean, busy: Boolean, previousInProgress: Boolean, lastSentMillis: Long?, nowMillis: Long

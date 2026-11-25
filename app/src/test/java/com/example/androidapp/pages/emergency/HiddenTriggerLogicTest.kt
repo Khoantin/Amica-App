@@ -74,39 +74,75 @@ class HiddenTriggerLogicTest {
     // ---------------- the previous alert's retries ----------------
 
     private val previous = EmergencyPendingRequest("u1", "r1", listOf("a"), listOf("a"), AlertTrigger.COVER_GESTURE)
-    private fun inProgress() = AlertsInProgress().apply { start(previous) }
+    private val alerts = AlertsInProgress()
+    private fun blocking(saved: EmergencyPendingRequest?, uid: String = "u1", now: Long = 2_000) =
+        alerts.isBlocking(uid, saved, now)
 
     @Test
     fun anAlertBlocksUntilItsRetriesFinish() {
-        val alerts = inProgress()
-        assertTrue(alerts.isBlocking("u1", previous))
-        assertTrue("a contact was dropped for the next try", alerts.isBlocking("u1", previous.copy(contactIds = listOf("b"))))
-        assertTrue("it couldn't be saved or read", alerts.isBlocking("u1", null))
-        alerts.finish("r1")
-        assertFalse("refused, given up or cancelled", alerts.isBlocking("u1", previous))
+        val entry = alerts.start(previous, 1_000)
+        assertTrue(blocking(previous))
+        assertTrue("a contact was dropped for the next try", blocking(previous.copy(contactIds = listOf("b"))))
+        assertTrue("it couldn't be saved or read", blocking(null))
+        alerts.finish(entry)
+        assertFalse("refused or given up", blocking(previous))
     }
 
     @Test
-    fun aConfirmedOrTextOnlyAlertNoLongerBlocks() {
-        assertFalse(inProgress().isBlocking("u1", previous.confirmed("active", 1)))
-        assertFalse(inProgress().isBlocking("u1", previous.asSmsOnly()))
+    fun aSendScreenAlertBlocksToo() {
+        val sent = previous.copy(trigger = AlertTrigger.BUTTON)
+        alerts.start(sent, 1_000)
+        assertTrue(blocking(sent))
+        assertFalse("another account", blocking(null, uid = "u2"))
+        assertFalse(blocking(sent.confirmed("active", 1)))
+        assertEquals("with no hidden alert sent before", TriggerResponse.SHOW_UPDATED,
+            HiddenTriggerLogic.respond(true, false, blocking(sent), null, 2_000))
     }
 
     @Test
-    fun onlyTheAccountsCurrentAlertBlocks() {
+    fun afterTwoMinutesANewAlertCanAlwaysStart() {
+        alerts.start(previous, 1_000)
+        assertTrue(blocking(previous, now = 120_999))
+        assertFalse(blocking(previous, now = 121_000))
+        assertFalse("unreadable", blocking(null, now = 121_000))
+        assertEquals(TriggerResponse.START,
+            HiddenTriggerLogic.respond(true, false, blocking(previous, now = 121_000), 1_000, 121_000))
+    }
+
+    @Test
+    fun furtherTriesOfTheSameAlertDontExtendTheTwoMinutes() {
+        alerts.start(previous, 1_000)
+        val nextTry = alerts.start(previous, 100_000)
+        assertFalse(blocking(previous, now = 121_000))
+        alerts.finish(nextTry)
+        assertTrue("one try ending leaves the retries going", blocking(previous, now = 120_999))
+    }
+
+    @Test
+    fun aNewerAlertHasItsOwnTwoMinutes() {
         val newer = previous.copy(requestId = "r2")
-        val alerts = inProgress()
-        assertFalse("replaced from the Send screen", alerts.isBlocking("u1", newer))
-        assertFalse("another account", alerts.isBlocking("u2", null))
-        alerts.start(newer)
-        alerts.finish("r1")
-        assertTrue("the older one ending leaves the newer one", alerts.isBlocking("u1", newer))
+        val older = alerts.start(previous, 1_000)
+        assertFalse("replaced from the Send screen", blocking(newer))
+        alerts.start(newer, 100_000)
+        alerts.finish(older)
+        assertTrue(blocking(newer, now = 219_999))
+        assertFalse(blocking(newer, now = 220_000))
+    }
+
+    @Test
+    fun aConfirmedTextOnlyOrCancelledAlertNoLongerBlocks() {
+        alerts.start(previous, 1_000)
+        alerts.start(previous, 1_000)
+        assertFalse(blocking(previous.confirmed("active", 1)))
+        assertFalse(blocking(previous.asSmsOnly()))
+        alerts.cancel("r1")
+        assertFalse(blocking(previous))
     }
 
     @Test
     fun afterARestartOnlyTheThirtySecondsCount() {
         // A new process has nothing in progress, even with an unconfirmed alert saved.
-        val retrying = AlertsInProgress().isBlocking("u1", previous)
+        val retrying = blocking(previous)
         fun respond(now: Long) = HiddenTriggerLogic.respond(true, false, retrying, 1_000, now)
         assertEquals(TriggerResponse.SHOW_UPDATED, respond(30_999))
         assertEquals(TriggerResponse.START, respond(31_000))

@@ -80,7 +80,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
     fun trigger(trigger: String) {
         val uid = auth.currentUser?.uid ?: return
         when (HiddenTriggerLogic.respond(settings.isEnabled(uid, trigger), busy = starting || open != null,
-            EmergencyDispatcher.isHiddenInProgress(app, uid), settings.lastSentElapsedMillis, SystemClock.elapsedRealtime())) {
+            EmergencyDispatcher.isInProgress(app, uid), settings.lastSentElapsedMillis, SystemClock.elapsedRealtime())) {
             TriggerResponse.IGNORE -> return
             TriggerResponse.SHOW_UPDATED -> return showUpdated()
             TriggerResponse.START -> starting = true

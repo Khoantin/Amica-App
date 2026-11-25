@@ -1,6 +1,7 @@
 package com.example.androidapp.data
 
 import android.content.Context
+import android.os.SystemClock
 import com.example.androidapp.pages.emergency.AlertTrigger
 import com.example.androidapp.pages.emergency.AlertsInProgress
 import com.example.androidapp.pages.emergency.DispatchPlan
@@ -39,7 +40,7 @@ object EmergencyDispatcher {
     // Longer than the callable's own 70-second timeout.
     private const val ATTEMPT_MILLIS = 80_000L
 
-    private val hiddenInProgress = AlertsInProgress()
+    private val inProgress = AlertsInProgress()
 
     private val cancelRequested = mutableSetOf<String>()
 
@@ -66,10 +67,12 @@ object EmergencyDispatcher {
         onResult: (Result<EmergencyPendingRequest>, savedOnPhone: Boolean) -> Unit
     ) {
         val app = context.applicationContext
+        val entry = inProgress.start(request, SystemClock.elapsedRealtime())
         repository.sendInAppAlert(
             uid = request.uid, requestId = request.requestId, contactIds = request.contactIds,
             location = request.location, message = request.message, trigger = request.trigger
         ) { result ->
+            inProgress.finish(entry)
             result.onSuccess {
                 val done = request.confirmed(it.state, it.inAppRecordCount)
                 // A newer alert may have taken its place while this one was on its way.
@@ -91,19 +94,20 @@ object EmergencyDispatcher {
             EmergencyPendingStore.save(app, alert.request.asSmsOnly())
             return
         }
-        if (alert.request.trigger != AlertTrigger.BUTTON) hiddenInProgress.start(alert.request)
+        // Each call counts itself too; this also covers the waits between them.
+        val entry = inProgress.start(alert.request, SystemClock.elapsedRealtime())
         scope.launch {
             try {
                 submitWithRetries(app, alert.request, repository)
             } finally {
-                hiddenInProgress.finish(alert.request.requestId)
+                inProgress.finish(entry)
             }
         }
     }
 
-    /** True while the account's last hidden alert is still being sent or retried; a new one would replace it. */
-    fun isHiddenInProgress(context: Context, uid: String): Boolean =
-        hiddenInProgress.isBlocking(uid, stored(context.applicationContext, uid))
+    /** True while the account's last alert is still being sent or retried, for 2 minutes at most; a new one would replace it. */
+    fun isInProgress(context: Context, uid: String): Boolean =
+        inProgress.isBlocking(uid, stored(context.applicationContext, uid), SystemClock.elapsedRealtime())
 
     /**
      * Cancels the account's current hidden alert. Texts can't be recalled, and
@@ -116,7 +120,7 @@ object EmergencyDispatcher {
         // An attempt still on its way to the server is cancelled again when it ends.
         cancelRequested += request.requestId
         // Nothing is left to send, so it mustn't hold up a new alert.
-        hiddenInProgress.finish(request.requestId)
+        inProgress.cancel(request.requestId)
         cancelOnServer(app, request, repository)
         return true
     }
