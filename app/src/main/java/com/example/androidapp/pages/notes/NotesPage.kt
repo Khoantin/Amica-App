@@ -1,15 +1,11 @@
 package com.example.androidapp.pages.notes
-import com.example.androidapp.security.trackPrivacyInteraction
-import android.widget.Toast
-import com.example.androidapp.security.PrivacyDialogFocus
-import com.example.androidapp.security.LocalPrivacyExternalInteraction
 
-import com.example.androidapp.utils.NoteTimestamp
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,31 +13,53 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.asImageBitmap
 import coil.compose.AsyncImage
-import com.example.androidapp.ui.theme.AndroidAppTheme
-import java.io.File
-import com.example.androidapp.ui.components.AmicaPrimaryButton
-import com.example.androidapp.ui.components.AmicaSecondaryButton
-import com.example.androidapp.ui.components.AmicaTextButton
-import com.example.androidapp.ui.components.AmicaCardSurface
-import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import com.example.androidapp.security.PrivacyDialogFocus
+import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.components.AmicaAlertDialog
-import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaErrorText
+import com.example.androidapp.ui.components.AmicaPrimaryButton
 import com.example.androidapp.ui.components.AmicaScreen
-import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaSecondaryButton
 import com.example.androidapp.ui.components.AmicaSectionTitle
 import com.example.androidapp.ui.components.AmicaSubtitle
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.theme.AmicaBurntOrange
 import com.example.androidapp.ui.theme.AmicaCoralDark
+import com.example.androidapp.ui.theme.AmicaMutedInk
+import com.example.androidapp.ui.theme.AmicaTeal
+import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.example.androidapp.utils.NoteTimestamp
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 // ---------------------------------------------------------
 // NAVIGATION
@@ -310,41 +328,52 @@ fun NotesListScreen(
 
     NotesScreenLayout(
         title = "Notes",
+        subtitle = "Keep plans, lists and records in one place.",
         onBackClick = onBackClick
     ) {
-        AmicaTextField(
+        NotesSearchField(
             value = searchQuery,
-            onValueChange = onSearchChange,
-            label = "Search notes",
-            singleLine = true
+            onValueChange = onSearchChange
         )
 
         NotesPrimaryButton(
-            text = "+ New Note",
+            text = "+ New note",
             onClick = onNewNoteClick
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AmicaSecondaryButton(
-                onClick = onDocumentChecklistClick,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Document Checklist")
-            }
+        AmicaSectionTitle("Start from a template")
 
-            AmicaSecondaryButton(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TemplateCard(
+                title = "Safety plan",
+                hint = "Steps and contacts",
+                icon = Icons.Outlined.Shield,
                 onClick = onSafetyPlanClick,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Safety Plan")
-            }
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+
+            TemplateCard(
+                title = "Document checklist",
+                hint = "IDs and papers",
+                icon = Icons.Outlined.Checklist,
+                onClick = onDocumentChecklistClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
         }
 
+        AmicaSectionTitle("Your notes · ${visibleNotes.size}")
+
         if (visibleNotes.isEmpty()) {
-            EmptyNotesCard(
+            NotesEmptyState(
                 title = if (query.isNotEmpty()) {
                     "No matching notes"
                 } else {
@@ -354,6 +383,11 @@ fun NotesListScreen(
                     "Try searching with a different keyword."
                 } else {
                     "Create your first note to get started."
+                },
+                icon = if (query.isNotEmpty()) {
+                    Icons.Outlined.SearchOff
+                } else {
+                    Icons.Outlined.EditNote
                 }
             )
         }
@@ -386,91 +420,118 @@ private fun NoteCard(
         mutableStateOf(false)
     }
 
-    AmicaCardSurface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenClick)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    val checklist = NoteChecklist.items(note.content)
+    val preview = NoteChecklist.preview(note.content)
+
+    NotesCard(onClick = onOpenClick) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = note.title,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = AmicaText.Section
+            Text(
+                text = note.title,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = AmicaText.Section
+            )
+
+            Box {
+                IconButton(
+                    onClick = { expanded = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "More options for ${note.title}",
+                        tint = AmicaTeal
+                    )
+                }
+
+                DropdownMenu(
+                    modifier = Modifier.trackPrivacyInteraction(),
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
+                ) {
+                    PrivacyDialogFocus()
+                    DropdownMenuItem(
+                        text = { Text("Read Note") },
+                        onClick = {
+                            expanded = false
+                            onOpenClick()
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = { Text("Edit Note") },
+                        onClick = {
+                            expanded = false
+                            onEditClick()
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "Delete Note",
+                                color = AmicaBurntOrange
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onDeleteClick()
+                        }
+                    )
+                }
+            }
+        }
+
+        if (preview.isNotEmpty()) {
+            Text(
+                text = preview,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = AmicaText.Subtitle
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (checklist.isNotEmpty()) {
+                ChecklistProgressChip(
+                    done = checklist.count { it.done },
+                    total = checklist.size
                 )
+            }
 
-                Box {
-                    IconButton(
-                        onClick = { expanded = true }
-                    ) {
-                        Text(
-                            text = "⋮",
-                            style = AmicaText.DialogTitle
-                        )
+            if (note.attachments.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = "${note.attachments.size} attachment(s)"
                     }
-
-                    DropdownMenu(
-                        modifier = Modifier.trackPrivacyInteraction(),
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
-                    ) {
-                        PrivacyDialogFocus()
-                        DropdownMenuItem(
-                            text = { Text("Read Note") },
-                            onClick = {
-                                expanded = false
-                                onOpenClick()
-                            }
-                        )
-
-                        DropdownMenuItem(
-                            text = { Text("Edit Note") },
-                            onClick = {
-                                expanded = false
-                                onEditClick()
-                            }
-                        )
-
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Delete Note",
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            onClick = {
-                                expanded = false
-                                onDeleteClick()
-                            }
-                        )
-                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AttachFile,
+                        contentDescription = null,
+                        tint = AmicaMutedInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text("${note.attachments.size}", style = AmicaText.Caption)
                 }
             }
 
             Text(
-                text = note.content,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                style = AmicaText.Subtitle
+                text = formatDate(note.updatedAt),
+                style = AmicaText.Caption,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = "Updated ${formatDate(note.updatedAt)}"
+                    }
             )
-
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                NotesSupportingText(formatTimestamp(note.updatedAt))
-
-                if (note.attachments.isNotEmpty()) {
-                    NotesSupportingText("${note.attachments.size} attachment(s)")
-                }
-            }
         }
     }
 }
@@ -497,74 +558,90 @@ fun NoteEditorScreen(
         mutableStateOf<NoteAttachment?>(null)
     }
 
-    NotesScreenLayout(
-        title = if (isEditing) "Edit Note" else "New Note",
-        onBackClick = onBackClick
+    AmicaScreen(
+        scrollable = false,
+        bottomClearance = 0.dp
     ) {
-        AmicaTextField(
-            value = title,
-            onValueChange = onTitleChange,
-            label = "Title",
-            singleLine = true
-        )
-
-        AmicaTextField(
-            value = content,
-            onValueChange = onContentChange,
-            label = "Note content",
-            singleLine = false,
-            minLines = 5
-        )
-
-        AmicaSecondaryButton(
-            onClick = {
-                val newItem = if (content.isBlank()) "[ ] " else "\n[ ] "
-                onContentChange(content + newItem)
-            },
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("+ Add Checklist Item")
-        }
+            AmicaTopBar(
+                title = if (isEditing) "Edit note" else "New note",
+                onBack = onBackClick
+            )
 
-        ChecklistEditor(
-            content = content,
-            onContentChange = onContentChange
-        )
+            AmicaTextField(
+                value = title,
+                onValueChange = onTitleChange,
+                label = "Title",
+                singleLine = true
+            )
 
-        NotesSectionTitle("Attachments (optional)")
+            AmicaTextField(
+                value = content,
+                onValueChange = onContentChange,
+                label = "Note",
+                singleLine = false,
+                minLines = 5
+            )
 
-        NotesSecondaryButton(
-            text = "+ Add Attachments",
-            onClick = onAddAttachmentsClick
-        )
-
-        if (attachments.isEmpty()) {
-            NotesSupportingText("No attachments added.")
-        }
-
-        attachments.forEach { attachment ->
-            AttachmentRow(
-                attachment = attachment,
-                onOpen = {
-                    selectedAttachment = attachment
-                },
-                onRemove = {
-                    onRemoveAttachment(attachment.uri)
+            AmicaSecondaryButton(
+                text = "+ Add checklist item",
+                onClick = {
+                    val newItem = if (content.isBlank()) "[ ] " else "\n[ ] "
+                    onContentChange(content + newItem)
                 }
             )
+
+            ChecklistEditor(
+                content = content,
+                onContentChange = onContentChange
+            )
+
+            AmicaSectionTitle("Attachments (optional)")
+
+            AmicaSecondaryButton(
+                text = "+ Add attachment",
+                onClick = onAddAttachmentsClick
+            )
+
+            if (attachments.isEmpty()) {
+                AmicaSubtitle("No attachments added.")
+            }
+
+            attachments.forEach { attachment ->
+                NoteAttachmentRow(
+                    attachment = attachment,
+                    onOpen = {
+                        selectedAttachment = attachment
+                    },
+                    onRemove = {
+                        onRemoveAttachment(attachment.uri)
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
         }
 
         if (errorMessage != null) {
-            Text(
+            AmicaErrorText(
                 text = errorMessage,
-                color = MaterialTheme.colorScheme.error
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
 
+        Spacer(Modifier.height(10.dp))
+
         NotesPrimaryButton(
-            text = if (isEditing) "Save Changes" else "Save Note",
+            text = if (isEditing) "Save changes" else "Save note",
             onClick = onSaveClick
         )
+
+        Spacer(Modifier.height(quickExitClearance()))
     }
 
     selectedAttachment?.let { attachment ->
@@ -593,58 +670,62 @@ fun NoteDetailsScreen(
         mutableStateOf<NoteAttachment?>(null)
     }
 
-    NotesScreenLayout(
-        title = "Note Details",
-        onBackClick = onBackClick
-    ) {
-        if (note == null) {
-            EmptyNotesCard(
+    if (note == null) {
+        NotesScreenLayout(
+            title = "Note details",
+            onBackClick = onBackClick
+        ) {
+            NotesEmptyState(
                 title = "Note unavailable",
-                message = "Return to the notes list."
+                message = "Return to the notes list.",
+                icon = Icons.Outlined.EditNote
             )
-        } else {
-            NotesSectionTitle(note.title)
+        }
+    } else {
+        val body = NoteChecklist.body(note.content)
+        val checklist = NoteChecklist.items(note.content)
 
-            NotesSupportingText(
-                "Created: ${formatTimestamp(note.createdAt)}"
-            )
-
-            if (note.updatedAt != note.createdAt) {
-                NotesSupportingText(
-                    "Updated: ${formatTimestamp(note.updatedAt)}"
-                )
+        NotesScreenLayout(
+            title = note.title,
+            subtitle = if (note.updatedAt != note.createdAt) {
+                "Updated ${formatTimestamp(note.updatedAt)}\n" +
+                        "Created ${formatTimestamp(note.createdAt)}"
+            } else {
+                "Updated ${formatTimestamp(note.updatedAt)}"
+            },
+            onBackClick = onBackClick
+        ) {
+            if (body.isNotEmpty()) {
+                NotesCard {
+                    Text(body, style = AmicaText.Body)
+                }
             }
 
-            Text(
-                text = note.content,
-                style = AmicaText.Body
-            )
+            if (checklist.isNotEmpty()) {
+                AmicaSectionTitle(
+                    "Checklist · ${checklist.count { it.done }} of ${checklist.size}"
+                )
 
-            ChecklistEditor(
-                content = note.content,
-                onContentChange = { updatedContent ->
-                    // Find the changed line index
-                    val oldLines = note.content.lines()
-                    val newLines = updatedContent.lines()
-                    for (i in oldLines.indices) {
-                        if (i < newLines.size && oldLines[i] != newLines[i]) {
-                            onChecklistToggle(i)
-                            break
+                NotesCard(verticalArrangement = Arrangement.Top) {
+                    checklist.forEach { item ->
+                        key(item.lineIndex) {
+                            ChecklistRow(
+                                item = item,
+                                onToggle = { onChecklistToggle(item.lineIndex) }
+                            )
                         }
                     }
                 }
-            )
+            }
 
-            NotesSectionTitle("Attachments")
+            AmicaSectionTitle("Attachments")
 
             if (note.attachments.isEmpty()) {
-                NotesSupportingText(
-                    "No attachments on this note."
-                )
+                AmicaSubtitle("No attachments on this note.")
             }
 
             note.attachments.forEach { attachment ->
-                AttachmentRow(
+                NoteAttachmentRow(
                     attachment = attachment,
                     onOpen = {
                         selectedAttachment = attachment
@@ -653,21 +734,11 @@ fun NoteDetailsScreen(
             }
 
             NotesPrimaryButton(
-                text = "Edit Note",
+                text = "Edit note",
                 onClick = onEditClick
             )
 
-            AmicaSecondaryButton(
-                onClick = onDeleteClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-                contentColor = AmicaCoralDark
-            ) {
-                Text(
-                    text = "Delete Note"
-                )
-            }
+            DeleteNoteButton(onClick = onDeleteClick)
         }
     }
 
@@ -694,98 +765,6 @@ private fun isImageAttachment(attachment: NoteAttachment): Boolean {
     val hasExt = extensions.any { ext -> name.contains(ext) || uri.contains(ext) || onlineUrl.contains(ext) }
 
     return hasExt || uri.contains("image") || uri.contains("photo") || name.contains("image") || name.contains("photo") || name.contains("img")
-}
-
-// ---------------------------------------------------------
-// ATTACHMENT COMPONENT
-// ---------------------------------------------------------
-
-@Composable
-private fun AttachmentRow(
-    attachment: NoteAttachment,
-    onOpen: () -> Unit,
-    onRemove: (() -> Unit)? = null
-) {
-    AmicaCardSurface(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = attachment.name,
-                style = AmicaText.CardTitle
-            )
-
-            if (isImageAttachment(attachment)) {
-                val file = remember(attachment.uri) {
-                    try {
-                        val parsed = Uri.parse(attachment.uri)
-                        if (parsed.scheme == "file") {
-                            File(parsed.path ?: "")
-                        } else null
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-
-                if (file != null && file.exists()) {
-                    val bitmap = remember(file.absolutePath) {
-                        try {
-                            BitmapFactory.decodeFile(file.absolutePath)
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = attachment.name,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        val model = if (!attachment.onlineUrl.isNullOrBlank()) attachment.onlineUrl else Uri.parse(attachment.uri)
-                        AsyncImage(
-                            model = model,
-                            contentDescription = attachment.name,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                } else {
-                    val model = if (!attachment.onlineUrl.isNullOrBlank()) attachment.onlineUrl else Uri.parse(attachment.uri)
-                    AsyncImage(
-                        model = model,
-                        contentDescription = attachment.name,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                AmicaTextButton(onClick = onOpen) {
-                    Text("View File")
-                }
-
-                if (onRemove != null) {
-                    AmicaTextButton(onClick = onRemove) {
-                        Text("Remove")
-                    }
-                }
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------
@@ -942,35 +921,6 @@ private fun DiscardChangesDialog(
 // ---------------------------------------------------------
 
 @Composable
-private fun NotesSectionTitle(text: String) {
-    AmicaSectionTitle(text)
-}
-
-@Composable
-private fun NotesSupportingText(text: String) {
-    AmicaSubtitle(text)
-}
-
-@Composable
-private fun EmptyNotesCard(
-    title: String,
-    message: String
-) {
-    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = AmicaText.CardTitle
-            )
-            NotesSupportingText(message)
-        }
-    }
-}
-
-@Composable
 private fun NotesPrimaryButton(
     text: String,
     onClick: () -> Unit
@@ -987,21 +937,8 @@ private fun NotesPrimaryButton(
     }
 }
 
-@Composable
-private fun NotesSecondaryButton(
-    text: String,
-    onClick: () -> Unit
-) {
-    AmicaSecondaryButton(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-    ) {
-        Text(
-            text = text
-        )
-    }
+private fun formatDate(value: Long): String {
+    return DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(value))
 }
 
 private fun formatTimestamp(value: Long): String {
@@ -1088,6 +1025,7 @@ private fun ChecklistEditor(
 private fun NotesScreenLayout(
     title: String,
     onBackClick: () -> Unit,
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     AmicaScreen(
@@ -1095,6 +1033,7 @@ private fun NotesScreenLayout(
     ) {
         AmicaTopBar(
             title = title,
+            subtitle = subtitle,
             onBack = onBackClick
         )
 
@@ -1181,12 +1120,20 @@ private val previewNote = NoteEntry(
     )
 )
 
-@Preview(name = "Notes", showBackground = true, widthDp = 412, heightDp = 892)
+@Preview(name = "Notes", showBackground = true, widthDp = 412, heightDp = 1100)
 @Composable
 private fun NotesListPreview() {
     AndroidAppTheme {
         NotesListScreen(
-            notes = listOf(previewNote),
+            notes = listOf(
+                previewNote,
+                previewNote.copy(
+                    id = 2L,
+                    title = "Landlord call",
+                    content = "Asked about changing the locks.",
+                    attachments = emptyList()
+                )
+            ),
             searchQuery = "",
             onSearchChange = {},
             onBackClick = {},
@@ -1197,7 +1144,7 @@ private fun NotesListPreview() {
     }
 }
 
-@Preview(name = "Edit note", showBackground = true, widthDp = 412, heightDp = 1200)
+@Preview(name = "Edit note", showBackground = true, widthDp = 412, heightDp = 1000)
 @Composable
 private fun NoteEditorPreview() {
     AndroidAppTheme {
