@@ -5,38 +5,51 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.SupportHotline
 import com.example.androidapp.data.SupportHotlineRepository
 import com.example.androidapp.data.toFriendlyFirestoreMessage
+import com.example.androidapp.ui.components.AmicaLoading
 import com.example.androidapp.ui.components.AmicaPrimaryButton
-import com.example.androidapp.ui.components.AmicaDangerButton
-import com.example.androidapp.ui.components.AmicaSecondaryButton
-import com.example.androidapp.ui.components.AmicaTextButton
-import com.example.androidapp.ui.components.AmicaCardSurface
-import com.example.androidapp.ui.components.AmicaTextField
 import com.example.androidapp.ui.components.AmicaScreen
-import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.theme.AmicaBurntOrange
+import com.example.androidapp.ui.theme.AmicaCream
+import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 internal fun MySupportHotlinesSection(
     uid: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onQuickExit: () -> Unit
 ) {
     key(uid) {
-        MySupportHotlinesContent(uid, onQuickExit)
+        MySupportHotlinesContent(uid, expanded, onExpandedChange, onQuickExit)
     }
 }
 
 @Composable
 private fun MySupportHotlinesContent(
     uid: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onQuickExit: () -> Unit
 ) {
     val repository = remember { SupportHotlineRepository() }
@@ -76,16 +89,15 @@ private fun MySupportHotlinesContent(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    HotlinesCard(
+        count = if (loading || loadError != null) null else hotlines.size,
+        expanded = expanded,
+        onExpandedChange = onExpandedChange
     ) {
         Text(
-            "My support hotlines",
-            style = MaterialTheme.typography.titleLarge
+            text = "Save hotline names and numbers for your own reference.",
+            style = AmicaText.Subtitle
         )
-
-        Text("Save hotline names and numbers for your own reference.")
 
         if (adding) {
             HotlineEditor(
@@ -110,40 +122,97 @@ private fun MySupportHotlinesContent(
 
         when {
             loading -> {
-                CircularProgressIndicator()
-                Text("Loading your hotlines…")
+                HotlinesLoading()
             }
 
             loadError != null -> {
-                Text(
-                    loadError.orEmpty(),
-                    color = MaterialTheme.colorScheme.error
+                HotlinesError(
+                    message = loadError.orEmpty(),
+                    onRetry = { retry++ }
                 )
-                AmicaTextButton(onClick = { retry++ }) {
-                    Text("Retry")
-                }
             }
 
             hotlines.isEmpty() -> {
-                Text("You haven’t added any hotlines yet.")
+                HotlinesEmpty()
             }
 
             else -> {
                 hotlines.forEach { hotline ->
                     key(hotline.id) {
                         SavedHotlineCard(
-                            uid = uid,
                             hotline = hotline,
-                            repository = repository,
+                            onUpdate = { name, phone, notes, complete ->
+                                repository.updateHotline(
+                                    uid = uid,
+                                    hotlineId = hotline.id,
+                                    name = name,
+                                    phoneNumber = phone,
+                                    notes = notes,
+                                    onResult = complete
+                                )
+                            },
+                            onDelete = { complete ->
+                                repository.deleteHotline(
+                                    uid = uid,
+                                    hotlineId = hotline.id,
+                                    onResult = complete
+                                )
+                            },
                             onQuickExit = onQuickExit
                         )
                     }
                 }
             }
         }
-
-        HorizontalDivider()
     }
+}
+
+/** [count] is null until the hotlines have loaded. */
+@Composable
+private fun HotlinesCard(
+    count: Int?,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    CollapsibleCard(
+        title = if (count == null) {
+            "My support hotlines"
+        } else {
+            "My support hotlines · $count"
+        },
+        icon = Icons.Outlined.Phone,
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        content = content
+    )
+}
+
+@Composable
+private fun HotlinesLoading() {
+    AmicaLoading(text = "Loading your hotlines…")
+}
+
+@Composable
+private fun HotlinesError(
+    message: String,
+    onRetry: () -> Unit
+) {
+    Text(
+        message,
+        color = MaterialTheme.colorScheme.error
+    )
+    AmicaTextButton(onClick = onRetry) {
+        Text("Retry")
+    }
+}
+
+@Composable
+private fun HotlinesEmpty() {
+    Text(
+        text = "You haven’t added any hotlines yet.",
+        style = AmicaText.Subtitle
+    )
 }
 
 @Composable
@@ -174,9 +243,9 @@ private fun HotlineEditor(
         onDispose { active.value = false }
     }
 
-    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
+    ResourceCard(fill = AmicaCream) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -228,33 +297,45 @@ private fun HotlineEditor(
                 Text("Saving… An internet connection is required.")
             }
 
-            AmicaPrimaryButton(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !saving,
-                onClick = {
-                    saving = true
-                    error = null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AmicaPrimaryButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    enabled = !saving,
+                    onClick = {
+                        saving = true
+                        error = null
 
-                    onSave(name, phone, notes) { result ->
-                        if (active.value) {
-                            saving = false
-                            result.onSuccess {
-                                onSaved()
-                            }.onFailure {
-                                error = hotlineErrorMessage(it)
+                        onSave(name, phone, notes) { result ->
+                            if (active.value) {
+                                saving = false
+                                result.onSuccess {
+                                    onSaved()
+                                }.onFailure {
+                                    error = hotlineErrorMessage(it)
+                                }
                             }
                         }
                     }
+                ) {
+                    Text(if (saving) "Saving…" else "Save hotline")
                 }
-            ) {
-                Text(if (saving) "Saving…" else "Save hotline")
-            }
 
-            AmicaTextButton(
-                enabled = !saving,
-                onClick = onCancel
-            ) {
-                Text("Cancel")
+                AmicaSecondaryButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    enabled = !saving,
+                    onClick = onCancel
+                ) {
+                    Text("Cancel")
+                }
             }
         }
     }
@@ -262,9 +343,14 @@ private fun HotlineEditor(
 
 @Composable
 private fun SavedHotlineCard(
-    uid: String,
     hotline: SupportHotline,
-    repository: SupportHotlineRepository,
+    onUpdate: (
+        String,
+        String,
+        String,
+        (Result<Unit>) -> Unit
+    ) -> Unit,
+    onDelete: ((Result<Unit>) -> Unit) -> Unit,
     onQuickExit: () -> Unit
 ) {
     val context = LocalContext.current
@@ -294,22 +380,13 @@ private fun SavedHotlineCard(
             initialPhone = hotline.phoneNumber,
             initialNotes = hotline.notes,
             onCancel = { editing = false },
-            onSave = { name, phone, notes, complete ->
-                repository.updateHotline(
-                    uid = uid,
-                    hotlineId = hotline.id,
-                    name = name,
-                    phoneNumber = phone,
-                    notes = notes,
-                    onResult = complete
-                )
-            },
+            onSave = onUpdate,
             onSaved = { editing = false }
         )
     } else {
-        AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
+        ResourceCard(fill = AmicaCream) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
@@ -323,21 +400,23 @@ private fun SavedHotlineCard(
                     Text(hotline.notes)
                 }
 
-                AmicaSecondaryButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !deleting,
-                    onClick = {
-                        pendingAction = "dial"
-                        actionError = null
-                    }
-                ) {
-                    Text("Open dialler")
-                }
-
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AmicaTextButton(
+                    AmicaSecondaryButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = !deleting,
+                        onClick = {
+                            pendingAction = "dial"
+                            actionError = null
+                        }
+                    ) {
+                        Text("Open dialler")
+                    }
+
+                    IconButton(
                         enabled = !deleting,
                         onClick = {
                             pendingAction = null
@@ -345,17 +424,25 @@ private fun SavedHotlineCard(
                             editing = true
                         }
                     ) {
-                        Text("Edit")
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit ${hotline.name}",
+                            tint = AmicaTeal
+                        )
                     }
 
-                    AmicaTextButton(
+                    IconButton(
                         enabled = !deleting,
                         onClick = {
                             pendingAction = "delete"
                             actionError = null
                         }
                     ) {
-                        Text("Delete")
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Delete ${hotline.name}",
+                            tint = AmicaBurntOrange
+                        )
                     }
                 }
 
@@ -364,22 +451,25 @@ private fun SavedHotlineCard(
                         HorizontalDivider()
 
                         Text(
-                            "Open the phone dialler?",
-                            style = MaterialTheme.typography.titleMedium
+                            text = "Open the phone dialler?",
+                            style = AmicaText.CardTitle,
+                            fontWeight = FontWeight.Bold
                         )
 
-                        Text(
-                            "This opens another app with the saved number. " +
-                                    "No call is placed automatically. D.E.A.L.S. " +
-                                    "will return to WeatherNow and clear any " +
-                                    "unsaved forms on this page."
-                        )
+                        InfoBox {
+                            Text(
+                                "This opens another app with the saved number. " +
+                                        "No call is placed automatically. D.E.A.L.S. " +
+                                        "will return to WeatherNow and clear any " +
+                                        "unsaved forms on this page."
+                            )
 
-                        Text(
-                            "Privacy protections do not cover the phone app. " +
-                                    "If you place a call, it may appear in your " +
-                                    "call history or phone records."
-                        )
+                            Text(
+                                "Privacy protections do not cover the phone app. " +
+                                        "If you place a call, it may appear in your " +
+                                        "call history or phone records."
+                            )
+                        }
 
                         AmicaPrimaryButton(
                             modifier = Modifier.fillMaxWidth(),
@@ -434,26 +524,26 @@ private fun SavedHotlineCard(
                         HorizontalDivider()
 
                         Text(
-                            "Delete this saved hotline?",
-                            style = MaterialTheme.typography.titleMedium
+                            text = "Delete this saved hotline?",
+                            style = AmicaText.CardTitle,
+                            fontWeight = FontWeight.Bold
                         )
 
-                        Text(
-                            "This removes ${hotline.name} from your " +
-                                    "personal list."
-                        )
+                        InfoBox {
+                            Text(
+                                "This removes ${hotline.name} from your " +
+                                        "personal list."
+                            )
+                        }
 
-                        AmicaDangerButton(
-                            modifier = Modifier.fillMaxWidth(),
+                        ConfirmDeleteButton(
+                            text = if (deleting) "Deleting…" else "Delete hotline",
                             enabled = !deleting,
                             onClick = {
                                 deleting = true
                                 actionError = null
 
-                                repository.deleteHotline(
-                                    uid = uid,
-                                    hotlineId = hotline.id
-                                ) { result ->
+                                onDelete { result ->
                                     if (active.value) {
                                         deleting = false
 
@@ -466,12 +556,7 @@ private fun SavedHotlineCard(
                                     }
                                 }
                             }
-                        ) {
-                            Text(
-                                if (deleting) "Deleting…"
-                                else "Delete hotline"
-                            )
-                        }
+                        )
 
                         AmicaTextButton(
                             enabled = !deleting,
@@ -512,6 +597,71 @@ private fun HotlineEditorPreview() {
                 onSave = { _, _, _, _ -> },
                 onSaved = {}
             )
+        }
+    }
+}
+
+private val previewHotline = SupportHotline(
+    id = "preview",
+    name = "Example line",
+    phoneNumber = "7805550100",
+    notes = "Open evenings."
+)
+
+@Preview(name = "Hotlines: collapsed", showBackground = true, widthDp = 412, heightDp = 160)
+@Composable
+private fun HotlinesCollapsedPreview() {
+    AndroidAppTheme {
+        AmicaScreen(bottomClearance = 16.dp) {
+            Spacer(Modifier.height(16.dp))
+            HotlinesCard(count = 2, expanded = false, onExpandedChange = {}) {
+                HotlinesEmpty()
+            }
+        }
+    }
+}
+
+@Preview(name = "Hotlines: expanded", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun HotlinesExpandedPreview() {
+    AndroidAppTheme {
+        AmicaScreen(bottomClearance = 16.dp) {
+            Spacer(Modifier.height(16.dp))
+            HotlinesCard(count = 2, expanded = true, onExpandedChange = {}) {
+                listOf(
+                    previewHotline,
+                    previewHotline.copy(id = "preview-2", name = "Second line", notes = "")
+                ).forEach { hotline ->
+                    SavedHotlineCard(
+                        hotline = hotline,
+                        onUpdate = { _, _, _, _ -> },
+                        onDelete = {},
+                        onQuickExit = {}
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Hotlines: states", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun HotlinesStatesPreview() {
+    AndroidAppTheme {
+        AmicaScreen(
+            bottomClearance = 16.dp,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Spacer(Modifier.height(1.dp))
+            HotlinesCard(count = null, expanded = true, onExpandedChange = {}) {
+                HotlinesLoading()
+            }
+            HotlinesCard(count = null, expanded = true, onExpandedChange = {}) {
+                HotlinesError("No connection. Please try again.", onRetry = {})
+            }
+            HotlinesCard(count = 0, expanded = true, onExpandedChange = {}) {
+                HotlinesEmpty()
+            }
         }
     }
 }
