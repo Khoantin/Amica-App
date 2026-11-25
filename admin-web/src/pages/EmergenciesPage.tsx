@@ -11,6 +11,7 @@ import {
   Legend,
 } from "recharts";
 import { functions } from "../lib/firebase";
+import { triggerSlices, type TriggerCounts, type TriggerSlice } from "../lib/emergencyTriggers";
 import StatCard from "../components/StatCard";
 
 type EmergencyStats = {
@@ -18,10 +19,7 @@ type EmergencyStats = {
   startedLast7Days: number;
   startedLast30Days: number;
   cancelledLast30Days: number;
-  byTrigger: {
-    emergency_button: number;
-    voice_duress: number;
-  };
+  byTrigger?: TriggerCounts;
   generatedAtMillis: number;
 };
 
@@ -31,6 +29,16 @@ const COLORS = {
   peach: "#E7B5A5",
   muted: "#526661",
   red: "#A93E2D",
+};
+
+// Slice, tile background and tile number. Chosen so neighbouring slices stay
+// distinct with colour-blind vision.
+const TRIGGER_COLORS: Record<TriggerSlice["key"], { slice: string; tile: string; text: string }> = {
+  emergency_button: { slice: COLORS.mediumGreen, tile: "#F3F8F5", text: COLORS.mediumGreen },
+  voice_duress: { slice: COLORS.peach, tile: "#FFF1EB", text: "#934B38" },
+  cover_gesture: { slice: "#C2703D", tile: "#FBF0E6", text: "#8A4B20" },
+  check_in_timer: { slice: "#6F9FB0", tile: "#EEF5F8", text: "#2F6175" },
+  other: { slice: "#C9C2BD", tile: "#F5F2F0", text: COLORS.muted },
 };
 
 const getEmergencyStats = httpsCallable<
@@ -98,27 +106,8 @@ export default function EmergenciesPage() {
   ];
 
   const triggerData = stats
-    ? [
-        {
-          name: "Emergency Button",
-          value: stats.byTrigger.emergency_button,
-        },
-        {
-          name: "Voice Duress",
-          value: stats.byTrigger.voice_duress,
-        },
-      ]
+    ? triggerSlices(stats.byTrigger, stats.startedLast30Days)
     : [];
-
-  const totalTriggers = triggerData.reduce(
-    (sum, item) => sum + item.value,
-    0
-  );
-
-  const percentage = (value: number) =>
-    totalTriggers > 0
-      ? ((value / totalTriggers) * 100).toFixed(1)
-      : "0.0";
 
   return (
     <main className="admin-page">
@@ -161,7 +150,7 @@ export default function EmergenciesPage() {
               last 30 days.
             </p>
 
-            {totalTriggers > 0 ? (
+            {triggerData.length > 0 ? (
               <>
                 <div className="admin-chart">
                   <ResponsiveContainer
@@ -180,8 +169,9 @@ export default function EmergenciesPage() {
                         nameKey="name"
                         stroke="none"
                       >
-                        <Cell fill={COLORS.mediumGreen} />
-                        <Cell fill={COLORS.peach} />
+                        {triggerData.map(({ key }) => (
+                          <Cell key={key} fill={TRIGGER_COLORS[key].slice} />
+                        ))}
                       </Pie>
 
                       <Tooltip />
@@ -198,81 +188,44 @@ export default function EmergenciesPage() {
                     marginTop: 10,
                   }}
                 >
-                  <div
-                    style={{
-                      background: "#F3F8F5",
-                      borderRadius: 12,
-                      padding: 16,
-                    }}
-                  >
-                    <p
+                  {triggerData.map(({ key, name, value, percentage }) => (
+                    <div
+                      key={key}
                       style={{
-                        fontSize: 12,
-                        margin: "0 0 8px",
+                        background: TRIGGER_COLORS[key].tile,
+                        borderRadius: 12,
+                        padding: 16,
                       }}
                     >
-                      Emergency Button
-                    </p>
+                      <p
+                        style={{
+                          fontSize: 12,
+                          margin: "0 0 8px",
+                        }}
+                      >
+                        {name}
+                      </p>
 
-                    <strong
-                      style={{
-                        fontSize: 25,
-                        color: COLORS.mediumGreen,
-                      }}
-                    >
-                      {percentage(
-                        stats.byTrigger.emergency_button
-                      )}%
-                    </strong>
+                      <strong
+                        style={{
+                          fontSize: 25,
+                          color: TRIGGER_COLORS[key].text,
+                        }}
+                      >
+                        {percentage}%
+                      </strong>
 
-                    <p
-                      style={{
-                        color: COLORS.muted,
-                        fontSize: 12,
-                        marginBottom: 0,
-                      }}
-                    >
-                      {stats.byTrigger.emergency_button} events
-                    </p>
-                  </div>
-
-                  <div
-                    style={{
-                      background: "#FFF1EB",
-                      borderRadius: 12,
-                      padding: 16,
-                    }}
-                  >
-                    <p
-                      style={{
-                        fontSize: 12,
-                        margin: "0 0 8px",
-                      }}
-                    >
-                      Voice Duress
-                    </p>
-
-                    <strong
-                      style={{
-                        fontSize: 25,
-                        color: "#934B38",
-                      }}
-                    >
-                      {percentage(
-                        stats.byTrigger.voice_duress
-                      )}%
-                    </strong>
-
-                    <p
-                      style={{
-                        color: COLORS.muted,
-                        fontSize: 12,
-                        marginBottom: 0,
-                      }}
-                    >
-                      {stats.byTrigger.voice_duress} events
-                    </p>
-                  </div>
+                      <p
+                        style={{
+                          color: COLORS.muted,
+                          fontSize: 12,
+                          marginBottom: 0,
+                        }}
+                      >
+                        {value} events
+                      </p>
+                    </div>
+                  ))}
                 </div>
               </>
             ) : (
