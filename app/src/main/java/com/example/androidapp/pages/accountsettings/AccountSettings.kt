@@ -60,6 +60,7 @@ import com.example.androidapp.ui.components.AmicaTopBar
 import com.example.androidapp.ui.components.AmicaSectionTitle
 import com.example.androidapp.ui.components.AmicaRow
 import com.example.androidapp.ui.components.AmicaSwitchRow
+import com.example.androidapp.ui.theme.AmicaMutedInk
 
 
 // ---------------------------------------------------------
@@ -854,7 +855,7 @@ fun AccountInformationDialog(
 
                 Text(
                     text = "Cancel",
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = AmicaMutedInk
                 )
             }
         }
@@ -1016,7 +1017,7 @@ fun ChangePasscodeDialog(
 
                 Text(
                     text = "Cancel",
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = AmicaMutedInk
                 )
             }
         }

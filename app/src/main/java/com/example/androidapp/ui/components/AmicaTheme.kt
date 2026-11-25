@@ -6,10 +6,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.androidapp.ui.theme.AmicaCream
-import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaPeach
 import com.example.androidapp.ui.theme.AmicaSurface
 import com.example.androidapp.ui.theme.AmicaTeal
@@ -36,7 +33,7 @@ private val ScopedShapes = Shapes(
     small = AmicaShapes.Field,
     medium = AmicaShapes.Card,
     large = AmicaShapes.Card,
-    extraLarge = RoundedCornerShape(24.dp)
+    extraLarge = AmicaShapes.Dialog
 )
 
 /**
@@ -50,7 +47,6 @@ private val ScopedShapes = Shapes(
 fun AmicaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
-            tertiary = AmicaMutedInk,
             secondaryContainer = AmicaPeach,
             onSecondaryContainer = AmicaTeal,
             surfaceTint = Color.Transparent,
