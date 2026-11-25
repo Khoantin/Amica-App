@@ -53,23 +53,25 @@ fun AmicaScreen(
     bottomClearance: Dp = AmicaDimens.QuickExitClearance,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = AmicaCream,
-        contentColor = AmicaInk
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .then(
-                    if (scrollable) Modifier.verticalScroll(scrollState) else Modifier
-                )
-                .padding(horizontal = AmicaDimens.ScreenGutter)
-                .padding(bottom = bottomClearance),
-            verticalArrangement = verticalArrangement,
-            content = content
-        )
+    AmicaTheme {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = AmicaCream,
+            contentColor = AmicaInk
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .then(
+                        if (scrollable) Modifier.verticalScroll(scrollState) else Modifier
+                    )
+                    .padding(horizontal = AmicaDimens.ScreenGutter)
+                    .padding(bottom = bottomClearance),
+                verticalArrangement = verticalArrangement,
+                content = content
+            )
+        }
     }
 }
 

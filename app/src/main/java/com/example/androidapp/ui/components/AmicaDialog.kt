@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.window.DialogProperties
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.theme.AmicaCream
@@ -25,21 +26,50 @@ fun AmicaDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null
 ) {
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismissRequest,
-        shape = AmicaShapes.Dialog,
-        containerColor = AmicaCream,
-        titleContentColor = AmicaTeal,
-        textContentColor = AmicaInk,
         title = {
             PrivacyDialogFocus()
-            Text(title, style = AmicaText.DialogTitle)
+            Text(title)
         },
         text = content,
         confirmButton = confirmButton,
         dismissButton = dismissButton
     )
+}
+
+/**
+ * Slot version for dialogs that already carry their own privacy hooks. It only
+ * changes how the dialog looks.
+ */
+@Composable
+fun AmicaAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    properties: DialogProperties = DialogProperties()
+) {
+    AmicaTheme {
+        AlertDialog(
+            modifier = modifier,
+            onDismissRequest = onDismissRequest,
+            shape = AmicaShapes.Dialog,
+            containerColor = AmicaCream,
+            titleContentColor = AmicaTeal,
+            textContentColor = AmicaInk,
+            icon = icon,
+            title = title,
+            text = text,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+            properties = properties
+        )
+    }
 }
 
 @Preview

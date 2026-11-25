@@ -45,6 +45,31 @@ fun AmicaCard(
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    AmicaCardSurface(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
+        enabled = enabled,
+        selected = selected
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AmicaDimens.CardPadding),
+            verticalArrangement = verticalArrangement,
+            content = content
+        )
+    }
+}
+
+/** The card without its padding, for content that lays itself out. */
+@Composable
+fun AmicaCardSurface(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val colors = CardDefaults.cardColors(
         containerColor = if (selected) AmicaPeach else AmicaSurface,
         contentColor = AmicaInk,
@@ -56,33 +81,24 @@ fun AmicaCard(
     } else {
         AmicaHairline
     }
-    val body: @Composable ColumnScope.() -> Unit = {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(AmicaDimens.CardPadding),
-            verticalArrangement = verticalArrangement,
-            content = content
-        )
-    }
 
     if (onClick != null) {
         Card(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier,
             shape = AmicaShapes.Card,
             colors = colors,
             border = border,
-            content = body
+            content = content
         )
     } else {
         Card(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier,
             shape = AmicaShapes.Card,
             colors = colors,
             border = border,
-            content = body
+            content = content
         )
     }
 }
