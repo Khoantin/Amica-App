@@ -280,6 +280,7 @@ fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: 
             val kind = when (alert.triggerType) {
                 AlertTrigger.VOICE_DURESS -> "Voice alert"
                 AlertTrigger.COVER_GESTURE -> "Cover alert"
+                AlertTrigger.CHECK_IN -> "Check-in alert"
                 else -> "Alert"
             }
             Card(
