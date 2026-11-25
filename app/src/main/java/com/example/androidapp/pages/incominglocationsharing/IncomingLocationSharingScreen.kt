@@ -1,7 +1,5 @@
 package com.example.androidapp.pages.incominglocationsharing
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.safeDrawingPadding
 
 import android.content.Intent
 import android.net.Uri
@@ -15,16 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,11 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.androidapp.data.IncomingLocationShare
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -61,6 +51,16 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import java.text.DateFormat
 import java.util.Locale
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.theme.AmicaTeal
+import com.example.androidapp.ui.theme.AmicaPeach
+import com.example.androidapp.ui.theme.AmicaCream
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 
 @Composable
@@ -75,67 +75,23 @@ fun IncomingLocationSharingScreen(
         viewModel.uiState
 
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = 24.dp,
-                end = 24.dp,
-                top = 8.dp,
-                bottom = 96.dp
-            )
-    ) {
-
-        Spacer(
-            modifier =
-                Modifier.height(12.dp)
-        )
+    IncomingLocationSharingContent(
+        state = state,
+        onBackClick = onBackClick
+    )
+}
 
 
-        TextButton(
-            onClick = onBackClick,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text("Back")
-        }
-
-
-        Text(
-            text =
-                "Incoming Locations",
-
-            fontSize =
-                30.sp,
-
-            fontWeight =
-                FontWeight.Bold,
-
-            color =
-                MaterialTheme
-                    .colorScheme
-                    .primary
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(6.dp)
-        )
-
-
-        Text(
-            text =
-                "View live locations currently shared with you.",
-
-            fontSize =
-                15.sp,
-
-            color =
-                MaterialTheme
-                    .colorScheme
-                    .onSurfaceVariant
+@Composable
+private fun IncomingLocationSharingContent(
+    state: IncomingLocationSharingUiState,
+    onBackClick: () -> Unit
+) {
+    AmicaScreen {
+        AmicaTopBar(
+            title = "Incoming Locations",
+            subtitle = "View live locations currently shared with you.",
+            onBack = onBackClick
         )
 
 
@@ -206,22 +162,9 @@ fun IncomingLocationSharingScreen(
 
             state.shares.isEmpty() -> {
 
-                Card(
+                AmicaCardSurface(
                     modifier =
-                        Modifier.fillMaxWidth(),
-
-                    shape =
-                        RoundedCornerShape(
-                            20.dp
-                        ),
-
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor =
-                                MaterialTheme
-                                    .colorScheme
-                                    .surfaceVariant
-                        )
+                        Modifier.fillMaxWidth()
                 ) {
 
                     Column(
@@ -258,12 +201,7 @@ fun IncomingLocationSharingScreen(
                         Text(
                             text =
                                 "No active locations",
-
-                            fontSize =
-                                18.sp,
-
-                            fontWeight =
-                                FontWeight.Bold
+                            style = AmicaText.Section
                         )
 
 
@@ -278,14 +216,7 @@ fun IncomingLocationSharingScreen(
                         Text(
                             text =
                                 "When someone shares their live location with you, it will appear here.",
-
-                            fontSize =
-                                14.sp,
-
-                            color =
-                                MaterialTheme
-                                    .colorScheme
-                                    .onSurfaceVariant
+                            style = AmicaText.Subtitle
                         )
                     }
                 }
@@ -312,14 +243,6 @@ fun IncomingLocationSharingScreen(
                     }
             }
         }
-
-
-        Spacer(
-            modifier =
-                Modifier.height(
-                    32.dp
-                )
-        )
     }
 }
 
@@ -437,28 +360,9 @@ private fun LiveLocationShareCard(
         }
 
 
-    Card(
+    AmicaCardSurface(
         modifier =
-            Modifier.fillMaxWidth(),
-
-        shape =
-            RoundedCornerShape(
-                24.dp
-            ),
-
-        elevation =
-            CardDefaults.cardElevation(
-                defaultElevation =
-                    3.dp
-            ),
-
-        colors =
-            CardDefaults.cardColors(
-                containerColor =
-                    MaterialTheme
-                        .colorScheme
-                        .surface
-            )
+            Modifier.fillMaxWidth()
     ) {
 
         Column(
@@ -498,17 +402,7 @@ private fun LiveLocationShareCard(
                     Text(
                         text =
                             "$senderName's Location",
-
-                        fontSize =
-                            21.sp,
-
-                        fontWeight =
-                            FontWeight.Bold,
-
-                        color =
-                            MaterialTheme
-                                .colorScheme
-                                .onSurface
+                        style = AmicaText.Section
                     )
 
 
@@ -542,14 +436,7 @@ private fun LiveLocationShareCard(
                         Text(
                             text =
                                 "Live location",
-
-                            fontSize =
-                                14.sp,
-
-                            color =
-                                MaterialTheme
-                                    .colorScheme
-                                    .onSurfaceVariant
+                            style = AmicaText.Subtitle
                         )
                     }
                 }
@@ -562,9 +449,7 @@ private fun LiveLocationShareCard(
                         ),
 
                     color =
-                        Color(
-                            0xFFE7F6EC
-                        )
+                        AmicaPeach
                 ) {
 
                     Row(
@@ -585,9 +470,7 @@ private fun LiveLocationShareCard(
                                         CircleShape
                                     )
                                     .background(
-                                        Color(
-                                            0xFF1F9D55
-                                        )
+                                        AmicaTeal
                                     )
                                     .padding(
                                         4.dp
@@ -606,17 +489,9 @@ private fun LiveLocationShareCard(
                         Text(
                             text =
                                 "LIVE",
-
-                            fontSize =
-                                12.sp,
-
-                            fontWeight =
-                                FontWeight.Bold,
-
                             color =
-                                Color(
-                                    0xFF14783F
-                                )
+                                AmicaTeal,
+                            style = AmicaText.Caption
                         )
                     }
                 }
@@ -733,14 +608,7 @@ private fun LiveLocationShareCard(
                                     }"
                                 }
                                 ?: "Updating location...",
-
-                        fontSize =
-                            14.sp,
-
-                        color =
-                            MaterialTheme
-                                .colorScheme
-                                .onSurfaceVariant
+                        style = AmicaText.Subtitle
                     )
                 }
 
@@ -763,9 +631,7 @@ private fun LiveLocationShareCard(
                         ),
 
                     color =
-                        MaterialTheme
-                            .colorScheme
-                            .surfaceVariant
+                        AmicaCream
                 ) {
 
                     Row(
@@ -789,14 +655,7 @@ private fun LiveLocationShareCard(
                             Text(
                                 text =
                                     "Coordinates",
-
-                                fontSize =
-                                    12.sp,
-
-                                color =
-                                    MaterialTheme
-                                        .colorScheme
-                                        .onSurfaceVariant
+                                style = AmicaText.Caption
                             )
 
 
@@ -823,12 +682,7 @@ private fun LiveLocationShareCard(
                                             share.longitude
                                         )
                                     }",
-
-                                fontSize =
-                                    14.sp,
-
-                                fontWeight =
-                                    FontWeight.Medium
+                                style = AmicaText.Label
                             )
                         }
 
@@ -857,7 +711,7 @@ private fun LiveLocationShareCard(
                 )
 
 
-                Button(
+                AmicaPrimaryButton(
                     onClick = {
 
                         val uri =
@@ -877,26 +731,8 @@ private fun LiveLocationShareCard(
                             intent
                         )
                     },
-
-                    modifier =
-                        Modifier
+                    modifier = Modifier
                             .fillMaxWidth()
-                            .height(
-                                52.dp
-                            ),
-
-                    shape =
-                        RoundedCornerShape(
-                            16.dp
-                        ),
-
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor =
-                                MaterialTheme
-                                    .colorScheme
-                                    .primary
-                        )
                 ) {
 
                     Icon(
@@ -918,16 +754,22 @@ private fun LiveLocationShareCard(
 
                     Text(
                         text =
-                            "Open in Google Maps",
-
-                        fontSize =
-                            15.sp,
-
-                        fontWeight =
-                            FontWeight.SemiBold
+                            "Open in Google Maps"
                     )
                 }
             }
         }
+    }
+}
+
+
+@Preview(name = "Incoming locations, none", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun IncomingLocationSharingPreview() {
+    AndroidAppTheme {
+        IncomingLocationSharingContent(
+            state = IncomingLocationSharingUiState(isLoading = false),
+            onBackClick = {}
+        )
     }
 }
