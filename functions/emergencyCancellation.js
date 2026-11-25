@@ -1,6 +1,15 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
+const {pushToRecipients} = require("./emergencyPush");
+
+// Voice events count only when sendEmergencyInAppAlert made them: events older
+// apps wrote directly have no selectedContactIds and no notifications to update.
+function cancellable(event) {
+  const trigger = event.get("triggerType");
+  return trigger === "emergency_button" || trigger === "cover_gesture" || trigger === "check_in_timer" ||
+    (trigger === "voice_duress" && Array.isArray(event.get("selectedContactIds")));
+}
 
 function validDocumentId(value) {
   return typeof value === "string" && value.length > 0 &&
@@ -23,15 +32,16 @@ exports.cancelEmergencyInAppAlert = onCall(
     const eventId = input.eventId;
     const db = getFirestore();
     const eventRef = db.collection("emergencyEvents").doc(eventId);
+    let outcome;
     try {
-      return await db.runTransaction(async (transaction) => {
+      outcome = await db.runTransaction(async (transaction) => {
         const event = await transaction.get(eventRef);
         // Use the same denial for absent and non-owned events.
         if (!event.exists || event.get("ownerId") !== uid) {
           throw new HttpsError("permission-denied", "You can only cancel your own alert.");
         }
-        if (event.get("triggerType") !== "emergency_button") {
-          throw new HttpsError("failed-precondition", "This service only cancels emergency-button alerts.");
+        if (!cancellable(event)) {
+          throw new HttpsError("failed-precondition", "This service can't cancel this kind of alert.");
         }
         const status = event.get("status");
         if (status !== "active" && status !== "cancelled") {
@@ -70,15 +80,22 @@ exports.cancelEmergencyInAppAlert = onCall(
             transaction.update(notification.ref, {status: "cancelled", cancelledAt});
           }
         }
-        return {
+        return {recipients, result: {
           eventId, state: "cancelled", inAppRecordCount: recipients.length,
           alreadyCancelled: status === "cancelled",
-        };
+        }};
       });
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Emergency alert cancellation failed.", {code: String(error.code || "unknown")});
       throw new HttpsError("internal", "Could not confirm cancellation. Retry cancelling the same alert.");
     }
+
+    // Best effort, and only when this call cancelled the alert.
+    if (!outcome.result.alreadyCancelled) {
+      await pushToRecipients({recipients: outcome.recipients, eventId, type: "emergency_cancelled",
+        statusField: "cancelPushStatus", timeField: "cancelPushedAt"}).catch(() => {});
+    }
+    return outcome.result;
   }
 );

@@ -62,6 +62,36 @@ class AuthRepository(
             .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
+    val isEmailVerified: Boolean
+        get() = auth.currentUser?.isEmailVerified == true
+
+    /**
+     * Reloads the user, then forces a new ID token so Cloud Functions see
+     * email_verified right away instead of after the hourly token refresh.
+     * Succeeds with the reloaded verified state.
+     */
+    fun refreshEmailVerification(onResult: (Result<Boolean>) -> Unit) {
+        val user = auth.currentUser
+        if (user == null) {
+            onResult(Result.failure(IllegalStateException("Not signed in")))
+            return
+        }
+        user.reload()
+            .continueWithTask { reload ->
+                reload.exception?.let { throw it }
+                user.getIdToken(true)
+            }
+            .addOnSuccessListener {
+                // Ignore a result for an account that signed out meanwhile.
+                if (auth.currentUser?.uid != user.uid) {
+                    onResult(Result.failure(IllegalStateException("Account changed")))
+                } else {
+                    onResult(Result.success(user.isEmailVerified))
+                }
+            }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun sendVerificationEmail(onResult: (Result<Unit>) -> Unit) {
         val user = auth.currentUser
         if (user == null) {

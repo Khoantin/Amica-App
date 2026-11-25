@@ -1,139 +1,251 @@
 package com.example.androidapp.pages.emergency
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.androidapp.data.EmergencyAlertRepository
+import com.example.androidapp.data.EmergencyLiveRepository
 import com.example.androidapp.data.EmergencyLocationSnapshot
+import com.example.androidapp.data.InboxAlert
+import com.example.androidapp.data.toEmergencyResponseMessage
+import com.example.androidapp.pages.admin.CardPadding
+import com.example.androidapp.pages.admin.CardShape
+import com.example.androidapp.pages.admin.QuickExitClearance
+import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.Source
-import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class EmergencyInboxItem(
-    val id: String,
-    val message: String,
-    val createdAt: Date?,
-    val read: Boolean,
-    val location: EmergencyLocationSnapshot?,
-    val locationInvalid: Boolean,
-    val status: String?,
-    val cancelledAt: Date?
-)
+// "seen" is reported once per alert per app session, per account.
+private object SeenReports {
+    val reported = mutableSetOf<String>()
+}
 
 @Composable
 fun EmergencyInboxScreen(onBack: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
-    val db = remember { FirebaseFirestore.getInstance() }
-    var items by remember { mutableStateOf<List<EmergencyInboxItem>>(emptyList()) }
+    val repository = remember { EmergencyLiveRepository() }
+    var uid by remember { mutableStateOf<String?>(null) }
+    var items by remember { mutableStateOf<List<InboxAlert>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var reload by remember { mutableStateOf(0) }
 
-    DisposableEffect(auth, db, reload) {
-        var disposed = false
-        var requestVersion = 0
+    DisposableEffect(auth) {
+        var registration: com.google.firebase.firestore.ListenerRegistration? = null
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            val version = ++requestVersion
-            val uid = firebaseAuth.currentUser?.uid
+            registration?.remove()
+            registration = null
+            val current = firebaseAuth.currentUser?.uid
+            uid = current
             items = emptyList()
             error = null
-            loading = uid != null
-            fun isCurrent(): Boolean = !disposed && version == requestVersion && auth.currentUser?.uid == uid
-            if (uid == null) {
+            loading = current != null
+            if (current == null) {
                 error = "Please sign in to view your emergency alerts."
             } else {
-                db.collection("users").document(uid).collection("emergencyNotifications")
-                    .orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get(Source.SERVER)
-                    .addOnSuccessListener { snapshot ->
-                        if (isCurrent()) {
-                            items = snapshot.documents.map { document ->
-                                val rawLocation = document.get("location")
-                                val location = (rawLocation as? Map<*, *>)?.let { EmergencyLocationSnapshot.fromMap(it) }
-                                EmergencyInboxItem(
-                                    id = document.id,
-                                    message = document.getString("message") ?: "Alert message unavailable.",
-                                    createdAt = document.getTimestamp("createdAt")?.toDate(),
-                                    read = document.getBoolean("read") ?: false,
-                                    location = location,
-                                    locationInvalid = rawLocation != null && location == null,
-                                    status = document.getString("status"),
-                                    cancelledAt = document.getTimestamp("cancelledAt")?.toDate()
-                                )
-                            }
-                            loading = false
-                        }
-                    }.addOnFailureListener {
-                        if (isCurrent()) {
-                            items = emptyList()
-                            loading = false
-                            error = "Unable to load emergency alerts. Check your connection and retry."
-                        }
-                    }
+                registration = repository.listenInbox(current) { result ->
+                    if (auth.currentUser?.uid != current) return@listenInbox
+                    loading = false
+                    result.onSuccess { items = it; error = null }
+                        .onFailure { error = "Unable to load emergency alerts. Check your connection." }
+                }
             }
         }
         auth.addAuthStateListener(listener)
         onDispose {
-            disposed = true
-            requestVersion++
             auth.removeAuthStateListener(listener)
+            registration?.remove()
         }
     }
-    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-    Column(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding()
-            .verticalScroll(rememberScrollState()).padding(20.dp),
+
+    InboxContent(
+        uid = uid,
+        items = items,
+        loading = loading,
+        error = error,
+        onBack = onBack
+    )
+}
+
+@Composable
+private fun InboxContent(
+    uid: String?,
+    items: List<InboxAlert>,
+    loading: Boolean,
+    error: String?,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = QuickExitClearance),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        TextButton(onClick = onBack) { Text("Back") }
-        Text("Emergency inbox", style = MaterialTheme.typography.headlineMedium)
-        Text("Your latest 50 alerts. Tap Refresh to check for new alerts.")
-        Button(onClick = { reload++ }, enabled = !loading) { Text("Refresh") }
+        item {
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
+        }
+        item {
+            Text(
+                "Emergency inbox",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        item { Text("Your latest 50 alerts. New alerts and cancellations appear here automatically.") }
         when {
-            loading -> CircularProgressIndicator()
-            error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            items.isEmpty() -> Text("No emergency alerts yet.")
-            else -> items.forEach { item ->
-                key(item.id) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(if (item.status == "cancelled") "Emergency alert — Cancelled" else "Emergency alert",
-                                style = MaterialTheme.typography.titleMedium)
-                            if (item.status == "cancelled") {
-                                Text("The sender cancelled this alert. This does not confirm that they are safe.")
-                                item.cancelledAt?.let { Text("Cancelled: ${dateFormat.format(it)}") }
-                            } else {
-                                Text(if (item.status == null || item.status == "active")
-                                    "No cancellation recorded in this inbox. Refresh to check for changes."
-                                else "Alert status unavailable. Refresh to check for changes.")
-                            }
-                            Text(item.message)
-                            Text(item.createdAt?.let(dateFormat::format) ?: "Time unavailable",
-                                style = MaterialTheme.typography.bodySmall)
-                            val location = item.location
-                            if (location != null) {
-                                HorizontalDivider()
-                                Text("Location snapshot", style = MaterialTheme.typography.titleSmall)
-                                Text("Device-reported position at the time below. This is not live tracking; the sender may have moved.")
-                                Text(String.format(Locale.US, "Latitude: %.5f\nLongitude: %.5f", location.latitude, location.longitude))
-                                Text("Reported accuracy: about ${location.accuracyMeters.toInt()} m")
-                                Text("Captured: ${dateFormat.format(Date(location.capturedAtMillis))}")
-                            } else {
-                                Text(if (item.locationInvalid) "Location could not be displayed." else "No location attached.")
-                            }
-                        }
-                    }
-                }
+            loading -> item { CircularProgressIndicator() }
+            error != null -> item { Text(error, color = MaterialTheme.colorScheme.error) }
+            items.isEmpty() -> item { Text("No emergency alerts yet.") }
+            else -> items(items, key = { it.eventId }) { alert ->
+                InboxAlertCard(uid = uid, alert = alert)
             }
         }
-        Text("Viewing this inbox does not send a response or confirm that help is on the way.",
-            style = MaterialTheme.typography.bodySmall)
-        Spacer(modifier = Modifier.height(80.dp))
+    }
+}
+
+/** One alert: who, what, when, where, status, and the response buttons. */
+@Composable
+private fun InboxAlertCard(uid: String?, alert: InboxAlert) {
+    val preview = LocalInspectionMode.current
+    // Firebase isn't available in previews.
+    val repository = remember { if (preview) null else EmergencyAlertRepository() }
+    val live = remember { if (preview) null else EmergencyLiveRepository() }
+    var currentResponse by remember(alert.eventId) { mutableStateOf<String?>(null) }
+    var cancelledByServer by remember(alert.eventId) { mutableStateOf(false) }
+    var busy by remember(alert.eventId) { mutableStateOf(false) }
+    var responseError by remember(alert.eventId) { mutableStateOf<String?>(null) }
+    val cancelled = alert.status == "cancelled" || cancelledByServer
+
+    // The recipient's own timeline doc holds their current response.
+    if (live != null && uid != null) {
+        DisposableEffect(alert.eventId, uid) {
+            val registration = live.listenOwnTimeline(alert.eventId, uid) { result ->
+                result.onSuccess { currentResponse = it?.response }
+            }
+            onDispose { registration.remove() }
+        }
+    }
+
+    // Tell the sender it was seen, once per alert per session.
+    LaunchedEffect(alert.eventId, uid, cancelled) {
+        if (repository == null || uid == null || cancelled) return@LaunchedEffect
+        val key = "$uid/${alert.eventId}"
+        if (!SeenReports.reported.add(key)) return@LaunchedEffect
+        repository.respond(alert.eventId, "seen") { result ->
+            result.onSuccess { if (it) cancelledByServer = true }
+                .onFailure { SeenReports.reported.remove(key) }
+        }
+    }
+
+    Card(shape = CardShape, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(CardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Alert from ${EmergencyAlertLogic.displaySenderName(alert.senderName)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() }
+                )
+                AlertStatusChip(if (cancelled) "cancelled" else alert.status ?: "active")
+            }
+            Text(alert.message, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                alert.createdAtMillis?.let { dateTimeFormat.format(Date(it)) } ?: "Time unavailable",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (cancelled) {
+                Text("The sender cancelled this alert. This doesn't confirm that they're safe.")
+                alert.cancelledAtMillis?.let { Text("Cancelled: ${dateTimeFormat.format(Date(it))}") }
+            }
+            LocationBlock(alert.location, alert.locationInvalid)
+            HorizontalDivider()
+            ResponseButtons(
+                current = currentResponse,
+                cancelled = cancelled,
+                busy = busy
+            ) { response ->
+                if (repository == null) return@ResponseButtons
+                busy = true
+                responseError = null
+                repository.respond(alert.eventId, response) { result ->
+                    busy = false
+                    result.onSuccess { wasCancelled ->
+                        if (wasCancelled) cancelledByServer = true else currentResponse = response
+                    }.onFailure { responseError = it.toEmergencyResponseMessage() }
+                }
+            }
+            responseError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun LocationBlock(location: EmergencyLocationSnapshot?, invalid: Boolean) {
+    if (location == null) {
+        Text(
+            if (invalid) "Location could not be displayed." else "No location attached.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        return
+    }
+    Text("Location snapshot", style = MaterialTheme.typography.titleSmall)
+    Text("Device-reported position at the time below. This is not live tracking; the sender may have moved.")
+    Text(String.format(Locale.US, "Latitude: %.5f\nLongitude: %.5f", location.latitude, location.longitude))
+    Text("Reported accuracy: about ${location.accuracyMeters.toInt()} m")
+    Text("Captured: ${dateTimeFormat.format(Date(location.capturedAtMillis))}")
+}
+
+@Preview(showBackground = true, name = "Inbox: active and cancelled")
+@Composable
+private fun InboxPreview() {
+    val now = 1_790_000_000_000L
+    AndroidAppTheme {
+        InboxContent(
+            uid = null,
+            items = listOf(
+                InboxAlert("e2", "Sam Rivera", "Please call me", now, true,
+                    EmergencyLocationSnapshot(53.5461, -113.4938, 25.0, now), false, "active", null),
+                InboxAlert("e1", "", "Please check on me", now - 3_600_000, true, null, false, "cancelled",
+                    now - 3_000_000)
+            ),
+            loading = false,
+            error = null,
+            onBack = {}
+        )
     }
 }

@@ -2,8 +2,6 @@ package com.example.androidapp.pages.weather
 
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -13,7 +11,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.security.voice.VoicePhraseKind
 import com.example.androidapp.security.voice.VoicePhraseStore
 import com.example.androidapp.security.voice.VoicePhraseTester
@@ -50,33 +47,25 @@ fun WeatherScreen(
     onContactUsClick: () -> Unit = {},
     onVoiceAccess: () -> Unit = {},
     onVoiceDuress: () -> Unit = {},
-    onVoiceCancel: () -> Unit = {}
+    onVoiceCancel: () -> Unit = {},
+    coverStatus: CoverStatus = CoverStatus.IDLE,
+    onCoverHold: () -> Unit = {},
+    onCoverCancel: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val externalInteraction = LocalPrivacyExternalInteraction.current
     val latestAccess by rememberUpdatedState(onVoiceAccess)
     val latestDuress by rememberUpdatedState(onVoiceDuress)
     val latestCancel by rememberUpdatedState(onVoiceCancel)
     val tester = remember(context) { VoicePhraseTester(context) }
     val phraseStore = remember(context) { VoicePhraseStore(context) }
     var listening by remember { mutableStateOf(false) }
-    var requestingPermission by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("") }
 
     fun stopListening() {
         tester.cancel()
         listening = false
         voiceStatus = ""
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        requestingPermission = false
-        externalInteraction(false)
-        voiceStatus = if (granted) "Microphone ready. Tap Voice again."
-        else "Microphone permission is needed for voice input."
     }
 
     DisposableEffect(lifecycleOwner, tester) {
@@ -95,25 +84,17 @@ fun WeatherScreen(
     }
 
     fun startListening() {
-        if (listening || requestingPermission ||
-            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (listening || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
 
         val phrases = runCatching { phraseStore.load() }.getOrNull()
-        if (phrases == null || phrases.validationError() != null) {
+        if (phrases == null || phrases.usable().isEmpty()) {
             voiceStatus = "Voice input isn't configured."
             return
         }
+        // Asked for where phrases are set up, never on the cover.
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            requestingPermission = true
-            externalInteraction(true)
-            try {
-                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            } catch (_: Exception) {
-                requestingPermission = false
-                externalInteraction(false)
-                voiceStatus = "Could not request microphone access."
-            }
+            voiceStatus = "Microphone access is off."
             return
         }
 
@@ -121,7 +102,8 @@ fun WeatherScreen(
         voiceStatus = "Starting microphone…"
         tester.startForPhrases(
             phrases = phrases,
-            onStatus = { voiceStatus = it },
+            // Nothing here may hint at phrases.
+            onStatus = { voiceStatus = "Listening…" },
             onMatched = { kind ->
 
                 if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -150,7 +132,14 @@ fun WeatherScreen(
     val refreshing by model.isRefreshing.collectAsState()
     val searchState by model.locationSearch.collectAsState()
     val night = rememberWeatherNight(preferences, state)
+    // The bar says the weather is refreshing, so it does.
+    LaunchedEffect(coverStatus) {
+        if (coverStatus == CoverStatus.REFRESHING) model.refreshWeather()
+    }
     WeatherContent(
+        coverStatus = coverStatus,
+        onCoverHold = onCoverHold,
+        onCoverCancel = onCoverCancel,
         preferences = preferences,
         state = state,
         night = night,
@@ -168,7 +157,6 @@ fun WeatherScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
-                    enabled = !requestingPermission,
                     onClick = { if (listening) stopListening() else startListening() }
                 ) {
                     Icon(Icons.Default.Mic, contentDescription = null)
@@ -203,6 +191,9 @@ private fun WeatherContent(
     onMapPointSelected: (WeatherLocation) -> Unit = onLocationSelected,
     initialTab: Int = 0,
     onWeatherInteraction: () -> Unit = {},
+    coverStatus: CoverStatus = CoverStatus.IDLE,
+    onCoverHold: () -> Unit = {},
+    onCoverCancel: () -> Unit = {},
     voiceControls: @Composable () -> Unit = {}
 ) {
     val activity = LocalActivity.current as? ComponentActivity
@@ -225,6 +216,7 @@ private fun WeatherContent(
                 containerColor = colors.background,
                 bottomBar = {
                     Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                        CoverStatusBar(coverStatus, onCoverCancel)
                         voiceControls()
                         WeatherBottomNavigation(selectedTab) {
                             onWeatherInteraction()
@@ -239,6 +231,7 @@ private fun WeatherContent(
                     when (selectedTab) {
                         0 -> WeatherHomeScreen(state = state, onRefresh = onRefresh,
                             isRefreshing = isRefreshing, night = night,
+                            onHold = onCoverHold,
                             onChangeLocation = { onWeatherInteraction(); showLocationPicker = true })
                         2 -> WeatherSettingsScreen(
                             onContactUsClick = onContactUsClick,
@@ -314,6 +307,12 @@ private fun WeatherDayPreview() {
 @Composable
 private fun WeatherNightPreview() {
     WeatherContent(WeatherPreferences(), previewWeather(), night = true)
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun WeatherRefreshingPreview() {
+    WeatherContent(WeatherPreferences(), previewWeather(), night = false, coverStatus = CoverStatus.REFRESHING)
 }
 
 @Preview(showBackground = true)

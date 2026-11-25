@@ -1,8 +1,21 @@
 package com.example.androidapp.navigation
-
+import android.net.Uri
+import com.example.androidapp.pages.guidance.EmergencyGuidancePage
+import com.example.androidapp.pages.guidance.AdminEmergencyGuidancePage
+import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
+import com.example.androidapp.pages.emergency.AlertTrigger
+import com.example.androidapp.pages.emergency.CheckInTimerScreen
 import com.example.androidapp.pages.emergency.EmergencySendScreen
+import com.example.androidapp.pages.emergency.HiddenTriggerViewModel
+import com.example.androidapp.data.EmergencyInboxRepository
+import com.example.androidapp.notifications.CheckInTimers
+import com.example.androidapp.notifications.PendingInboxRequest
+import com.example.androidapp.notifications.PendingTimerRequest
+import com.example.androidapp.notifications.PushRegistration
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
+import com.example.androidapp.pages.admin.AdminAccountsPage
+import com.example.androidapp.pages.admin.AdminAccountsViewModel
 import com.example.androidapp.pages.admin.AdminRegionalResourcesPage
 import com.example.androidapp.pages.admin.AdminRegionalResourcesViewModel
 import com.example.androidapp.pages.admin.AdminDashboardPage
@@ -83,6 +96,7 @@ import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
 import com.example.androidapp.pages.weather.WeatherScreen
+import com.example.androidapp.pages.covergame.IdleClickerScreen
 import kotlinx.coroutines.launch
 import com.example.androidapp.pages.notes.NotesPage
 import com.example.androidapp.pages.notes.NotesViewModel
@@ -98,12 +112,34 @@ import androidx.compose.ui.zIndex
 import com.example.androidapp.pages.quickexit.QuickExitButton
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.pages.messagingpage.MessagingRoot
+import com.example.androidapp.data.StaffMessagingLogic
+import com.example.androidapp.pages.staffmessaging.StaffInboxPage
+import com.example.androidapp.pages.staffmessaging.StaffInboxViewModel
+import com.example.androidapp.pages.staffmessaging.StaffThreadPage
+import com.example.androidapp.pages.staffmessaging.StaffThreadViewModel
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
 
+/**
+ * Clears the local passcode and settings, removes this phone's push token
+ * while still signed in, then signs out. Logout runs in `finally`, so leaving
+ * the screen mid-unregister can never leave the account signed in without a
+ * passcode.
+ */
+private suspend fun safeSignOut(appContext: Context) {
+    try {
+        LocalPasswordRepository(appContext).clearPassword()
+        appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        PushRegistration.unregisterBeforeSignOut()
+    } finally {
+        CheckInTimers.clear(appContext)
+        AuthRepository().logout()
+    }
+}
 
 @Composable
-fun AppNavigation(
-    inactivityTimer: PrivacyInactivityTimer? = null
-) {
+fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
     val mainNavController =
         rememberNavController()
@@ -125,52 +161,24 @@ fun AppNavigation(
             currentRoute
         )
 
-    val activity =
-        context as ComponentActivity
-
+    val activity = context as ComponentActivity
 
     // Activity scope keeps a voice session alive across navigation destinations.
-    val voiceSafety: VoiceSafetyViewModel =
-        viewModel(
-            viewModelStoreOwner = activity
-        )
+    val voiceSafety: VoiceSafetyViewModel = viewModel(viewModelStoreOwner = activity)
 
+    val hiddenTrigger: HiddenTriggerViewModel = viewModel(viewModelStoreOwner = activity)
 
-    DisposableEffect(
-        activity,
-        voiceSafety
-    ) {
-
+    DisposableEffect(activity, voiceSafety) {
         fun syncVoiceForeground() {
-
             voiceSafety.setForeground(
-                activity.lifecycle
-                    .currentState
-                    .isAtLeast(
-                        Lifecycle.State.RESUMED
-                    )
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             )
         }
-
-
-        val observer =
-            LifecycleEventObserver { _, _ ->
-
-                syncVoiceForeground()
-            }
-
-
-        activity.lifecycle
-            .addObserver(observer)
-
+        val observer = LifecycleEventObserver { _, _ -> syncVoiceForeground() }
+        activity.lifecycle.addObserver(observer)
         syncVoiceForeground()
-
-
         onDispose {
-
-            activity.lifecycle
-                .removeObserver(observer)
-
+            activity.lifecycle.removeObserver(observer)
             voiceSafety.setForeground(false)
         }
     }
@@ -181,68 +189,36 @@ fun AppNavigation(
         currentBackStackEntry,
         privacyLevel
     ) {
-
-        val entry =
-            currentBackStackEntry
-
+        val entry = currentBackStackEntry
 
         fun updateScreenProtection() {
-
             val publicScreenIsReady =
-                privacyLevel ==
-                        PrivacyLevel.PUBLIC &&
-                        activity.lifecycle
-                            .currentState
-                            .isAtLeast(
-                                Lifecycle.State.RESUMED
-                            ) &&
-                        entry
-                            ?.lifecycle
-                            ?.currentState
-                            ?.isAtLeast(
-                                Lifecycle.State.RESUMED
-                            ) == true
-
+                privacyLevel == PrivacyLevel.PUBLIC &&
+                        activity.lifecycle.currentState.isAtLeast(
+                            Lifecycle.State.RESUMED
+                        ) &&
+                        entry?.lifecycle?.currentState
+                            ?.isAtLeast(Lifecycle.State.RESUMED) == true
 
             if (publicScreenIsReady) {
-
-                PrivacyShieldManager
-                    .disable(activity)
-
+                PrivacyShieldManager.disable(activity)
             } else {
-
-                PrivacyShieldManager
-                    .enable(activity)
+                PrivacyShieldManager.enable(activity)
             }
         }
 
+        val observer = LifecycleEventObserver { _, _ ->
+            updateScreenProtection()
+        }
 
-        val observer =
-            LifecycleEventObserver { _, _ ->
-
-                updateScreenProtection()
-            }
-
-
-        activity.lifecycle
-            .addObserver(observer)
-
-        entry
-            ?.lifecycle
-            ?.addObserver(observer)
-
+        activity.lifecycle.addObserver(observer)
+        entry?.lifecycle?.addObserver(observer)
 
         updateScreenProtection()
 
-
         onDispose {
-
-            activity.lifecycle
-                .removeObserver(observer)
-
-            entry
-                ?.lifecycle
-                ?.removeObserver(observer)
+            activity.lifecycle.removeObserver(observer)
+            entry?.lifecycle?.removeObserver(observer)
         }
     }
 
@@ -251,254 +227,167 @@ fun AppNavigation(
     // CENTRAL PRIVACY EXIT
     // ---------------------------------------------------------
 
-    var forceWeatherCover by
-    rememberSaveable {
-
+    var forceWeatherCover by rememberSaveable {
         mutableStateOf(false)
     }
 
-
-    val performQuickExit:
-                () -> Unit = {
-
-        inactivityTimer
-            ?.setMonitoring(false)
-
+    val performQuickExit: () -> Unit = {
+        inactivityTimer?.setMonitoring(false)
 
         // Keep the cover visible even when Disguise is disabled.
         forceWeatherCover = true
 
-
-        mainNavController.navigate(
-            "weather"
-        ) {
-
-            popUpTo(
-                mainNavController.graph.id
-            ) {
-
+        mainNavController.navigate("weather") {
+            popUpTo(mainNavController.graph.id) {
                 inclusive = true
             }
-
 
             launchSingleTop = true
         }
     }
 
+    // ---------------------------------------------------------
+    // NOTIFICATION TAP -> EMERGENCY INBOX (only after unlock)
+    // ---------------------------------------------------------
+
+    // Acts only on a dashboard, which is reachable only after the passcode,
+    // so a tapped notification never bypasses unlock.
+    val inboxRequested by PendingInboxRequest.requested.collectAsState()
+
+    LaunchedEffect(inboxRequested, currentRoute) {
+        if (
+            inboxRequested &&
+            currentRoute in setOf("dashboard", "supportDashboard", "adminDashboard") &&
+            PendingInboxRequest.consume()
+        ) {
+            mainNavController.navigate("emergencyInbox") {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val timerRequested by PendingTimerRequest.requested.collectAsState()
+
+    LaunchedEffect(timerRequested, currentRoute) {
+        if (
+            timerRequested &&
+            currentRoute in setOf("dashboard", "supportDashboard", "adminDashboard") &&
+            PendingTimerRequest.consume()
+        ) {
+            mainNavController.navigate("emergencyTimer") {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ADMIN BACK NAVIGATION
+    // ---------------------------------------------------------
+
+    // Admin tool screens always return to the admin hub. Pop back to it
+    // when it is on the stack; otherwise open it in place of the tool screen.
+    val returnToAdminDashboard: (fromRoute: String) -> Unit = { fromRoute ->
+        val poppedToDashboard = mainNavController.popBackStack(
+            route = "adminDashboard",
+            inclusive = false
+        )
+
+        if (!poppedToDashboard) {
+            mainNavController.navigate("adminDashboard") {
+                popUpTo(fromRoute) {
+                    inclusive = true
+                }
+                launchSingleTop = true
+            }
+        }
+    }
 
     // ---------------------------------------------------------
     // BACKGROUND PRIVACY PROTECTION
     // ---------------------------------------------------------
 
-    var documentPickerActive by
-    rememberSaveable {
-
+    var documentPickerActive by rememberSaveable {
         mutableStateOf(false)
     }
 
-
-    var permissionRequestActive by
-    rememberSaveable {
-
+    var permissionRequestActive by rememberSaveable {
         mutableStateOf(false)
     }
 
+    val privacySettingsRepository = remember(activity) {
+        SettingsRepository(activity.applicationContext)
+    }
 
-    val privacySettingsRepository =
-        remember(activity) {
-
-            SettingsRepository(
-                activity.applicationContext
-            )
-        }
-
-
-    val shouldExitForFocusLoss by
-    rememberUpdatedState(
-
+    val shouldExitForFocusLoss by rememberUpdatedState(
         newValue = {
-
-            val route =
-                mainNavController
-                    .currentDestination
-                    ?.route
-
-
-            privacySettingsRepository
-                .isExtremePrivacyEnabled() &&
+            val route = mainNavController.currentDestination?.route
+            privacySettingsRepository.isExtremePrivacyEnabled() &&
                     route != null &&
-                    PrivacyRoutePolicy
-                        .levelFor(route) !=
-                    PrivacyLevel.PUBLIC &&
-                    !documentPickerActive &&
-                    !permissionRequestActive &&
-                    !activity
-                        .isChangingConfigurations &&
-                    !activity.isFinishing
+                    PrivacyRoutePolicy.levelFor(route) != PrivacyLevel.PUBLIC &&
+                    !documentPickerActive && !permissionRequestActive &&
+                    !activity.isChangingConfigurations && !activity.isFinishing
         }
     )
 
+    val latestQuickExit by rememberUpdatedState(performQuickExit)
 
-    val latestQuickExit by
-    rememberUpdatedState(
-        performQuickExit
-    )
+    val focusGuard = remember(activity) {
+        PrivacyFocusGuard(
+            shouldExit = { shouldExitForFocusLoss() },
+            onExit = { latestQuickExit() }
+        )
+    }
 
-
-    val focusGuard =
-        remember(activity) {
-
-            PrivacyFocusGuard(
-
-                shouldExit = {
-                    shouldExitForFocusLoss()
-                },
-
-                onExit = {
-                    latestQuickExit()
-                }
-            )
-        }
-
-
-    DisposableEffect(
-        focusGuard,
-        activity
-    ) {
-
-        val release =
-            focusGuard.registerWindow(
-                activity.window.decorView
-            )
-
-
+    DisposableEffect(focusGuard, activity) {
+        val release = focusGuard.registerWindow(activity.window.decorView)
         onDispose {
-
             release()
-
             focusGuard.dispose()
         }
     }
 
-
-    // Monitor only sensitive foreground routes.
-    // Each resumption starts a fresh period.
-    val refreshInactivityTimer:
-                () -> Unit = {
-
-        val route =
-            mainNavController
-                .currentDestination
-                ?.route
-
-
-        val enabled =
-            route != null &&
-                    PrivacyRoutePolicy
-                        .levelFor(route) !=
-                    PrivacyLevel.PUBLIC &&
-                    activity.lifecycle
-                        .currentState
-                        .isAtLeast(
-                            Lifecycle.State.RESUMED
-                        ) &&
-                    !documentPickerActive &&
-                    !permissionRequestActive
-
-
-        inactivityTimer
-            ?.setMonitoring(enabled)
+    // Monitor only sensitive foreground routes. Each resumption starts a fresh period.
+    val refreshInactivityTimer: () -> Unit = {
+        val route = mainNavController.currentDestination?.route
+        val enabled = route != null &&
+                PrivacyRoutePolicy.levelFor(route) != PrivacyLevel.PUBLIC &&
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !documentPickerActive && !permissionRequestActive
+        inactivityTimer?.setMonitoring(enabled)
     }
 
-
-    val onDocumentPickerActiveChange:
-                (Boolean) -> Unit = { active ->
-
-        if (!active) {
-
-            focusGuard
-                .awaitExpectedFocusReturn()
-        }
-
-
-        documentPickerActive =
-            active
-
-
+    val onDocumentPickerActiveChange: (Boolean) -> Unit = { active ->
+        if (!active) focusGuard.awaitExpectedFocusReturn()
+        documentPickerActive = active
         refreshInactivityTimer()
     }
 
-
-    val onPermissionRequestActiveChange:
-                (Boolean) -> Unit = { active ->
-
-        if (!active) {
-
-            focusGuard
-                .awaitExpectedFocusReturn()
-        }
-
-
-        permissionRequestActive =
-            active
-
-
+    val onPermissionRequestActiveChange: (Boolean) -> Unit = { active ->
+        if (!active) focusGuard.awaitExpectedFocusReturn()
+        permissionRequestActive = active
         refreshInactivityTimer()
     }
 
-
-    val handleInactivityTimeout by
-    rememberUpdatedState(
-
+    val handleInactivityTimeout by rememberUpdatedState(
         newValue = {
-
-            val route =
-                mainNavController
-                    .currentDestination
-                    ?.route
-
-
-            if (
-                route != null &&
-                PrivacyRoutePolicy
-                    .levelFor(route) !=
-                PrivacyLevel.PUBLIC &&
-                activity.lifecycle
-                    .currentState
-                    .isAtLeast(
-                        Lifecycle.State.RESUMED
-                    ) &&
-                !documentPickerActive &&
-                !permissionRequestActive
+            val route = mainNavController.currentDestination?.route
+            if (route != null &&
+                PrivacyRoutePolicy.levelFor(route) != PrivacyLevel.PUBLIC &&
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !documentPickerActive && !permissionRequestActive
             ) {
-
                 performQuickExit()
             }
         }
     )
 
-
-    DisposableEffect(
-        inactivityTimer
-    ) {
-
-        inactivityTimer
-            ?.onTimeout = {
-
-            handleInactivityTimeout()
-        }
-
-
+    DisposableEffect(inactivityTimer) {
+        inactivityTimer?.onTimeout = { handleInactivityTimeout() }
         onDispose {
-
-            inactivityTimer
-                ?.setMonitoring(false)
-
-            inactivityTimer
-                ?.onTimeout = null
+            inactivityTimer?.setMonitoring(false)
+            inactivityTimer?.onTimeout = null
         }
     }
-
 
     DisposableEffect(
         activity,
@@ -507,47 +396,24 @@ fun AppNavigation(
         documentPickerActive,
         permissionRequestActive
     ) {
-
-        val observer =
-            LifecycleEventObserver { _, _ ->
-
-                refreshInactivityTimer()
-            }
-
-
-        activity.lifecycle
-            .addObserver(observer)
-
-
+        val observer = LifecycleEventObserver { _, _ ->
+            refreshInactivityTimer()
+        }
+        activity.lifecycle.addObserver(observer)
         refreshInactivityTimer()
-
-
         onDispose {
-
-            activity.lifecycle
-                .removeObserver(observer)
-
-            inactivityTimer
-                ?.setMonitoring(false)
+            activity.lifecycle.removeObserver(observer)
+            inactivityTimer?.setMonitoring(false)
         }
     }
 
-
-    val handleBackgroundExit by
-    rememberUpdatedState(
-
+    val handleBackgroundExit by rememberUpdatedState(
         newValue = {
-
             val route =
-                mainNavController
-                    .currentDestination
-                    ?.route
-
+                mainNavController.currentDestination?.route
 
             val level =
-                PrivacyRoutePolicy
-                    .levelFor(route)
-
+                PrivacyRoutePolicy.levelFor(route)
 
             if (
                 route != null &&
@@ -555,168 +421,81 @@ fun AppNavigation(
                 !documentPickerActive &&
                 !permissionRequestActive
             ) {
-
                 performQuickExit()
             }
         }
     )
 
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (
+                event == Lifecycle.Event.ON_STOP &&
+                !activity.isChangingConfigurations &&
+                !activity.isFinishing
+            ) {
+                // Retain capture protection while backgrounded.
+                PrivacyShieldManager.enable(activity)
 
-    DisposableEffect(
-        activity
-    ) {
+                // Leaving the cover mid-window sends; only Cancel stops an alert.
+                hiddenTrigger.sendNow()
 
-        val observer =
-            LifecycleEventObserver { _, event ->
-
-                if (
-                    event ==
-                    Lifecycle.Event.ON_STOP &&
-                    !activity
-                        .isChangingConfigurations &&
-                    !activity.isFinishing
-                ) {
-
-                    // Retain capture protection while backgrounded.
-                    PrivacyShieldManager
-                        .enable(activity)
-
-
-                    handleBackgroundExit()
-                }
+                handleBackgroundExit()
             }
+        }
 
-
-        activity.lifecycle
-            .addObserver(observer)
-
+        activity.lifecycle.addObserver(observer)
 
         onDispose {
-
-            activity.lifecycle
-                .removeObserver(observer)
+            activity.lifecycle.removeObserver(observer)
         }
     }
 
-
     CompositionLocalProvider(
-        LocalPrivacyFocusGuard provides
-                focusGuard,
-
-        LocalPrivacyExternalInteraction provides
-                onDocumentPickerActiveChange
+        LocalPrivacyFocusGuard provides focusGuard,
+        LocalPrivacyExternalInteraction provides onDocumentPickerActiveChange
     ) {
-
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
 
             NavHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .trackPrivacyInteraction(),
-
                 navController =
                     mainNavController,
 
-                startDestination =
-                    "weather",
-
-                // Do not fade sensitive content over
-                // the cover during a privacy exit.
+                startDestination = "weather",
+                // Do not fade sensitive content over the cover during a privacy exit.
                 enterTransition = {
-
-                    if (
-                        targetState
-                            .destination
-                            .route ==
-                        "weather"
-                    ) {
-
-                        EnterTransition.None
-
-                    } else {
-
-                        fadeIn()
-                    }
+                    if (targetState.destination.route == "weather") EnterTransition.None
+                    else fadeIn()
                 },
-
                 exitTransition = {
-
-                    if (
-                        targetState
-                            .destination
-                            .route ==
-                        "weather"
-                    ) {
-
-                        ExitTransition.None
-
-                    } else {
-
-                        fadeOut()
-                    }
+                    if (targetState.destination.route == "weather") ExitTransition.None
+                    else fadeOut()
                 },
-
                 popEnterTransition = {
-
-                    if (
-                        targetState
-                            .destination
-                            .route ==
-                        "weather"
-                    ) {
-
-                        EnterTransition.None
-
-                    } else {
-
-                        fadeIn()
-                    }
+                    if (targetState.destination.route == "weather") EnterTransition.None
+                    else fadeIn()
                 },
-
                 popExitTransition = {
-
-                    if (
-                        targetState
-                            .destination
-                            .route ==
-                        "weather"
-                    ) {
-
-                        ExitTransition.None
-
-                    } else {
-
-                        fadeOut()
-                    }
+                    if (targetState.destination.route == "weather") ExitTransition.None
+                    else fadeOut()
                 }
-            ) {
+            ) {        // ---------------------------------------------------------
+// WEATHER DISGUISE
+// ---------------------------------------------------------
 
-
-                // ---------------------------------------------------------
-                // WEATHER DISGUISE
-                // ---------------------------------------------------------
-
-                composable(
-                    "weather"
-                ) {
+                composable("weather") {
 
                     val appContext =
-                        LocalContext
-                            .current
-                            .applicationContext
-
+                        LocalContext.current.applicationContext
 
                     val settingsRepo =
                         remember {
-
                             SettingsRepository(
                                 appContext
                             )
                         }
-
 
                     val disguiseEnabled =
                         settingsRepo
@@ -724,32 +503,21 @@ fun AppNavigation(
                             .disguiseEnabled
 
 
-                    // Extreme Privacy keeps the cover
-                    // visible on a fresh launch,
+                    // Extreme Privacy keeps the cover visible on a fresh launch,
                     // even when the normal Disguise setting is disabled.
                     val extremePrivacyEnabled =
-                        settingsRepo
-                            .isExtremePrivacyEnabled()
-
+                        settingsRepo.isExtremePrivacyEnabled()
 
                     val showWeatherCover =
-                        disguiseEnabled ||
-                                forceWeatherCover ||
-                                extremePrivacyEnabled
+                        disguiseEnabled || forceWeatherCover || extremePrivacyEnabled
 
-
-                    LaunchedEffect(
-                        showWeatherCover
-                    ) {
+                    LaunchedEffect(showWeatherCover) {
 
                         if (!showWeatherCover) {
-
                             val hasPasscode =
                                 LocalPasswordRepository(
                                     appContext
-                                )
-                                    .hasPassword()
-
+                                ).hasPassword()
 
                             val signedIn =
                                 AuthRepository()
@@ -762,9 +530,8 @@ fun AppNavigation(
                                     signedIn
                                 ) {
 
-                                    // CHANGED:
-                                    // Returning users must enter
-                                    // their private code.
+                                    // Opening the app must still require
+                                    // the private code.
                                     "passcode"
 
                                 } else if (
@@ -787,7 +554,6 @@ fun AppNavigation(
                                     popUpTo(
                                         "weather"
                                     ) {
-
                                         inclusive =
                                             true
                                     }
@@ -797,91 +563,69 @@ fun AppNavigation(
 
 
                     if (showWeatherCover) {
-
-                        WeatherScreen(
-
-                            onVoiceDuress = {
-
-                                voiceSafety
-                                    .startDuress()
-                            },
-
-                            onVoiceCancel = {
-
-                                voiceSafety
-                                    .cancelDuress()
-                            },
-
-                            onVoiceAccess = {
-
-                                if (
-                                    mainNavController
-                                        .currentDestination
-                                        ?.route ==
-                                    "weather"
-                                ) {
-
-                                    mainNavController
-                                        .navigate(
-                                            "passcode"
-                                        ) {
-
-                                            launchSingleTop =
-                                                true
+                        val coverType = settingsRepo.getCoverAppType()
+                        if (coverType == "IDLE_CLICKER") {
+                            IdleClickerScreen(
+                                onVoiceCancel = { voiceSafety.cancelDuress() },
+                                onVoiceAccess = {
+                                    if (mainNavController.currentDestination?.route == "weather") {
+                                        mainNavController.navigate("passcode") {
+                                            launchSingleTop = true
                                         }
+                                    }
+                                },
+                                onContactUsClick = {
+                                    mainNavController.navigate("passcode") {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onSwitchCoverApp = { newType ->
+                                    settingsRepo.updateCoverAppType(newType)
+                                    mainNavController.navigate("weather") {
+                                        popUpTo("weather") { inclusive = true }
+                                    }
                                 }
-                            },
-
-                            onContactUsClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "weatherContact"
-                                    )
-                            }
-                        )
+                            )
+                        } else {
+                            WeatherScreen(
+                                coverStatus = hiddenTrigger.cover,
+                                onCoverHold = { hiddenTrigger.trigger(AlertTrigger.COVER_GESTURE) },
+                                onCoverCancel = { hiddenTrigger.cancelWindow() },
+                                onVoiceDuress = { hiddenTrigger.trigger(AlertTrigger.VOICE_DURESS) },
+                                // Otherwise a live session started by an earlier version.
+                                onVoiceCancel = { if (!hiddenTrigger.cancelByVoice()) voiceSafety.cancelDuress() },
+                                onVoiceAccess = {
+                                    if (mainNavController.currentDestination?.route == "weather") {
+                                        mainNavController.navigate("passcode") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                },
+                                onContactUsClick = {
+                                    mainNavController.navigate("weatherContact")
+                                }
+                            )
+                        }
                     }
                 }
 
 
-                // ---------------------------------------------------------
-                // WEATHER CONTACT SUPPORT
-                // ---------------------------------------------------------
+// ---------------------------------------------------------
+// WEATHER CONTACT SUPPORT
+// ---------------------------------------------------------
 
-                composable(
-                    "weatherContact"
-                ) { contactEntry ->
+        composable(
+            "weatherContact"
+        ) { contactEntry ->
+            val weatherEntry = remember(contactEntry, mainNavController) {
+                mainNavController.getBackStackEntry("weather")
+            }
+            val weatherModel: com.example.androidapp.pages.weather.WeatherDataViewModel =
+                viewModel(viewModelStoreOwner = weatherEntry)
 
-                    val weatherEntry =
-                        remember(
-                            contactEntry,
-                            mainNavController
-                        ) {
-
-                            mainNavController
-                                .getBackStackEntry(
-                                    "weather"
-                                )
-                        }
-
-
-                    val weatherModel:
-                            com.example.androidapp
-                            .pages
-                            .weather
-                            .WeatherDataViewModel =
-                        viewModel(
-                            viewModelStoreOwner =
-                                weatherEntry
-                        )
-
-
-                    WeatherContactSupportScreen(
-
-                        weatherModel =
-                            weatherModel,
-
-                        onBackClick = {
+            WeatherContactSupportScreen(
+                weatherModel = weatherModel,
+                onBackClick = {
 
                             mainNavController
                                 .popBackStack()
@@ -902,123 +646,68 @@ fun AppNavigation(
                 // LOCATION SHARING
                 // ---------------------------------------------------------
 
-                composable(
-                    "locationSharing"
-                ) {
-
+                composable("locationSharing") {
                     LocationSharingScreen(
-
                         onBackClick = {
-
-                            if (
-                                !mainNavController
-                                    .popBackStack()
-                            ) {
-
-                                mainNavController
-                                    .navigate(
-                                        "roleHome"
-                                    ) {
-
-                                        popUpTo(
-                                            "locationSharing"
-                                        ) {
-
-                                            inclusive =
-                                                true
-                                        }
-
-                                        launchSingleTop =
-                                            true
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("locationSharing") {
+                                        inclusive = true
                                     }
+                                    launchSingleTop = true
+                                }
                             }
                         },
-
                         onPermissionRequestActiveChange =
                             onPermissionRequestActiveChange
                     )
                 }
 
-
-                composable(
-                    "incomingLocationSharing"
-                ) {
-
+                composable("incomingLocationSharing") {
                     IncomingLocationSharingScreen(
-
                         onBackClick = {
-
-                            if (
-                                !mainNavController
-                                    .popBackStack()
-                            ) {
-
-                                mainNavController
-                                    .navigate(
-                                        "roleHome"
-                                    ) {
-
-                                        popUpTo(
-                                            "incomingLocationSharing"
-                                        ) {
-
-                                            inclusive =
-                                                true
-                                        }
-
-                                        launchSingleTop =
-                                            true
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("incomingLocationSharing") {
+                                        inclusive = true
                                     }
+                                    launchSingleTop = true
+                                }
                             }
                         }
                     )
                 }
-
-
                 // ---------------------------------------------------------
                 // PASSCODE
                 // ---------------------------------------------------------
 
-                composable(
-                    "passcode"
-                ) {
+                composable("passcode") {
 
                     val appContext =
-                        LocalContext
-                            .current
-                            .applicationContext
+                        LocalContext.current.applicationContext
 
-
-                    val passcodeViewModel:
-                            WeatherAppViewModel =
+                    val passcodeViewModel: WeatherAppViewModel =
                         viewModel(
-
-                            factory =
-                                viewModelFactory {
-
-                                    initializer {
-
-                                        WeatherAppViewModel(
-                                            LocalPasswordRepository(
-                                                appContext
-                                            )
+                            factory = viewModelFactory {
+                                initializer {
+                                    WeatherAppViewModel(
+                                        LocalPasswordRepository(
+                                            appContext
                                         )
-                                    }
+                                    )
                                 }
+                            }
                         )
-
 
                     val isUnlocked by
                     passcodeViewModel
                         .isUnlocked
                         .collectAsState()
 
-
                     val needsPasscode by
                     passcodeViewModel
                         .needsPasscode
                         .collectAsState()
-
 
                     LaunchedEffect(
                         isUnlocked,
@@ -1026,73 +715,45 @@ fun AppNavigation(
                     ) {
 
                         val signedIn =
-                            AuthRepository()
-                                .currentUser != null
-
+                            AuthRepository().currentUser != null
 
                         val destination =
                             when {
 
                                 isUnlocked -> {
-
                                     if (signedIn) {
-
                                         "roleHome"
-
                                     } else {
-
                                         "accountSetup"
                                     }
                                 }
 
-
-                                needsPasscode ==
-                                        false -> {
-
+                                needsPasscode == false -> {
                                     if (signedIn) {
-
                                         "createPasscode"
-
                                     } else {
-
                                         "accountSetup"
                                     }
                                 }
-
 
                                 else -> null
                             }
 
+                        if (destination != null) {
 
-                        if (
-                            destination != null
-                        ) {
+                            mainNavController.navigate(destination) {
 
-                            mainNavController
-                                .navigate(
-                                    destination
-                                ) {
-
-                                    popUpTo(
-                                        "passcode"
-                                    ) {
-
-                                        inclusive =
-                                            true
-                                    }
+                                popUpTo("passcode") {
+                                    inclusive = true
                                 }
+                            }
                         }
                     }
 
-
-                    if (
-                        needsPasscode ==
-                        true
-                    ) {
+                    if (needsPasscode == true) {
 
                         PasscodeScreenWithViewModel(
-                            viewModel =
-                                passcodeViewModel
+                            viewModel = passcodeViewModel
                         )
                     }
                 }
@@ -1102,245 +763,49 @@ fun AppNavigation(
                 // CREATE PASSCODE
                 // ---------------------------------------------------------
 
-                composable(
-                    "createPasscode"
-                ) {
+                composable("createPasscode") {
 
                     val appContext =
-                        LocalContext
-                            .current
-                            .applicationContext
+                        LocalContext.current.applicationContext
 
-
-                    val setupViewModel:
-                            PasscodeSetupViewModel =
+                    val setupViewModel: PasscodeSetupViewModel =
                         viewModel(
-
-                            factory =
-                                viewModelFactory {
-
-                                    initializer {
-
-                                        PasscodeSetupViewModel(
-                                            LocalPasswordRepository(
-                                                appContext
-                                            )
+                            factory = viewModelFactory {
+                                initializer {
+                                    PasscodeSetupViewModel(
+                                        LocalPasswordRepository(
+                                            appContext
                                         )
-                                    }
+                                    )
                                 }
+                            }
                         )
-
 
                     val isDone by
                     setupViewModel
                         .isDone
                         .collectAsState()
 
-
-                    LaunchedEffect(
-                        isDone
-                    ) {
+                    LaunchedEffect(isDone) {
 
                         if (isDone) {
 
-                            mainNavController
-                                .navigate(
-                                    "roleHome"
-                                ) {
-
-                                    popUpTo(
-                                        "createPasscode"
-                                    ) {
-
-                                        inclusive =
-                                            true
-                                    }
-                                }
-                        }
-                    }
-
-
-                    PasscodeSetupScreen(
-                        viewModel =
-                            setupViewModel
-                    )
-                }
-
-
-                // ---------------------------------------------------------
-                // ROLE HOME
-                // ---------------------------------------------------------
-
-                composable(
-                    "roleHome"
-                ) {
-
-                    var profile by
-                    remember {
-
-                        mutableStateOf<
-                                com.example.androidapp
-                                .data
-                                .UserProfile?
-                                >(null)
-                    }
-
-
-                    var error by
-                    remember {
-
-                        mutableStateOf<String?>(
-                            null
-                        )
-                    }
-
-
-                    LaunchedEffect(
-                        Unit
-                    ) {
-
-                        val uid =
-                            AuthRepository()
-                                .currentUser
-                                ?.uid
-
-
-                        if (uid == null) {
-
-                            mainNavController
-                                .navigate(
-                                    "login"
-                                ) {
-
-                                    popUpTo(
-                                        "roleHome"
-                                    ) {
-
-                                        inclusive =
-                                            true
-                                    }
-                                }
-
-                            return@LaunchedEffect
-                        }
-
-
-                        UserRepository()
-                            .getProfile(
-                                uid
-                            ) { result ->
-
-                                result
-                                    .onSuccess { loadedProfile ->
-
-                                        if (
-                                            loadedProfile ==
-                                            null
-                                        ) {
-
-                                            error =
-                                                "Account profile not found."
-
-                                        } else if (
-                                            loadedProfile
-                                                .accountStatus !=
-                                            "active"
-                                        ) {
-
-                                            error =
-                                                "This account is not active."
-
-                                        } else {
-
-                                            profile =
-                                                loadedProfile
-                                        }
-                                    }
-                                    .onFailure {
-
-                                        error =
-                                            "Could not load your account."
-                                    }
-                            }
-                    }
-
-
-                    LaunchedEffect(
-                        profile
-                    ) {
-
-                        val loadedProfile =
-                            profile
-                                ?: return@LaunchedEffect
-
-
-                        val destination =
-                            when (
-                                loadedProfile.role
-                            ) {
-
-                                "admin" -> {
-                                    "adminDashboard"
-                                }
-
-                                "support" -> {
-                                    "supportDashboard"
-                                }
-
-                                "user" -> {
-                                    "dashboard"
-                                }
-
-                                else -> {
-
-                                    error =
-                                        "Unsupported account role."
-
-                                    return@LaunchedEffect
-                                }
-                            }
-
-
-                        mainNavController
-                            .navigate(
-                                destination
+                            mainNavController.navigate(
+                                "roleHome"
                             ) {
 
                                 popUpTo(
-                                    "roleHome"
+                                    "createPasscode"
                                 ) {
-
-                                    inclusive =
-                                        true
+                                    inclusive = true
                                 }
-
-                                launchSingleTop =
-                                    true
                             }
-                    }
-
-
-                    Box(
-                        modifier =
-                            Modifier.fillMaxSize(),
-
-                        contentAlignment =
-                            Alignment.Center
-                    ) {
-
-                        if (
-                            error != null
-                        ) {
-
-                            Text(
-                                error!!
-                            )
-
-                        } else {
-
-                            CircularProgressIndicator()
                         }
                     }
+
+                    PasscodeSetupScreen(
+                        viewModel = setupViewModel
+                    )
                 }
 
 
@@ -1348,54 +813,125 @@ fun AppNavigation(
                 // POST AUTH
                 // ---------------------------------------------------------
 
-                composable(
-                    "postAuth"
-                ) {
+                composable("roleHome") {
+
+                    var profile by remember {
+                        mutableStateOf<com.example.androidapp.data.UserProfile?>(null)
+                    }
+
+                    var error by remember {
+                        mutableStateOf<String?>(null)
+                    }
+
+                    LaunchedEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid
+
+                        if (uid == null) {
+                            mainNavController.navigate("login") {
+                                popUpTo("roleHome") { inclusive = true }
+                            }
+                            return@LaunchedEffect
+                        }
+
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { loadedProfile ->
+                                if (loadedProfile == null) {
+                                    error = "Account profile not found."
+                                } else if (loadedProfile.accountStatus != "active") {
+                                    error = "This account is not active."
+                                } else {
+                                    profile = loadedProfile
+                                    // Sign-in and every unlock: keep this device's push token current.
+                                    PushRegistration.registerCurrentUser()
+                                    CheckInTimers.onAppOpen(context)
+                                }
+                            }.onFailure {
+                                error = "Could not load your account."
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(profile) {
+                        val loadedProfile = profile ?: return@LaunchedEffect
+
+                        val destination = when (loadedProfile.role) {
+                            "admin" -> "adminDashboard"
+                            "support" -> "supportDashboard"
+                            "user" -> "dashboard"
+                            else -> {
+                                error = "Unsupported account role."
+                                return@LaunchedEffect
+                            }
+                        }
+
+                        mainNavController.navigate(destination) {
+                            popUpTo("roleHome") { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+
+                    val roleHomeScope = rememberCoroutineScope()
+                    val roleHomeContext = LocalContext.current.applicationContext
+                    var signingOut by remember { mutableStateOf(false) }
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (error != null) {
+                            // Without a way out, a suspended account would stay signed in here.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(error!!)
+                                Button(
+                                    onClick = {
+                                        signingOut = true
+                                        roleHomeScope.launch {
+                                            try {
+                                                safeSignOut(roleHomeContext)
+                                            } finally {
+                                                mainNavController.navigate("weather") {
+                                                    popUpTo(mainNavController.graph.id) { inclusive = true }
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !signingOut,
+                                    modifier = Modifier.padding(top = 16.dp)
+                                ) { Text("Sign out") }
+                            }
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
+
+                composable("postAuth") {
 
                     val appContext =
-                        LocalContext
-                            .current
-                            .applicationContext
+                        LocalContext.current.applicationContext
 
-
-                    LaunchedEffect(
-                        Unit
-                    ) {
+                    LaunchedEffect(Unit) {
 
                         val hasPasscode =
                             LocalPasswordRepository(
                                 appContext
-                            )
-                                .hasPassword()
-
+                            ).hasPassword()
 
                         val destination =
                             if (hasPasscode) {
-
-                                // CHANGED:
-                                // Login must still require
-                                // the private code.
+                                // Login must still require the private code.
                                 "passcode"
-
                             } else {
-
                                 "createPasscode"
                             }
 
+                        mainNavController.navigate(destination) {
 
-                        mainNavController
-                            .navigate(
-                                destination
-                            ) {
-
-                                popUpTo(
-                                    "postAuth"
-                                ) {
-
-                                    inclusive =
-                                        true
-                                }
+                            popUpTo("postAuth") {
+                                inclusive = true
                             }
+                        }
                     }
                 }
 
@@ -1404,175 +940,159 @@ fun AppNavigation(
                 // DASHBOARD
                 // ---------------------------------------------------------
 
-                composable(
-                    "supportLinking"
-                ) {
-
-                    val supportLinkingViewModel:
-                            SupportLinkingViewModel =
-                        viewModel()
-
+                composable("supportLinking") {
+                    val supportLinkingViewModel: SupportLinkingViewModel = viewModel()
 
                     SupportLinkingPage(
-
-                        viewModel =
-                            supportLinkingViewModel,
-
+                        viewModel = supportLinkingViewModel,
                         onBackClick = {
-
-                            if (
-                                !mainNavController
-                                    .popBackStack()
-                            ) {
-
-                                mainNavController
-                                    .navigate(
-                                        "supportDashboard"
-                                    ) {
-
-                                        popUpTo(
-                                            "supportLinking"
-                                        ) {
-
-                                            inclusive =
-                                                true
-                                        }
-
-                                        launchSingleTop =
-                                            true
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("supportDashboard") {
+                                    popUpTo("supportLinking") {
+                                        inclusive = true
                                     }
+                                    launchSingleTop = true
+                                }
                             }
                         },
-
                         onQuickExit = {
-
                             performQuickExit()
                         }
                     )
                 }
 
+                composable("incomingSupportRequests") {
 
-                composable(
-                    "incomingSupportRequests"
-                ) {
-
-                    val requestsViewModel:
-                            IncomingSupportRequestsViewModel =
+                    val requestsViewModel: IncomingSupportRequestsViewModel =
                         viewModel()
-
 
                     IncomingSupportRequestsPage(
-
-                        viewModel =
-                            requestsViewModel,
-
+                        viewModel = requestsViewModel,
                         onBackClick = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         },
-
                         onQuickExit = {
-
                             performQuickExit()
                         }
                     )
                 }
 
+                composable("adminAccounts") {
+                    val accountsViewModel: AdminAccountsViewModel = viewModel()
 
-                composable(
-                    "adminRegionalResources"
-                ) {
+                    AdminAccountsPage(
+                        viewModel = accountsViewModel,
+                        onBack = {
+                            returnToAdminDashboard("adminAccounts")
+                        }
+                    )
+                }
 
-                    val resourcesViewModel:
-                            AdminRegionalResourcesViewModel =
-                        viewModel()
-
+                composable("adminRegionalResources") {
+                    val resourcesViewModel: AdminRegionalResourcesViewModel = viewModel()
 
                     AdminRegionalResourcesPage(
-
-                        viewModel =
-                            resourcesViewModel,
-
+                        viewModel = resourcesViewModel,
                         onBack = {
+                            returnToAdminDashboard("adminRegionalResources")
+                        }
+                    )
+                }
 
-                            mainNavController
-                                .popBackStack()
+                composable("emergencyGuidance") {
+                    val guidanceViewModel: EmergencyGuidanceViewModel = viewModel()
+
+                    EmergencyGuidancePage(
+                        viewModel = guidanceViewModel,
+                        onBack = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("emergencyGuidance") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
                         }
                     )
                 }
 
 
-                composable(
-                    "adminDashboard"
-                ) {
+                composable("adminEmergencyGuidance") {
+                    val guidanceViewModel: EmergencyGuidanceViewModel = viewModel()
 
-                    val adminViewModel:
-                            AdminDashboardViewModel =
-                        viewModel()
+                    AdminEmergencyGuidancePage(
+                        viewModel = guidanceViewModel,
+                        onBack = {
+                            returnToAdminDashboard("adminEmergencyGuidance")
+                        }
+                    )
+                }
 
+                composable("adminDashboard") {
+                    val adminViewModel: AdminDashboardViewModel = viewModel()
+                    val staffBadge: StaffInboxViewModel = viewModel()
+                    val adminScope = rememberCoroutineScope()
+                    val appContext = LocalContext.current.applicationContext
 
-                    val adminScope =
-                        rememberCoroutineScope()
-
-
-                    val appContext =
-                        LocalContext
-                            .current
-                            .applicationContext
-
-
-                    var signingOut by
-                    remember {
-
+                    var signingOut by remember {
                         mutableStateOf(false)
                     }
 
+                    // Live unread badge while the dashboard is on screen.
+                    DisposableEffect(staffBadge) {
+                        staffBadge.start(StaffMessagingLogic.ADMIN)
+                        onDispose { staffBadge.stop() }
+                    }
 
                     AdminDashboardPage(
-
-                        state =
-                            adminViewModel.state,
-
-                        onManageResources = {
-
-                            mainNavController
-                                .navigate(
-                                    "adminRegionalResources"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
-                        },
-
-                        onRefresh = {
-
+                        state = adminViewModel.state,
+                        emergencyState = adminViewModel.emergencyState,
+                        onRetryEmergency = {
                             if (!signingOut) {
-
-                                adminViewModel
-                                    .refresh()
+                                adminViewModel.refreshEmergency()
                             }
                         },
-
-                        onLogout = {
-
+                        staffUnread = StaffMessagingLogic.totalUnread(
+                            staffBadge.state.threads,
+                            StaffMessagingLogic.ADMIN
+                        ),
+                        onStaffMessages = {
+                            mainNavController.navigate("adminStaffMessages") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onManageGuidance = {
+                            mainNavController.navigate("adminEmergencyGuidance") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onManageResources = {
+                            mainNavController.navigate("adminRegionalResources") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onManageAccounts = {
+                            mainNavController.navigate("adminAccounts") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onRefresh = {
                             if (!signingOut) {
-
+                                adminViewModel.refresh()
+                            }
+                        },
+                        onLogout = {
+                            if (!signingOut) {
                                 signingOut = true
 
-
                                 adminScope.launch {
-
                                     try {
+                                        // Remove this phone's push token while still signed in.
+                                        PushRegistration.unregisterBeforeSignOut()
 
-                                        // Match existing
-                                        // account-settings sign-out.
-                                        LocalPasswordRepository(
-                                            appContext
-                                        )
-                                            .clearPassword()
-
+                                        // Match the existing account-settings sign-out.
+                                        LocalPasswordRepository(appContext).clearPassword()
 
                                         appContext
                                             .getSharedPreferences(
@@ -1582,15 +1102,11 @@ fun AppNavigation(
                                             .edit()
                                             .clear()
                                             .apply()
-
                                     } finally {
+                                        CheckInTimers.clear(appContext)
+                                        AuthRepository().logout()
 
-                                        AuthRepository()
-                                            .logout()
-
-
-                                        // Return to WeatherNow
-                                        // and clear navigation history.
+                                        // Return to WeatherNow and clear navigation history.
                                         performQuickExit()
                                     }
                                 }
@@ -1599,534 +1115,449 @@ fun AppNavigation(
                     )
                 }
 
+                composable("supportDashboard") {
 
-                composable(
-                    "supportDashboard"
-                ) {
-
-                    var userName by
-                    remember {
-
-                        mutableStateOf(
-                            "Support User"
-                        )
+                    var userName by remember {
+                        mutableStateOf("Support User")
                     }
 
+                    val staffBadge: StaffInboxViewModel = viewModel()
 
-                    LaunchedEffect(
-                        Unit
-                    ) {
+                    DisposableEffect(staffBadge) {
+                        staffBadge.start(StaffMessagingLogic.SUPPORT)
+                        onDispose { staffBadge.stop() }
+                    }
 
-                        val uid =
-                            AuthRepository()
-                                .currentUser
-                                ?.uid
-                                ?: return@LaunchedEffect
+                    LaunchedEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid
+                            ?: return@LaunchedEffect
 
-
-                        UserRepository()
-                            .getProfile(
-                                uid
-                            ) { result ->
-
-                                result
-                                    .onSuccess { profile ->
-
-                                        if (
-                                            profile !=
-                                            null
-                                        ) {
-
-                                            userName =
-                                                profile
-                                                    .displayName
-                                                    .ifBlank {
-
-                                                        "Support User"
-                                                    }
-                                        }
-                                    }
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { profile ->
+                                if (profile != null) {
+                                    userName = profile.displayName
+                                        .ifBlank { "Support User" }
+                                }
                             }
+                        }
                     }
 
 
                     SupportDashboardPage(
-
-                        userName =
-                            userName,
+                        userName = userName,
+                        onGuidanceClick = {
+                            mainNavController.navigate("emergencyGuidance") {
+                                launchSingleTop = true
+                            }
+                        },
 
                         onSettingsClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "accountSettings"
-                                )
+                            mainNavController.navigate("accountSettings")
                         },
 
                         onQuickExit = {
-
                             performQuickExit()
                         },
 
                         onLinkedUsersClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "supportLinking"
-                                )
+                            mainNavController.navigate("supportLinking")
                         },
 
                         onMessagesClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "messages"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
+                            mainNavController.navigate("messages") {
+                                launchSingleTop = true
+                            }
                         },
 
                         onDocumentsClick = {
+                            mainNavController.navigate("documents") {
+                                launchSingleTop = true
+                            }
+                        },
 
-                            mainNavController
-                                .navigate(
-                                    "documents"
-                                ) {
+                        staffUnread = StaffMessagingLogic.totalUnread(
+                            staffBadge.state.threads,
+                            StaffMessagingLogic.SUPPORT
+                        ),
 
-                                    launchSingleTop =
-                                        true
-                                }
+                        onStaffMessagesClick = {
+                            mainNavController.navigate("supportStaffThread") {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
 
+                // ---------------------------------------------------------
+                // STAFF MESSAGING (admin <-> support)
+                // Listeners start when a screen appears and stop when it leaves.
+                // ---------------------------------------------------------
 
-                composable(
-                    "dashboard"
-                ) {
+                composable("adminStaffMessages") {
+                    val inbox: StaffInboxViewModel = viewModel()
 
-                    var userName by
-                    remember {
+                    DisposableEffect(inbox) {
+                        inbox.start(StaffMessagingLogic.ADMIN)
+                        onDispose { inbox.stop() }
+                    }
 
+                    StaffInboxPage(
+                        state = inbox.state,
+                        onBack = { returnToAdminDashboard("adminStaffMessages") },
+                        onQueryChange = inbox::onQueryChange,
+                        onOpenThread = { supportUid, supportName ->
+                            inbox.closePicker()
+                            // Header name until the thread exists and carries it.
+                            mainNavController.currentBackStackEntry
+                                ?.savedStateHandle
+                                ?.set("staffSupportName", supportName)
+                            mainNavController.navigate(
+                                "adminStaffThread/${Uri.encode(supportUid)}"
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onNewMessage = inbox::openPicker,
+                        onClosePicker = inbox::closePicker,
+                        onRetry = {
+                            inbox.stop()
+                            inbox.start(StaffMessagingLogic.ADMIN)
+                        }
+                    )
+                }
+
+                composable("adminStaffThread/{supportUid}") { entry ->
+                    val supportUid = entry.arguments?.getString("supportUid").orEmpty()
+                    val thread: StaffThreadViewModel = viewModel()
+
+                    val passedName = remember(entry) {
+                        mainNavController.previousBackStackEntry
+                            ?.savedStateHandle
+                            ?.get<String>("staffSupportName")
+                    }
+
+                    DisposableEffect(thread, supportUid) {
+                        thread.start(StaffMessagingLogic.ADMIN, supportUid)
+                        onDispose { thread.stop() }
+                    }
+
+                    StaffThreadPage(
+                        state = thread.state,
+                        supportName = thread.state.thread?.supportDisplayName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: passedName.orEmpty(),
+                        onBack = {
+                            val backToInbox = mainNavController.popBackStack(
+                                route = "adminStaffMessages",
+                                inclusive = false
+                            )
+                            if (!backToInbox) {
+                                returnToAdminDashboard("adminStaffThread/{supportUid}")
+                            }
+                        },
+                        onSend = thread::send,
+                        onRetry = thread::retry,
+                        onDiscard = thread::discard,
+                        onRetryLoad = {
+                            thread.stop()
+                            thread.start(StaffMessagingLogic.ADMIN, supportUid)
+                        }
+                    )
+                }
+
+                composable("supportStaffThread") {
+                    val thread: StaffThreadViewModel = viewModel()
+
+                    DisposableEffect(thread) {
+                        thread.start(StaffMessagingLogic.SUPPORT, null)
+                        onDispose { thread.stop() }
+                    }
+
+                    StaffThreadPage(
+                        state = thread.state,
+                        supportName = "",
+                        onBack = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("supportDashboard") {
+                                    popUpTo("supportStaffThread") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onSend = thread::send,
+                        onRetry = thread::retry,
+                        onDiscard = thread::discard,
+                        onRetryLoad = {
+                            thread.stop()
+                            thread.start(StaffMessagingLogic.SUPPORT, null)
+                        }
+                    )
+                }
+
+                composable("dashboard") {
+                    var userName by remember {
                         mutableStateOf("")
                     }
 
-
-                    LaunchedEffect(
-                        Unit
-                    ) {
-
-                        val uid =
-                            AuthRepository()
-                                .currentUser
-                                ?.uid
-                                ?: return@LaunchedEffect
-
-
-                        UserRepository()
-                            .getProfile(
-                                uid
-                            ) { result ->
-
-                                result
-                                    .onSuccess { profile ->
-
-                                        if (
-                                            profile != null &&
-                                            profile
-                                                .displayName
-                                                .isNotBlank()
-                                        ) {
-
-                                            userName =
-                                                profile
-                                                    .displayName
-                                        }
-                                    }
-                            }
+                    var emergencyUnread by remember {
+                        mutableStateOf(0)
                     }
 
+                    // Live unread badge while the dashboard is on screen.
+                    DisposableEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid
+                        val registration = uid?.let {
+                            EmergencyInboxRepository.listenUnreadCount(it) { count ->
+                                emergencyUnread = count
+                            }
+                        }
+                        onDispose { registration?.remove() }
+                    }
 
-                    val exitButtonViewModel:
-                            ExitButtonViewModel =
-                        viewModel()
+                    LaunchedEffect(Unit) {
+                        val uid = AuthRepository()
+                            .currentUser
+                            ?.uid
+                            ?: return@LaunchedEffect
 
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { profile ->
+                                if (
+                                    profile != null &&
+                                    profile.displayName.isNotBlank()
+                                ) {
+                                    userName = profile.displayName
+                                }
+                            }
+                        }
+                    }
+
+                    val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
                     DashboardPage(
+                        userName = userName,
+                        exitButtonViewModel = exitButtonViewModel,
+                        emergencyUnread = emergencyUnread,
 
-                        userName =
-                            userName,
-
-                        exitButtonViewModel =
-                            exitButtonViewModel,
+                        onEmergencyInboxClick = {
+                            mainNavController.navigate("emergencyInbox") {
+                                launchSingleTop = true
+                            }
+                        },
 
                         onSettingsClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "accountSettings"
-                                )
+                            mainNavController.navigate("accountSettings")
                         },
 
                         onNotesClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "notes"
-                                )
+                            mainNavController.navigate("notes")
                         },
 
-                        onMessagesClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "messages"
-                                )
-                        },
+                        onMessagesClick = { mainNavController.navigate("messages") },
 
                         onContactsClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "contacts"
-                                )
+                            mainNavController.navigate("contacts")
                         },
 
                         onResourcesClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "resources"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
+                            mainNavController.navigate("resources") {
+                                launchSingleTop = true
+                            }
                         },
 
                         onDocumentsClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "documents"
-                                )
+                            mainNavController.navigate("documents")
                         },
 
                         onLocationSharingClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "locationSharing"
-                                )
+                            mainNavController.navigate("locationSharing")
                         },
 
                         onIncomingLocationSharingClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "incomingLocationSharing"
-                                )
+                            mainNavController.navigate("incomingLocationSharing")
                         },
 
                         onEmergencyClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "emergencySetup"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
+                            mainNavController.navigate("emergencySetup") {
+                                launchSingleTop = true
+                            }
                         },
 
                         onQuickExit = {
-
                             performQuickExit()
                         }
                     )
                 }
 
-
-                composable(
-                    "emergencySetup"
-                ) {
-
+                composable("emergencySetup") {
                     EmergencySetupScreen(
-
                         onBack = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         },
-
                         onOpenInbox = {
-
-                            mainNavController
-                                .navigate(
-                                    "emergencyInbox"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
+                            mainNavController.navigate("emergencyInbox") {
+                                launchSingleTop = true
+                            }
                         },
-
                         onOpenSend = {
-
-                            mainNavController
-                                .navigate(
-                                    "emergencySend"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
-                        }
-                    )
-                }
-
-
-                composable(
-                    "emergencySend"
-                ) {
-
-                    EmergencySendScreen(
-
-                        onBack = {
-
-                            mainNavController
-                                .popBackStack()
-                        }
-                    )
-                }
-
-
-                composable(
-                    "emergencyInbox"
-                ) {
-
-                    EmergencyInboxScreen(
-
-                        onBack = {
-
-                            mainNavController
-                                .popBackStack()
-                        }
-                    )
-                }
-
-
-                // ---------------------------------------------------------
-                // RESOURCES PAGE
-                // ---------------------------------------------------------
-
-                composable(
-                    "resources"
-                ) {
-
-                    ResourcesScreen(
-
-                        onBack = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.navigate("emergencySend") {
+                                launchSingleTop = true
+                            }
                         },
+                        onOpenTimer = {
+                            mainNavController.navigate("emergencyTimer") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
 
-                        onQuickExit = {
+                composable("emergencyTimer") {
+                    CheckInTimerScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        },
+                        onOpenAlert = {
+                            mainNavController.navigate("emergencySend") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
 
+                composable("emergencySend") {
+                    EmergencySendScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        },
+                        onReturnToCover = {
                             performQuickExit()
                         }
                     )
                 }
 
+                composable("emergencyInbox") {
+                    EmergencyInboxScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        }
+                    )
+                }
+// RESOURCES PAGE
+                composable("resources") {
+                    ResourcesScreen(
+                        onBack = {
+                            mainNavController.popBackStack()
+                        },
+                        onQuickExit = {
+                            performQuickExit()
+                        },
+                        onGuidanceClick = {
+                            mainNavController.navigate("emergencyGuidance") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
 
-                // ---------------------------------------------------------
-                // NOTES PAGE
-                // ---------------------------------------------------------
-
-                composable(
-                    "notes"
-                ) {
-
-                    val notesViewModel:
-                            NotesViewModel =
-                        viewModel()
-
+// NOTES PAGE
+                composable("notes") {
+                    val notesViewModel: NotesViewModel = viewModel()
 
                     NotesPage(
-
-                        viewModel =
-                            notesViewModel,
-
+                        viewModel = notesViewModel,
                         onBackClick = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         }
                     )
                 }
-
-
-                // ---------------------------------------------------------
                 // MESSAGES PAGE
-                // ---------------------------------------------------------
-
-                composable(
-                    "messages"
-                ) {
-
+                composable("messages") {
                     MessagingRoot(
-
                         onBackClick = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         },
-
                         onQuickExit = {
-
                             performQuickExit()
                         }
                     )
                 }
-
-
-                // ---------------------------------------------------------
                 // DOCUMENTS PAGE
-                // ---------------------------------------------------------
-
-                composable(
-                    "documents"
-                ) {
-
+                composable("documents") {
                     DocumentSharingPage(
-
                         onBackClick = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         },
-
                         onQuickExit = {
-
                             performQuickExit()
                         },
-
                         onEarlierUploadsClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "earlierDocuments"
-                                )
+                            mainNavController.navigate("earlierDocuments")
                         }
                     )
                 }
 
-
-                composable(
-                    "earlierDocuments"
-                ) {
-
-                    val documentsViewModel:
-                            DocumentsViewModel =
-                        viewModel()
-
+                composable("earlierDocuments") {
+                    val documentsViewModel: DocumentsViewModel = viewModel()
 
                     DocumentsPage(
-
-                        viewModel =
-                            documentsViewModel,
-
+                        viewModel = documentsViewModel,
                         onBackClick = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         }
                     )
                 }
 
-
-                // ---------------------------------------------------------
                 // CONTACTS PAGE
-                // ---------------------------------------------------------
 
-                composable(
-                    "contacts"
-                ) {
-
-                    val contactsViewModel:
-                            ContactsViewModel =
-                        viewModel()
-
+                composable("contacts") {
+                    val contactsViewModel: ContactsViewModel = viewModel()
 
                     ContactsPage(
-
-                        viewModel =
-                            contactsViewModel,
+                        viewModel = contactsViewModel,
 
                         onBackButtonClick = {
-
-                            mainNavController
-                                .popBackStack()
+                            mainNavController.popBackStack()
                         },
 
                         onSupportRequestsClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "incomingSupportRequests"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
+                            mainNavController.navigate(
+                                "incomingSupportRequests"
+                            ) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
-
-
-                // ---------------------------------------------------------
                 // LOGIN
-                // ---------------------------------------------------------
 
-                composable(
-                    "login"
-                ) {
+                composable("login") {
 
                     val loginViewModel:
                             LoginViewModel =
                         viewModel()
 
-
                     LoginScreen(
-
                         viewModel =
                             loginViewModel,
 
                         onBackClick = {
-
                             mainNavController
                                 .popBackStack()
                         },
 
                         onLoginSuccess = {
 
-                            mainNavController
-                                .navigate(
-                                    "postAuth"
-                                ) {
+                            mainNavController.navigate(
+                                "postAuth"
+                            ) {
 
-                                    popUpTo(
-                                        "accountSetup"
-                                    ) {
-
-                                        inclusive =
-                                            true
-                                    }
+                                popUpTo("accountSetup") {
+                                    inclusive = true
                                 }
+                            }
                         }
                     )
                 }
@@ -2136,72 +1567,37 @@ fun AppNavigation(
                 // ACCOUNT SETTINGS
                 // ---------------------------------------------------------
 
-                composable(
-                    "voiceSafetySettings"
-                ) {
+            composable("voiceSafetySettings") {
+                VoiceSafetySettingsScreen(
+                    sessionStatus = voiceSafety.status,
+                    sessionEventId = voiceSafety.eventId,
+                    sessionBusy = voiceSafety.isBusy,
+                    onCancelSession = { voiceSafety.cancelDuress() },
+                    onBack = {
+                        mainNavController.popBackStack()
+                    }
+                )
+            }
 
-                    VoiceSafetySettingsScreen(
-
-                        sessionStatus =
-                            voiceSafety.status,
-
-                        sessionEventId =
-                            voiceSafety.eventId,
-
-                        sessionBusy =
-                            voiceSafety.isBusy,
-
-                        duressEnabled =
-                            voiceSafety.duressEnabled,
-
-                        onDuressEnabledChange = {
-
-                            voiceSafety
-                                .updateDuressEnabled(
-                                    it
-                                )
-                        },
-
-                        onCancelSession = {
-
-                            voiceSafety
-                                .cancelDuress()
-                        },
-
-                        onBack = {
-
-                            mainNavController
-                                .popBackStack()
-                        }
-                    )
-                }
-
-
-                composable(
-                    "accountSettings"
-                ) {
+            composable("accountSettings") {
 
                     val scope =
                         rememberCoroutineScope()
 
+                    var signingOut by remember { mutableStateOf(false) }
 
                     val appContext =
-                        LocalContext
-                            .current
-                            .applicationContext
-
+                        LocalContext.current.applicationContext
 
                     val accountSettingsViewModel:
                             AccountSettingsViewModel =
                         viewModel(
-
                             factory =
                                 viewModelFactory {
 
                                     initializer {
 
                                         AccountSettingsViewModel(
-
                                             settingsRepository =
                                                 SettingsRepository(
                                                     appContext
@@ -2222,42 +1618,31 @@ fun AppNavigation(
                                 }
                         )
 
-
                     val exitButtonViewModel:
                             ExitButtonViewModel =
                         viewModel()
 
+                AccountSettingsPage(
+                    onVoiceSafetyClick = {
+                        mainNavController.navigate("voiceSafetySettings") {
+                            launchSingleTop = true
+                        }
+                    },
 
-                    AccountSettingsPage(
 
-                        onVoiceSafetyClick = {
+                    viewModel = accountSettingsViewModel,
 
-                            mainNavController
-                                .navigate(
-                                    "voiceSafetySettings"
-                                ) {
-
-                                    launchSingleTop =
-                                        true
-                                }
-                        },
-
-                        viewModel =
-                            accountSettingsViewModel,
 
                         exitButtonViewModel =
                             exitButtonViewModel,
 
                         onBackButtonClick = {
-
-                            mainNavController
-                                .navigate(
-                                    "roleHome"
-                                )
+                            mainNavController.navigate(
+                                "roleHome"
+                            )
                         },
 
-                        onDocumentPickerActiveChange =
-                            onDocumentPickerActiveChange,
+                        onDocumentPickerActiveChange = onDocumentPickerActiveChange,
 
                         onUploadedDocumentsClick = {},
 
@@ -2267,52 +1652,22 @@ fun AppNavigation(
 
                         onLogoutClick = {
 
+                            if (signingOut) return@AccountSettingsPage
+                            signingOut = true
+
                             scope.launch {
-
-                                LocalPasswordRepository(
-                                    appContext
-                                )
-                                    .clearPassword()
-
-
-                                appContext
-                                    .getSharedPreferences(
-                                        "app_settings",
-                                        Context.MODE_PRIVATE
-                                    )
-                                    .edit()
-                                    .clear()
-                                    .commit()
-
-
-                                AuthRepository()
-                                    .logout()
-
-
-                                mainNavController
-                                    .navigate(
-                                        "weather"
-                                    ) {
-
-                                        popUpTo(
-                                            mainNavController
-                                                .graph
-                                                .id
-                                        ) {
-
-                                            inclusive =
-                                                true
-                                        }
-
-
-                                        launchSingleTop =
-                                            true
+                                try {
+                                    safeSignOut(appContext)
+                                } finally {
+                                    mainNavController.navigate("weather") {
+                                        popUpTo(mainNavController.graph.id) { inclusive = true }
+                                        launchSingleTop = true
                                     }
+                                }
                             }
                         },
 
                         onQuickExit = {
-
                             performQuickExit()
                         }
                     )
@@ -2341,21 +1696,16 @@ fun AppNavigation(
                     ) {
 
                         AccountLandingStep(
-
                             onLoginClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "login"
-                                    )
+                                mainNavController.navigate(
+                                    "login"
+                                )
                             },
 
                             onCreateAccountClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "accountSetup/type"
-                                    )
+                                mainNavController.navigate(
+                                    "accountSetup/type"
+                                )
                             }
                         )
                     }
@@ -2370,9 +1720,7 @@ fun AppNavigation(
                     ) { backStackEntry ->
 
                         val parentEntry =
-                            remember(
-                                backStackEntry
-                            ) {
+                            remember(backStackEntry) {
 
                                 mainNavController
                                     .getBackStackEntry(
@@ -2380,51 +1728,37 @@ fun AppNavigation(
                                     )
                             }
 
-
                         val setupViewModel:
                                 AccountSetupViewModel =
                             viewModel(
                                 parentEntry
                             )
 
-
                         AccountTypeStep(
-
                             selectedAccountType =
                                 setupViewModel
                                     .state
                                     .accountType,
 
                             onAccountTypeSelected = {
-
                                 setupViewModel
-                                    .updateAccountType(
-                                        it
-                                    )
+                                    .updateAccountType(it)
                             },
 
                             onBackClick = {
-
                                 mainNavController
                                     .popBackStack()
                             },
 
                             onContinueClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "accountSetup/personal"
-                                    )
+                                mainNavController.navigate(
+                                    "accountSetup/personal"
+                                )
                             },
 
-                            // CHANGED:
-                            // Administrator link now opens login.
+                            // Administrator link opens login.
                             onAdminClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "login"
-                                    )
+                                mainNavController.navigate("login")
                             }
                         )
                     }
@@ -2439,9 +1773,7 @@ fun AppNavigation(
                     ) { backStackEntry ->
 
                         val parentEntry =
-                            remember(
-                                backStackEntry
-                            ) {
+                            remember(backStackEntry) {
 
                                 mainNavController
                                     .getBackStackEntry(
@@ -2449,16 +1781,13 @@ fun AppNavigation(
                                     )
                             }
 
-
                         val setupViewModel:
                                 AccountSetupViewModel =
                             viewModel(
                                 parentEntry
                             )
 
-
                         PersonalInformationStep(
-
                             firstName =
                                 setupViewModel
                                     .state
@@ -2468,7 +1797,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             firstName,
 
@@ -2518,7 +1846,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2568,7 +1895,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2618,7 +1944,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2668,7 +1993,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2718,7 +2042,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2768,7 +2091,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2818,7 +2140,6 @@ fun AppNavigation(
 
                                 setupViewModel
                                     .updatePersonalInformation(
-
                                         firstName =
                                             setupViewModel
                                                 .state
@@ -2860,17 +2181,14 @@ fun AppNavigation(
                             },
 
                             onBackClick = {
-
                                 mainNavController
                                     .popBackStack()
                             },
 
                             onNextClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "accountSetup/documents"
-                                    )
+                                mainNavController.navigate(
+                                    "accountSetup/documents"
+                                )
                             }
                         )
                     }
@@ -2885,9 +2203,7 @@ fun AppNavigation(
                     ) { backStackEntry ->
 
                         val parentEntry =
-                            remember(
-                                backStackEntry
-                            ) {
+                            remember(backStackEntry) {
 
                                 mainNavController
                                     .getBackStackEntry(
@@ -2895,69 +2211,51 @@ fun AppNavigation(
                                     )
                             }
 
-
                         val setupViewModel:
                                 AccountSetupViewModel =
                             viewModel(
                                 parentEntry
                             )
 
-
                         DocumentsStep(
-
                             uploadedDocuments =
-                                setupViewModel
-                                    .state
-                                    .uploadedDocuments,
+                                setupViewModel.state.uploadedDocuments,
 
                             onAddDocument = {
-
-                                setupViewModel
-                                    .addDocument(it)
+                                setupViewModel.addDocument(it)
                             },
 
                             onRemoveDocument = {
-
-                                setupViewModel
-                                    .removeDocument(it)
+                                setupViewModel.removeDocument(it)
                             },
 
                             onBackClick = {
-
-                                mainNavController
-                                    .popBackStack()
+                                mainNavController.popBackStack()
                             },
 
                             onNextClick = {
-
-                                mainNavController
-                                    .navigate(
-                                        "accountSetup/contacts"
-                                    )
+                                mainNavController.navigate(
+                                    "accountSetup/contacts"
+                                )
                             },
 
-                            onDocumentPickerActiveChange =
-                                onDocumentPickerActiveChange
+                            onDocumentPickerActiveChange = onDocumentPickerActiveChange
                         )
                     }
 
 
                     // -----------------------------------------------------
-                    // CONTACTS
+                    // TRUSTED CONTACTS
                     // -----------------------------------------------------
 
                     composable(
                         "accountSetup/contacts"
                     ) { backStackEntry ->
 
-                        val context =
-                            LocalContext.current
-
+                        val context = LocalContext.current
 
                         val parentEntry =
-                            remember(
-                                backStackEntry
-                            ) {
+                            remember(backStackEntry) {
 
                                 mainNavController
                                     .getBackStackEntry(
@@ -2965,16 +2263,13 @@ fun AppNavigation(
                                     )
                             }
 
-
                         val setupViewModel:
                                 AccountSetupViewModel =
                             viewModel(
                                 parentEntry
                             )
 
-
                         TrustedContactsStep(
-
                             trustedContacts =
                                 setupViewModel
                                     .state
@@ -2989,15 +2284,11 @@ fun AppNavigation(
                                     .errorMessage,
 
                             onAddContact = {
-
                                 setupViewModel
-                                    .addTrustedContact(
-                                        it
-                                    )
+                                    .addTrustedContact(it)
                             },
 
                             onBackClick = {
-
                                 mainNavController
                                     .popBackStack()
                             },
@@ -3005,14 +2296,11 @@ fun AppNavigation(
                             onFinishClick = {
 
                                 setupViewModel
-                                    .submitAccount(
-                                        context
-                                    ) {
+                                    .submitAccount(context) {
 
-                                        mainNavController
-                                            .navigate(
-                                                "accountSetup/created"
-                                            )
+                                        mainNavController.navigate(
+                                            "accountSetup/created"
+                                        )
                                     }
                             }
                         )
@@ -3028,9 +2316,7 @@ fun AppNavigation(
                     ) { backStackEntry ->
 
                         val parentEntry =
-                            remember(
-                                backStackEntry
-                            ) {
+                            remember(backStackEntry) {
 
                                 mainNavController
                                     .getBackStackEntry(
@@ -3038,63 +2324,46 @@ fun AppNavigation(
                                     )
                             }
 
-
                         val setupViewModel:
                                 AccountSetupViewModel =
                             viewModel(
                                 parentEntry
                             )
 
-
                         AccountCreatedStep(
-
                             onGoToLoginClick = {
 
                                 setupViewModel
                                     .resetState()
 
+                                mainNavController.navigate(
+                                    "createPasscode"
+                                ) {
 
-                                // Goes to the private-code
-                                // setup screen, as required.
-                                mainNavController
-                                    .navigate(
-                                        "createPasscode"
+                                    popUpTo(
+                                        "accountSetup"
                                     ) {
-
-                                        popUpTo(
-                                            "accountSetup"
-                                        ) {
-
-                                            inclusive =
-                                                true
-                                        }
+                                        inclusive = true
                                     }
+                                }
                             }
                         )
+
                     }
+
                 }
-            }
+            } // End of NavHost
 
-
-            // ---------------------------------------------------------
-            // SHARED FLOATING QUICK EXIT
-            // ---------------------------------------------------------
-
+            // Shared floating Quick Exit button
+            // Shared floating Quick Exit button
             if (
                 currentRoute != null &&
-                privacyLevel !=
-                PrivacyLevel.PUBLIC
+                privacyLevel != PrivacyLevel.PUBLIC
             ) {
-
                 QuickExitButton(
-
-                    onClick =
-                        performQuickExit,
-
+                    onClick = performQuickExit,
                     modifier = Modifier
-                        .align(
-                            Alignment.BottomEnd
-                        )
+                        .align(Alignment.BottomEnd)
                         .padding(
                             end = 16.dp,
                             bottom = 24.dp
@@ -3102,6 +2371,8 @@ fun AppNavigation(
                         .zIndex(10f)
                 )
             }
-        }
-    }
-}
+
+        } // End of Box
+    } // End of CompositionLocalProvider
+} // End of AppNavigation
+

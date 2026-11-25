@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The check-in retry waits for a connection. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -11,6 +13,21 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Emergency texts from the device (E4). Requested only in Emergency setup. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- One short buzz when the hidden cover trigger is recognised (E6). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Check-in timer texts at the right minute (E8). Off by default on Android 14+;
+         without it they may be late. The timer itself runs on the server. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Alarms are lost on a restart; also keeps an unconfirmed check-in's retry. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- SEND_SMS would otherwise imply telephony is required, hiding the app
+         from tablets. Without telephony, texts fall back to "Send by text instead". -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -56,6 +73,42 @@
             </intent-filter>
 
         </activity>
+
+        <service
+            android:name=".notifications.WeatherUpdateMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- SmsManager sent/delivered results for emergency texts. Not exported:
+             only this app's explicit, immutable PendingIntents reach it. -->
+        <receiver
+            android:name=".data.EmergencySmsResultReceiver"
+            android:exported="false" />
+
+        <!-- Check-in timer. Not exported: alarms use explicit, immutable
+             PendingIntents, and the others are protected system broadcasts. -->
+        <receiver
+            android:name=".notifications.CheckInAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notifications.CheckInBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".notifications.CheckInConfirmJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".security.voice.VoiceLocationService"

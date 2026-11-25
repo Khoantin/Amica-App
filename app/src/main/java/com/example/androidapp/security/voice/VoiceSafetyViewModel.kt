@@ -6,20 +6,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import com.example.androidapp.data.DeviceLocationRepository
-import com.example.androidapp.data.LocationSharingRepository
-import com.example.androidapp.data.TrustedContactRepository
-import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.VoiceEmergencyRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
-/** Foreground-only location session. Scope this ViewModel to the Activity. */
+/**
+ * Restores and cancels live location sessions that earlier versions started by
+ * voice. New voice alerts go through HiddenTriggerViewModel. Scope this
+ * ViewModel to the Activity.
+ */
 class VoiceSafetyViewModel(application: Application) : AndroidViewModel(application) {
     private val auth = FirebaseAuth.getInstance()
     private val db = FirebaseFirestore.getInstance()
-    private val contacts = TrustedContactRepository()
-    private val sharing = LocationSharingRepository()
-    private val users = UserRepository()
     private val emergency = VoiceEmergencyRepository()
     private val locations = DeviceLocationRepository(application.applicationContext)
 
@@ -41,13 +39,6 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
             .apply()
     }
 
-    var duressEnabled by mutableStateOf(false)
-        private set
-
-    fun updateDuressEnabled(enabled: Boolean) {
-        duressEnabled = enabled
-    }
-
     var isBusy by mutableStateOf(false)
         private set
     var eventId by mutableStateOf<String?>(null)
@@ -59,7 +50,6 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
     private var ownerUid: String? = null
     private var generation = 0
     private var foreground = false
-    private var committing = false
     private var cancelRequested = false
 
 
@@ -70,13 +60,11 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
         val uid = firebaseAuth.currentUser?.uid
         if (uid != observedUid) {
             observedUid = uid
-            duressEnabled = false
             generation++
             stopUpdates()
             ownerUid = null
             eventId = null
             isBusy = false
-            committing = false
             cancelRequested = false
             status = "Account changed. Check sharing status after signing in."
             if (foreground && uid != null) {
@@ -188,125 +176,8 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
         // The service continues when the app goes into the background.
     }
 
-    fun startDuress() {
-        if (!duressEnabled) {
-            status = "Enable duress sharing in Voice Safety settings first."
-            return
-        }
-        if (isBusy) return
-        if (eventId != null) {
-            status = "A voice-triggered session is already active."
-            return
-        }
-        if (!foreground) {
-            status = "Open the app before starting voice safety."
-            return
-        }
-        val uid = auth.currentUser?.uid
-        if (uid == null) {
-            status = "Sign in before starting voice safety."
-            return
-        }
-        generation++
-        val operation = generation
-        ownerUid = uid
-        isBusy = true
-        cancelRequested = false
-        status = "Checking saved recipients."
-
-        fun current() = !cleared && generation == operation &&
-                auth.currentUser?.uid == uid
-        fun fail(message: String) {
-            if (!current()) return
-            isBusy = false
-            committing = false
-            ownerUid = null
-            status = message
-        }
-
-        sharing.getSelectedContacts(uid) selection@{ selectionResult ->
-            if (!current()) return@selection
-            val selected = selectionResult.getOrNull()
-            if (selected == null) {
-                fail("Could not load saved recipient selection.")
-                return@selection
-            }
-            contacts.getContacts(uid) contactLoad@{ contactResult ->
-                if (!current()) return@contactLoad
-                val loaded = contactResult.getOrNull()
-                if (loaded == null) {
-                    fail("Could not load trusted contacts.")
-                    return@contactLoad
-                }
-                val eligible = loaded.filter {
-                    it.id in selected && it.accessGiven &&
-                            !it.linkedUserId.isNullOrBlank() && it.linkedUserId != uid
-                }
-                val recipients = eligible.mapNotNull { it.linkedUserId }.distinct()
-                if (recipients.isEmpty()) {
-                    fail("Save at least one eligible linked contact in Location Sharing.")
-                    return@contactLoad
-                }
-                users.getProfile(uid) profileLoad@{ profileResult ->
-                    if (!current()) return@profileLoad
-                    if (profileResult.isFailure) {
-                        fail("Could not load your profile.")
-                        return@profileLoad
-                    }
-                    val name = profileResult.getOrNull()?.displayName
-                        ?.takeIf { it.isNotBlank() } ?: "User"
-                    status = "Getting current location."
-                    locations.getCurrentLocation locationLoad@{ locationResult ->
-                        if (!current()) return@locationLoad
-                        val location = locationResult.getOrNull()
-                        if (location == null) {
-                            fail("Location unavailable. Check location permission and device location settings.")
-                            return@locationLoad
-                        }
-                        // Do not initiate a new share after the app leaves the foreground.
-                        if (!foreground) {
-                            fail("Start cancelled because the app left the foreground.")
-                            return@locationLoad
-                        }
-                        committing = true
-                        status = "Starting voice-triggered sharing."
-                        emergency.startDuress(
-                            uid, name, eligible.map { it.id }, recipients,
-                            location.latitude, location.longitude
-                        ) commit@{ result ->
-                            if (!current()) return@commit
-                            committing = false
-                            isBusy = false
-                            val id = result.getOrNull()
-                            if (id == null) {
-                                fail("Could not start duress sharing. Check connectivity, database permissions, and existing sharing sessions.")
-                                return@commit
-                            }
-                            eventId = id
-                            saveSession(uid, id)
-                            status = "Duress event saved."
-                            if (cancelRequested) cancelDuress() else resumeUpdates()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     fun cancelDuress() {
 
-        if (isBusy && eventId == null) {
-            if (committing) {
-                cancelRequested = true
-                status = "Waiting for the start operation, then cancelling."
-            } else {
-                generation++
-                isBusy = false
-                ownerUid = null
-                status = "Start cancelled. No emergency event was created."
-            }
-            return
-        }
         if (isBusy) return
         val id = eventId ?: run {
             status = "No voice-triggered session to cancel in this app session."

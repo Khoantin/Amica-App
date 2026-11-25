@@ -1,28 +1,15 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
+const {pushToRecipients} = require("./emergencyPush");
+const {validDocumentId, parseLocation, createAlert} = require("./emergencyEvents");
 
-function validDocumentId(value) {
-  return typeof value === "string" && value.length > 0 &&
-    Buffer.byteLength(value, "utf8") <= 1500 &&
-    !value.includes("/") && value !== "." && value !== "..";
-}
+// How the sender started the alert. Absent means the Send screen's button.
+const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress"]);
 
-function parseLocation(value) {
-  if (value === undefined || value === null) return null;
-  const fields = ["latitude", "longitude", "accuracyMeters", "capturedAtMillis"];
-  if (typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).length !== fields.length ||
-      !fields.every((key) => Object.hasOwn(value, key) &&
-        typeof value[key] === "number" && Number.isFinite(value[key])) ||
-      value.latitude < -90 || value.latitude > 90 ||
-      value.longitude < -180 || value.longitude > 180 ||
-      value.accuracyMeters < 0 || value.accuracyMeters > 100000 ||
-      !Number.isSafeInteger(value.capturedAtMillis) || value.capturedAtMillis <= 0) {
-    throw new HttpsError("invalid-argument", "Invalid location snapshot.");
-  }
-  // Canonical property order makes retry comparisons independent of input order.
-  return Object.fromEntries(fields.map((key) => [key, value[key]]));
+// All-or-nothing refusal that tells the sender's app which contact to fix.
+function ineligible(contactId, reason, message) {
+  return new HttpsError("failed-precondition", message, {contactId, reason});
 }
 
 exports.sendEmergencyInAppAlert = onCall(
@@ -34,8 +21,20 @@ exports.sendEmergencyInAppAlert = onCall(
     const uid = request.auth.uid;
     const input = request.data;
     if (!input || typeof input !== "object" || Array.isArray(input) ||
-        Object.keys(input).some((key) => !["requestId", "contactIds", "location"].includes(key))) {
+        Object.keys(input).some((key) => !["requestId", "contactIds", "location", "message", "trigger"].includes(key))) {
       throw new HttpsError("invalid-argument", "Invalid alert request.");
+    }
+    // Optional one-off message; the saved preset is used when absent.
+    let messageOverride = null;
+    if (input.message !== undefined && input.message !== null) {
+      messageOverride = typeof input.message === "string" ? input.message.trim() : "";
+      if (!messageOverride || messageOverride.length > 1000) {
+        throw new HttpsError("invalid-argument", "The alert message must be 1 to 1000 characters.");
+      }
+    }
+    const trigger = input.trigger ?? "emergency_button";
+    if (!TRIGGERS.has(trigger)) {
+      throw new HttpsError("invalid-argument", "Invalid alert trigger.");
     }
     if (typeof input.requestId !== "string" ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) {
@@ -54,8 +53,9 @@ exports.sendEmergencyInAppAlert = onCall(
     const eventRef = db.collection("emergencyEvents").doc(eventId);
     const limitRef = db.collection("emergencyRateLimits").doc(uid);
 
+    let outcome;
     try {
-      return await db.runTransaction(async (transaction) => {
+      outcome = await db.runTransaction(async (transaction) => {
         const owner = await transaction.get(ownerRef);
         if (!owner.exists || owner.get("accountStatus") !== "active") {
           throw new HttpsError("permission-denied", "An active account is required.");
@@ -63,71 +63,83 @@ exports.sendEmergencyInAppAlert = onCall(
         const existingEvent = await transaction.get(eventRef);
         if (existingEvent.exists) {
           const previous = existingEvent.data();
-          if (previous.ownerId !== uid || previous.triggerType !== "emergency_button" ||
+          // A retry must repeat the same override (or none); the saved
+          // preset may have changed since, so it isn't compared.
+          const previousOverride = previous.customMessage === true ? previous.message : null;
+          if (previous.ownerId !== uid || previous.triggerType !== trigger ||
               JSON.stringify(previous.selectedContactIds) !== JSON.stringify(contactIds) ||
-              JSON.stringify(parseLocation(previous.location)) !== JSON.stringify(location)) {
+              JSON.stringify(parseLocation(previous.location)) !== JSON.stringify(location) ||
+              previousOverride !== messageOverride) {
             throw new HttpsError("failed-precondition", "This request ID was already used for a different alert.");
           }
-          return {eventId, state: previous.status,
-            inAppRecordCount: previous.recipientIds.length, duplicate: true};
+          return {recipients: [], result: {eventId, state: previous.status,
+            inAppRecordCount: previous.recipientIds.length, duplicate: true}};
         }
         // A snapshot is device-reported, not proof of a verified current position.
         // Retrying may deliver an older snapshot; always retain its original time.
         if (location && location.capturedAtMillis > Date.now() + 60000) {
           throw new HttpsError("invalid-argument", "The snapshot time is in the future. Check the device clock.");
         }
-        const settings = await transaction.get(settingsRef);
-        const message = settings.get("message");
-        if (typeof message !== "string" || !message.trim() || message.length > 1000) {
-          throw new HttpsError("failed-precondition", "Save your emergency help message first.");
+        let message = messageOverride;
+        if (message === null) {
+          const settings = await transaction.get(settingsRef);
+          const saved = settings.get("message");
+          if (typeof saved !== "string" || !saved.trim() || saved.length > 1000) {
+            throw new HttpsError("failed-precondition", "Save your emergency help message first.");
+          }
+          message = saved.trim();
         }
         const limit = await transaction.get(limitRef);
         const lastCreatedAt = limit.get("lastCreatedAt");
         if (lastCreatedAt && Date.now() - lastCreatedAt.toMillis() < 30000) {
           throw new HttpsError("resource-exhausted", "An alert was recently created. Wait briefly before starting another.");
         }
-        const recipientIds = new Set();
+        // recipientUid -> first contact that points at it, so a recipient
+        // refusal can name a contact the sender recognises.
+        const contactFor = new Map();
         for (const contactId of contactIds) {
           const contact = await transaction.get(ownerRef.collection("trustedContacts").doc(contactId));
           const linkedUid = contact.get("linkedUserId");
-          if (!contact.exists || contact.get("emergencyContact") !== true ||
-              contact.get("emergencyInAppOptIn") !== true || !validDocumentId(linkedUid) || linkedUid === uid) {
-            throw new HttpsError("failed-precondition", "A selected contact is not configured for in-app alerts.");
+          if (!contact.exists || contact.get("emergencyContact") !== true) {
+            throw ineligible(contactId, "not_emergency_contact", "A selected contact isn't an emergency contact. No alert was created.");
           }
-          recipientIds.add(linkedUid);
+          if (contact.get("emergencyInAppOptIn") !== true) {
+            throw ineligible(contactId, "in_app_off", "In-app alerts are off for a selected contact. No alert was created.");
+          }
+          if (!validDocumentId(linkedUid) || linkedUid === uid) {
+            throw ineligible(contactId, "not_linked", "A selected contact isn't linked to an app account. No alert was created.");
+          }
+          if (!contactFor.has(linkedUid)) contactFor.set(linkedUid, contactId);
         }
-        for (const recipientUid of recipientIds) {
+        for (const [recipientUid, contactId] of contactFor) {
           const recipientRef = db.collection("users").doc(recipientUid);
           const recipient = await transaction.get(recipientRef);
           const preferences = await transaction.get(recipientRef.collection("emergencySettings").doc("preset"));
-          if (!recipient.exists || recipient.get("accountStatus") !== "active" ||
-              preferences.get("receiveInApp") !== true) {
-            throw new HttpsError("failed-precondition", "A selected recipient is unavailable for in-app alerts. No alert was created.");
+          if (!recipient.exists || recipient.get("accountStatus") !== "active") {
+            throw ineligible(contactId, "recipient_inactive", "A selected recipient's account isn't active. No alert was created.");
+          }
+          if (preferences.get("receiveInApp") !== true) {
+            throw ineligible(contactId, "recipient_not_receiving", "A selected recipient isn't receiving in-app alerts. No alert was created.");
           }
         }
-        const timestamp = FieldValue.serverTimestamp();
-        const recipients = [...recipientIds].sort();
-        const optionalLocation = location ? {location} : {};
-        transaction.create(eventRef, {
-          ownerId: uid, recipientIds: recipients, selectedContactIds: contactIds,
-          triggerType: "emergency_button", status: "active", message: message.trim(),
-          startedAt: timestamp, updatedAt: timestamp, ...optionalLocation,
-        });
-        for (const recipientUid of recipients) {
-          const notificationRef = db.collection("users").doc(recipientUid)
-            .collection("emergencyNotifications").doc(eventId);
-          transaction.create(notificationRef, {
-            eventId, senderUid: uid, type: "emergency_button", message: message.trim(),
-            createdAt: timestamp, read: false, ...optionalLocation,
-          });
-        }
-        transaction.set(limitRef, {lastCreatedAt: timestamp});
-        return {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false};
+        const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contactFor.keys(),
+          contactIds, trigger, message, customMessage: messageOverride !== null, location});
+        transaction.set(limitRef, {lastCreatedAt: FieldValue.serverTimestamp()});
+        return {recipients,
+          result: {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false}};
       });
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Emergency in-app alert failed.", {code: String(error.code || "unknown")});
       throw new HttpsError("internal", "Could not confirm the alert. Retry the same request.");
     }
+
+    // Only after the commit, and never for a duplicate retry. Push is best
+    // effort: it can't fail or change the result of a confirmed alert.
+    if (!outcome.result.duplicate) {
+      await pushToRecipients({recipients: outcome.recipients, eventId, type: "emergency_alert",
+        statusField: "pushStatus", timeField: "pushedAt", timeline: true}).catch(() => {});
+    }
+    return outcome.result;
   }
 );

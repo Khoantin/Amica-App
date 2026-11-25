@@ -1,5 +1,6 @@
 
 package com.example.androidapp.pages.supportdashboard
+import androidx.compose.material3.OutlinedButton
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -10,10 +11,15 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.pages.staffmessaging.UnreadBadge
+import com.example.androidapp.ui.theme.AndroidAppTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,7 +32,10 @@ fun SupportDashboardPage(
     onQuickExit: () -> Unit,
     onLinkedUsersClick: () -> Unit = {},
     onMessagesClick: () -> Unit = {},
-    onDocumentsClick: () -> Unit = {}
+    onDocumentsClick: () -> Unit = {},
+    onGuidanceClick: () -> Unit = {},
+    onStaffMessagesClick: () -> Unit = {},
+    staffUnread: Int = 0
 ) {
 
     Column(
@@ -114,9 +123,61 @@ fun SupportDashboardPage(
                     onClick = onSettingsClick
                 )
             }
+            Spacer(Modifier.height(16.dp))
 
-            Spacer(Modifier.height(24.dp))
+            // THIRD ROW: STAFF MESSAGES (half width, like the tiles above)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement =
+                    Arrangement.spacedBy(16.dp)
+            ) {
+
+                Box(modifier = Modifier.weight(1f)) {
+                    DashboardTile(
+                        title = "Message administration",
+                        subtitle = "Contact the admin team",
+                        icon = Icons.Outlined.SupportAgent,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onStaffMessagesClick
+                    )
+
+                    UnreadBadge(
+                        count = staffUnread,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onGuidanceClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Emergency response guidance")
+            }
+
+            // Clear of the shared floating Quick Exit button.
+            Spacer(Modifier.height(96.dp))
         }
     }
 }
 
+
+@Preview(name = "Support dashboard, unread staff messages", showBackground = true, widthDp = 412, heightDp = 1000)
+@Composable
+private fun SupportDashboardStaffUnreadPreview() {
+    AndroidAppTheme(dynamicColor = false) {
+        SupportDashboardPage(
+            userName = "Sam",
+            onSettingsClick = {},
+            onQuickExit = {},
+            staffUnread = 2
+        )
+    }
+}

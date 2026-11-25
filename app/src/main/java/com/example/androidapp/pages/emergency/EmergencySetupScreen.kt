@@ -1,6 +1,13 @@
 package com.example.androidapp.pages.emergency
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.androidapp.notifications.WeatherNotifications
+import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +18,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.ContactLinkRepository
+import com.example.androidapp.data.toContactLinkMessage
+import com.example.androidapp.data.isLinkNeedsVerification
+import com.example.androidapp.pages.emailverification.VerifyEmailCard
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.androidapp.data.EmergencyDispatcher
+import com.example.androidapp.data.EmergencySmsSender
+import com.example.androidapp.security.PrivacyDialogFocus
+import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.pages.contacts.ContactLinkSection
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -19,11 +38,13 @@ import com.google.firebase.firestore.Source
 fun EmergencySetupScreen(
     onBack: () -> Unit,
     onOpenInbox: () -> Unit,
-    onOpenSend: () -> Unit
+    onOpenSend: () -> Unit,
+    onOpenTimer: () -> Unit
 )  {
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
     val repository = remember { TrustedContactRepository(db) }
+    val linkRepository = remember { ContactLinkRepository() }
 
     var receiveInApp by remember { mutableStateOf(false) }
 
@@ -48,9 +69,131 @@ fun EmergencySetupScreen(
     var generation by remember { mutableStateOf(0) }
     var activeUid by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
+    var needsVerification by remember { mutableStateOf(false) }
 
     val dirty =
         loaded && (selectedIds != savedIds || message != savedMessage)
+
+    // Notification permission is asked for here, never on the weather cover.
+    val context = LocalContext.current
+    val externalInteraction = LocalPrivacyExternalInteraction.current
+    var notificationsAllowed by remember {
+        mutableStateOf(WeatherNotifications.canPost(context))
+    }
+    var notificationsDenied by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        externalInteraction(false)
+        notificationsAllowed = WeatherNotifications.canPost(context)
+        notificationsDenied = !granted
+    }
+
+    // Device SMS (E4). Only the contact's flag is saved to the account.
+    var smsExplainFor by remember { mutableStateOf<String?>(null) }
+    var smsPermissionGranted by remember { mutableStateOf(EmergencySmsSender.hasPermission(context)) }
+
+    fun setSms(contactId: String, enabled: Boolean) {
+        val uid = activeUid
+        if (uid == null || auth.currentUser?.uid != uid) {
+            error = "Please sign in again."
+            return
+        }
+        val requestGeneration = generation
+        saving = true
+        error = null
+        notice = null
+        repository.setContactEmergencySms(uid, contactId, enabled) { result ->
+            if (generation != requestGeneration || auth.currentUser?.uid != uid) return@setContactEmergencySms
+            saving = false
+            result.onSuccess {
+                contacts = contacts.map { if (it.id == contactId) it.copy(emergencySmsRecipient = enabled) else it }
+                notice = "Contact SMS preference saved."
+            }.onFailure {
+                error = (it as? IllegalStateException)?.message
+                    ?: "Could not confirm the SMS preference. Reopen this screen to check before retrying."
+            }
+        }
+    }
+
+    // The contact waiting for the SMS permission answer; turned on whatever the answer.
+    var smsPermissionFor by remember { mutableStateOf<String?>(null) }
+    var smsPermissionDenied by remember { mutableStateOf(false) }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        externalInteraction(false)
+        smsPermissionGranted = granted
+        smsPermissionDenied = !granted
+        smsPermissionFor?.let { setSms(it, true) }
+        smsPermissionFor = null
+    }
+
+    fun requestSmsPermission(contactId: String?) {
+        smsPermissionFor = contactId
+        // The system dialog takes focus; don't let the privacy guard exit.
+        externalInteraction(true)
+        try {
+            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+        } catch (_: Exception) {
+            externalInteraction(false)
+            smsPermissionFor = null
+            smsPermissionDenied = true
+            contactId?.let { setSms(it, true) }
+        }
+    }
+
+    // It can change in the phone's settings while this screen is open.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) smsPermissionGranted = EmergencySmsSender.hasPermission(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (smsPermissionDenied) {
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { smsPermissionDenied = false },
+            title = { Text("Texts can't be sent") },
+            text = {
+                PrivacyDialogFocus()
+                Text(EmergencySmsLogic.PERMISSION_WARNING + " Until then, you'd have to send each text from your Messages " +
+                        "app, and the hidden trigger and voice phrase can't send any.")
+            },
+            confirmButton = {
+                TextButton(onClick = { smsPermissionDenied = false }) { Text("OK") }
+            }
+        )
+    }
+
+    smsExplainFor?.let { contactId ->
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { smsExplainFor = null },
+            title = { Text("Send emergency texts from this phone?") },
+            text = {
+                PrivacyDialogFocus()
+                Text(EmergencySmsLogic.SMS_PRIVACY_NOTE)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    smsExplainFor = null
+                    if (EmergencySmsSender.hasPermission(context)) {
+                        smsPermissionGranted = true
+                        setSms(contactId, true)
+                    } else {
+                        requestSmsPermission(contactId)
+                    }
+                }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { smsExplainFor = null }) { Text("Not now") }
+            }
+        )
+    }
 
     DisposableEffect(auth, db, repository, reload) {
         var disposed = false
@@ -72,6 +215,7 @@ fun EmergencySetupScreen(
             error = null
             notice = null
             showDiscard = false
+            needsVerification = false
             loading = uid != null
 
             fun isCurrent(): Boolean =
@@ -104,7 +248,7 @@ fun EmergencySetupScreen(
 
                                             val initialMessage =
                                                 settings.getString("message")
-                                                    ?: "Please check on me. I need help."
+                                                    ?: EmergencyAlertLogic.DEFAULT_MESSAGE
 
                                             selectedIds = initialIds
                                             savedIds = initialIds
@@ -143,6 +287,53 @@ fun EmergencySetupScreen(
             disposed = true
             generation++
             auth.removeAuthStateListener(listener)
+        }
+    }
+
+    // Links through the server, then re-reads only the contacts, so unsaved
+    // selections and message edits on this screen are kept.
+    fun changeLink(contactId: String, link: Boolean) {
+        val uid = activeUid
+        if (uid == null || auth.currentUser?.uid != uid) {
+            error = "Please sign in again."
+            return
+        }
+        val requestGeneration = generation
+        fun isCurrent() = generation == requestGeneration && auth.currentUser?.uid == uid
+        saving = true
+        error = null
+        notice = null
+
+        fun refresh(message: String) {
+            repository.getContactsFromServer(uid) { result ->
+                if (!isCurrent()) return@getContactsFromServer
+                saving = false
+                result.onSuccess { fresh ->
+                    contacts = fresh.sortedBy { it.name.lowercase() }
+                    notice = message
+                }.onFailure {
+                    error = "$message Reopen this screen to see the latest contacts."
+                }
+            }
+        }
+
+        if (link) {
+            linkRepository.link(contactId) { result ->
+                if (!isCurrent()) return@link
+                result.onSuccess { refresh(it.message) }
+                    .onFailure {
+                        saving = false
+                        // The verify card explains this and offers the fix.
+                        if (it.isLinkNeedsVerification()) needsVerification = true
+                        else error = it.toContactLinkMessage()
+                    }
+            }
+        } else {
+            linkRepository.unlink(contactId) { result ->
+                if (!isCurrent()) return@unlink
+                result.onSuccess { refresh("Unlinked. In-app alerts to this contact are off.") }
+                    .onFailure { saving = false; error = it.toContactLinkMessage() }
+            }
         }
     }
 
@@ -207,6 +398,12 @@ fun EmergencySetupScreen(
         )
 
         Text("Choose trusted contacts and prepare your help message.")
+
+        VerifyEmailCard(
+            forceShow = needsVerification,
+            onVerified = { needsVerification = false }
+        )
+
         OutlinedButton(
             onClick = onOpenInbox,
             enabled = !saving && !dirty,
@@ -221,6 +418,14 @@ fun EmergencySetupScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Prepare in-app alert")
+        }
+
+        OutlinedButton(
+            onClick = onOpenTimer,
+            enabled = !saving && !dirty,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Check-in timer")
         }
 
         if (dirty) {
@@ -312,9 +517,55 @@ fun EmergencySetupScreen(
                     }
 
                     Text(
-                        text = "Allow other users who have you linked as an emergency contact to send you in-app alerts. This does not enable phone push notifications.",
+                        text = "Allow other users who have you linked as an emergency contact to send you emergency alerts. You get a discreet notification that looks like a weather update.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Alert notifications",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        text = "Get a notification when someone sends you an emergency alert. " +
+                                "To keep the app disguised, it always reads \"WeatherNow: New weather update\" " +
+                                "and is hidden on the lock screen. Open the app and unlock it to see the alert.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    when {
+                        notificationsAllowed -> Text("Notifications are on.")
+
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsDenied ->
+                            Button(
+                                onClick = {
+                                    externalInteraction(true)
+                                    try {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    } catch (_: Exception) {
+                                        externalInteraction(false)
+                                        notificationsDenied = true
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Allow notifications")
+                            }
+
+                        else -> Text(
+                            text = "Notifications are off for this app. Turn them on in your phone's settings to be notified of alerts.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
 
@@ -355,28 +606,20 @@ fun EmergencySetupScreen(
                                 }
                             )
 
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    contact.name.ifBlank {
-                                        "Unnamed contact"
-                                    }
-                                )
-
-                                Text(
-                                    text = when {
-                                        contact.linkedUserId.isNullOrBlank() ->
-                                            "No linked app account"
-
-                                        contact.linkedUserId == activeUid ->
-                                            "Linked to your own account"
-
-                                        else ->
-                                            "Linked app account"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
+                            Text(
+                                contact.name.ifBlank {
+                                    "Unnamed contact"
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
+
+                        ContactLinkSection(
+                            linked = !contact.linkedUserId.isNullOrBlank(),
+                            enabled = !saving,
+                            onLink = { changeLink(contact.id, true) },
+                            onUnlink = { changeLink(contact.id, false) }
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -451,8 +694,60 @@ fun EmergencySetupScreen(
                                 }
                             )
                         }
+
+                        // Device SMS: only the flag is saved; texts and their status stay on this phone.
+                        val phoneValid = EmergencySmsLogic.isValidE164(contact.phoneNumber)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Send SMS",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Switch(
+                                checked = contact.emergencySmsRecipient,
+                                enabled = !saving && !dirty && (contact.emergencySmsRecipient ||
+                                        (contact.id in savedIds && phoneValid)),
+                                onCheckedChange = { enabled ->
+                                    // Explains texting for the first SMS contact, and whenever the permission must be asked for.
+                                    if (enabled && (contacts.none { it.emergencySmsRecipient } ||
+                                                EmergencySmsLogic.needsPermission(listOf(contact.id), EmergencySmsSender.hasPermission(context)))) {
+                                        smsExplainFor = contact.id
+                                    } else {
+                                        setSms(contact.id, enabled)
+                                    }
+                                }
+                            )
+                        }
+                        if (!phoneValid) {
+                            Text(EmergencySmsLogic.PHONE_HINT, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
+            }
+
+            if (contacts.any { it.emergencySmsRecipient } && !smsPermissionGranted) {
+                Text(
+                    EmergencySmsLogic.PERMISSION_WARNING,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(
+                    onClick = { requestSmsPermission(null) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Allow SMS") }
+            }
+
+            activeUid?.let { uid ->
+                HiddenTriggerCard(
+                    uid = uid,
+                    hasReadyContact = contacts.any {
+                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
+                    }
+                )
+                VoicePhraseCard(uid)
             }
 
             Text("${selectedIds.size} contact(s) selected")

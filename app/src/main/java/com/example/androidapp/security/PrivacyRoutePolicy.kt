@@ -16,7 +16,14 @@ object PrivacyRoutePolicy {
             "messages",
             "accountSetup/personal",
             "accountSetup/documents",
-            "accountSetup/contacts"
+            "accountSetup/contacts",
+            "adminStaffMessages",
+            "adminStaffThread/{supportUid}",
+            "supportStaffThread",
+            "emergencySetup",
+            "emergencySend",
+            "emergencyInbox",
+            "emergencyTimer"
         )
 
     fun levelFor(
@@ -33,7 +40,8 @@ object PrivacyRoutePolicy {
 
         if (
             route in criticalRoutes ||
-            route.startsWith("accountSetup/")
+            route.startsWith("accountSetup/") ||
+            route.startsWith("adminStaffThread/")
         ) {
             return PrivacyLevel.CRITICAL
         }

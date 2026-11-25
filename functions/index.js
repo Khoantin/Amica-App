@@ -120,6 +120,11 @@ const emergencyAlerts = require("./emergencyAlerts");
 exports.sendEmergencyInAppAlert =
   emergencyAlerts.sendEmergencyInAppAlert;
 
+const emergencyResponses = require("./emergencyResponses");
+
+exports.respondToEmergencyAlert =
+  emergencyResponses.respondToEmergencyAlert;
+
 const emergencyCancellation = require("./emergencyCancellation");
 
 exports.cancelEmergencyInAppAlert =
@@ -132,3 +137,57 @@ exports.generateSupportPairingCode =
 
 exports.redeemSupportPairingCode =
   supportPairing.redeemSupportPairingCode;
+
+const adminGuidance = require("./adminGuidance");
+
+exports.listEmergencyGuides =
+  adminGuidance.listEmergencyGuides;
+
+exports.manageEmergencyGuide =
+  adminGuidance.manageEmergencyGuide;
+
+const adminAccounts = require("./adminAccounts");
+
+exports.listAdminAccounts =
+  adminAccounts.listAdminAccounts;
+
+exports.setAccountStatus =
+  adminAccounts.setAccountStatus;
+
+exports.setAccountRole =
+  adminAccounts.setAccountRole;
+
+const staffMessaging = require("./staffMessaging");
+
+exports.sendStaffMessage =
+  staffMessaging.sendStaffMessage;
+
+exports.markStaffConversationRead =
+  staffMessaging.markStaffConversationRead;
+
+const adminEmergencyStats = require("./adminEmergencyStats");
+
+exports.getAdminEmergencyStats =
+  adminEmergencyStats.getAdminEmergencyStats;
+
+const contactLinking = require("./contactLinking");
+
+exports.linkTrustedContact =
+  contactLinking.linkTrustedContact;
+
+exports.unlinkTrustedContact =
+  contactLinking.unlinkTrustedContact;
+
+const checkInTimer = require("./checkInTimer");
+
+exports.startCheckInTimer =
+  checkInTimer.startCheckInTimer;
+
+exports.confirmCheckIn =
+  checkInTimer.confirmCheckIn;
+
+exports.extendCheckInTimer =
+  checkInTimer.extendCheckInTimer;
+
+exports.sweepCheckInTimers =
+  checkInTimer.sweepCheckInTimers;

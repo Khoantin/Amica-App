@@ -11,6 +11,28 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Staff helpers: role and status always come from the users doc,
+    // which owners can't change (see the users rules below).
+    function isActiveAdmin() {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      return signedIn()
+      && exists(path)
+      && get(path).data.role == 'admin'
+      && get(path).data.accountStatus == 'active';
+    }
+
+    function isActiveSupport(uid) {
+      let path = /databases/$(database)/documents/users/$(uid);
+      return exists(path)
+      && get(path).data.role == 'support'
+      && get(path).data.accountStatus == 'active';
+    }
+
+    function canReadStaffThread(supportUid) {
+      return (isOwner(supportUid) && isActiveSupport(supportUid))
+      || isActiveAdmin();
+    }
+
     // Messaging helpers: a conversation is only usable while its
     // supportLinks document (same id) exists and is accepted.
     function activeLink(convId) {
@@ -31,8 +53,18 @@ service cloud.firestore {
       // Only the owner can read their profile.
       allow read: if isOwner(uid);
 
+      // role and accountStatus are trusted by every other rule and Cloud
+      // Function, so an owner must never be able to change them. Edits
+      // can't touch them (update below), and an owner can't delete the
+      // profile (delete below), so it can't be removed and recreated.
+
       // On creation: must be your own document,
       // role must be "user" or "support", and only expected fields are allowed.
+      // The admin-only fields statusUpdatedAt, statusUpdatedBy,
+      // roleUpdatedAt and roleUpdatedBy are not in the list, so a new
+      // profile can't include them.
+      // "create" only applies when no document exists yet. Writing over an
+      // existing profile (set, or set with merge) is checked as an update.
       allow create: if isOwner(uid)
       && request.resource.data.role in ['user', 'support']
       && request.resource.data.accountStatus == 'active'
@@ -51,7 +83,9 @@ service cloud.firestore {
       ]);
 
       // Owner can update normal profile fields,
-      // but cannot change protected fields.
+      // but cannot change protected fields. statusUpdatedAt/statusUpdatedBy
+      // are written only by setAccountStatus, and roleUpdatedAt/roleUpdatedBy
+      // only by setAccountRole.
       allow update: if isOwner(uid)
       && !request.resource.data
         .diff(resource.data)
@@ -59,10 +93,18 @@ service cloud.firestore {
         .hasAny([
         'role',
         'accountStatus',
-        'createdAt'
+        'createdAt',
+        'statusUpdatedAt',
+        'statusUpdatedBy',
+        'roleUpdatedAt',
+        'roleUpdatedBy'
       ]);
 
-      allow delete: if isOwner(uid);
+      // Owners can't delete their profile. Allowing it would let a
+      // suspended or disabled account delete the profile and create a new
+      // one as "active" (or switch between user and support). Account
+      // removal has to go through a trusted backend.
+      allow delete: if false;
 
 
       // -------------------------------------------------------
@@ -139,13 +181,21 @@ service cloud.firestore {
 
         allow delete: if isOwner(uid);
 
+        // linkedUserId grants the linked account read access, so only the
+        // linkTrustedContact / unlinkTrustedContact functions may set or
+        // clear it. A new contact can't carry one (null is accepted for older
+        // app builds), and an edit must leave the stored value as it is, so
+        // links set earlier (including in the console) keep working.
         allow create: if isOwner(uid)
         && allowedContactFields(request.resource.data)
-        && validEmergencyContact(request.resource.data);
+        && validEmergencyContact(request.resource.data)
+        && request.resource.data.get('linkedUserId', null) == null;
 
         allow update: if isOwner(uid)
         && allowedContactFields(request.resource.data)
-        && validEmergencyContact(request.resource.data);
+        && validEmergencyContact(request.resource.data)
+        && request.resource.data.get('linkedUserId', null)
+          == resource.data.get('linkedUserId', null);
       }
 
       // PERSONAL SUPPORT HOTLINES
@@ -213,6 +263,9 @@ service cloud.firestore {
         allow create: if false;
 
         // Recipient may only mark an existing unread alert as read.
+        // pushStatus, pushedAt, cancelPushStatus, cancelPushedAt and
+        // senderName are written only by the backend; hasOnly(['read'])
+        // keeps them so.
         allow update: if isOwner(uid)
         && request.resource.data.diff(resource.data)
           .affectedKeys().hasOnly(['read'])
@@ -220,6 +273,24 @@ service cloud.firestore {
         && request.resource.data.read == true;
 
         allow delete: if false;
+      }
+
+      // PUSH DEVICES (one doc per app installation)
+      // The backend reads tokens to send disguise-safe emergency pushes and
+      // deletes ones FCM reports as unregistered. Nobody but the owner can
+      // read or write them.
+      match /devices/{deviceId} {
+        allow read, delete: if isOwner(uid);
+
+        allow create, update: if isOwner(uid)
+        && deviceId.size() <= 128
+        && request.resource.data.keys().hasAll(['token', 'platform', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 0
+        && request.resource.data.token.size() <= 4096
+        && request.resource.data.platform == 'android'
+        && request.resource.data.updatedAt == request.time;
       }
 
       // -------------------------------------------------------
@@ -491,12 +562,32 @@ service cloud.firestore {
         && data.recipientIds == share.recipientIds;
       }
 
-      // Only the owner and the event's recipients can read.
-      allow read: if signedIn()
+      // Only the owner and the event's recipients can read an event.
+      allow get: if signedIn()
       && (
         request.auth.uid == resource.data.ownerId
         || request.auth.uid in resource.data.recipientIds
       );
+
+      // Only the owner can list, for their "recent alerts" history:
+      // the query must filter ownerId == their uid (index: ownerId +
+      // startedAt desc).
+      allow list: if signedIn()
+      && resource.data.ownerId == request.auth.uid;
+
+      // Per-recipient delivery timeline, written only by Cloud Functions.
+      // The sender reads every recipient's doc; a recipient reads only
+      // their own. Admins are neither, so they're denied.
+      match /recipients/{recipientUid} {
+        allow read: if signedIn()
+        && (
+          request.auth.uid == recipientUid
+          || get(/databases/$(database)/documents/emergencyEvents/$(eventId))
+            .data.ownerId == request.auth.uid
+        );
+
+        allow write: if false;
+      }
 
       // Create an event for the owner's active location share.
       allow create: if signedIn()
@@ -542,6 +633,17 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
+    // CHECK-IN TIMERS
+    // ---------------------------------------------------------
+
+    // One per account. Started, extended, ended and fired only by Cloud
+    // Functions. Only the owner can read it; nobody can list them.
+    match /checkInTimers/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // ---------------------------------------------------------
     // REGIONAL RESOURCES
     // ---------------------------------------------------------
 
@@ -551,7 +653,10 @@ service cloud.firestore {
       allow read: if signedIn()
       && resource.data.published == true;
 
-      // App-based editing stays disabled until admin access is built.
+      // Clients can't write resources directly. Admins edit them through the
+      // listAdminRegionalResources and updateAdminRegionalResource callable
+      // Cloud Functions (functions/adminResources.js), which check for an
+      // active admin and write with the Admin SDK.
       allow create, update, delete: if false;
     }
 
@@ -758,10 +863,53 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
+    // ADMIN <-> SUPPORT STAFF MESSAGING
+    // Thread id == the support account's uid. Written only by the
+    // sendStaffMessage and markStaffConversationRead Cloud Functions.
+    // Documents store the sender's role, never an admin's uid or name.
+    // ---------------------------------------------------------
+
+    match /staffConversations/{supportUid} {
+      allow read: if canReadStaffThread(supportUid);
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if canReadStaffThread(supportUid);
+        allow write: if false;
+      }
+    }
+
+    // Server-only: sender uids per message, and the send rate limit.
+    match /staffMessageAudit/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /staffMessageLimits/{senderUid} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
     // EVERYTHING ELSE DENIED
     // ---------------------------------------------------------
 
+    // Emergency guidance is accessed through authenticated backend functions.
+    match /emergencyGuides/{guideId} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // ADMIN AUDIT LOG
+    // ---------------------------------------------------------
+
+    // Written only by the setAccountStatus and setAccountRole Cloud
+    // Functions (Admin SDK).
+    // No client, including an admin, can read, list or write it.
+    match /adminAuditLog/{entryId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
+
       allow read, write: if false;
     }
   }

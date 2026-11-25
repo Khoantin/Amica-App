@@ -10,6 +10,16 @@ data class AdminDashboardStats(
     val generatedAtMillis: Long
 )
 
+/** Anonymous totals only: the backend never returns ids, names or locations. */
+data class AdminEmergencyStats(
+    val activeNow: Long,
+    val startedLast7Days: Long,
+    val startedLast30Days: Long,
+    val cancelledLast30Days: Long,
+    val byTrigger: Map<String, Long>,
+    val generatedAtMillis: Long
+)
+
 class AdminDashboardRepository(
     private val functions: FirebaseFunctions =
         FirebaseFunctions.getInstance("us-central1")
@@ -53,6 +63,39 @@ class AdminDashboardRepository(
             }
     }
 
+    fun loadEmergencyStats(
+        onResult: (Result<AdminEmergencyStats>) -> Unit
+    ) {
+        functions
+            .getHttpsCallable("getAdminEmergencyStats")
+            .call()
+            .addOnSuccessListener { result ->
+                onResult(runCatching {
+                    val data = result.data as? Map<*, *>
+                        ?: error("Invalid emergency stats response")
+
+                    AdminEmergencyStats(
+                        activeNow = readNumber(data, "activeNow"),
+                        startedLast7Days = readNumber(data, "startedLast7Days"),
+                        startedLast30Days = readNumber(data, "startedLast30Days"),
+                        cancelledLast30Days = readNumber(data, "cancelledLast30Days"),
+                        byTrigger = readCounts(
+                            data,
+                            "byTrigger",
+                            listOf("emergency_button", "voice_duress")
+                            // The others are absent until the function that counts them is deployed.
+                        ) + listOf("cover_gesture", "check_in_timer").associateWith {
+                            ((data["byTrigger"] as? Map<*, *>)?.get(it) as? Number)?.toLong() ?: 0L
+                        },
+                        generatedAtMillis = readNumber(data, "generatedAtMillis")
+                    )
+                })
+            }
+            .addOnFailureListener { error ->
+                onResult(Result.failure(error))
+            }
+    }
+
     private fun readNumber(
         data: Map<*, *>,
         key: String
@@ -78,6 +121,11 @@ class AdminDashboardRepository(
         }
     }
 }
+
+// Same specific messages as the account stats; only the fallback names the section.
+fun Throwable.toAdminEmergencyStatsMessage(): String =
+    toAdminDashboardMessage().takeUnless { it.startsWith("Unable to load dashboard") }
+        ?: "Unable to load emergency activity. Please try again."
 
 fun Throwable.toAdminDashboardMessage(): String {
     if (this !is FirebaseFunctionsException) {
