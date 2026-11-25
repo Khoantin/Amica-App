@@ -9,21 +9,10 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +36,14 @@ import com.example.androidapp.security.voice.VoicePhraseKind
 import com.example.androidapp.security.voice.VoicePhraseStore
 import com.example.androidapp.security.voice.VoicePhraseTester
 import com.example.androidapp.security.voice.VoicePhrases
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 fun VoiceSafetySettingsScreen(
@@ -160,88 +157,108 @@ fun VoiceSafetySettingsScreen(
         )
     }
 
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().trackPrivacyInteraction()
-                .safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(onClick = {
+    AmicaScreen(
+        modifier = Modifier.trackPrivacyInteraction(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AmicaTopBar(
+            title = "Voice Safety",
+            subtitle = "Choose an English phrase for each action you want. Testing uses on-device recognition and does nothing else.",
+            onBack = {
                 tester.cancel()
                 downloadGuard.release()
                 onBack()
-            }) { Text("Back") }
-            Text("Voice Safety", style = MaterialTheme.typography.headlineSmall)
-            Text("Choose an English phrase for each action you want. Testing uses on-device recognition and does nothing else.")
-            Text("Android may show its microphone indicator or play recognition sounds. A phrase is not proof of who is speaking; access will still require your passcode.")
+            }
+        )
+        Text("Android may show its microphone indicator or play recognition sounds. A phrase is not proof of who is speaking; access will still require your passcode.")
 
-            Text(status, style = MaterialTheme.typography.bodyLarge)
+        Text(status, style = MaterialTheme.typography.bodyLarge)
 
-            listOf(VoicePhraseKind.ACCESS, VoicePhraseKind.CANCEL).forEach { kind ->
-                OutlinedTextField(
-                    value = phrases.phrase(kind),
-                    onValueChange = { value ->
-                        if (value.length <= 120) {
-                            phrases = when (kind) {
-                                VoicePhraseKind.ACCESS -> phrases.copy(access = value)
-                                VoicePhraseKind.DURESS -> phrases
-                                VoicePhraseKind.CANCEL -> phrases.copy(cancel = value)
-                            }
-                            status = "Unsaved changes. Save phrases when ready."
+        listOf(VoicePhraseKind.ACCESS, VoicePhraseKind.CANCEL).forEach { kind ->
+            PhraseField(
+                label = kind.label,
+                value = phrases.phrase(kind),
+                enabled = !testing && !requestingPermission && !waitingForDownloadPrompt,
+                onValueChange = { value ->
+                    if (value.length <= 120) {
+                        phrases = when (kind) {
+                            VoicePhraseKind.ACCESS -> phrases.copy(access = value)
+                            VoicePhraseKind.DURESS -> phrases
+                            VoicePhraseKind.CANCEL -> phrases.copy(cancel = value)
                         }
-                    },
-                    enabled = !testing && !requestingPermission && !waitingForDownloadPrompt,
-                    label = { Text("${kind.label} phrase") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(onClick = { test(kind) }, enabled = !testing && !requestingPermission && !waitingForDownloadPrompt) {
-                    Text("Test ${kind.label} Phrase")
-                }
-            }
-
-            if (testing) {
-                Button(onClick = {
-                    tester.cancel()
-                    downloadGuard.release()
-                    testing = false
-                    status = "Test stopped."
-                }) { Text("Stop Test") }
-            }
-            Button(enabled = !testing && !requestingPermission && !waitingForDownloadPrompt, onClick = {
-                val error = phrases.validationError()
-                status = if (error != null) error else {
-                    runCatching { store.save(phrases) }.fold(
-                        onSuccess = { "Phrases saved. Tap Voice in WeatherNow to use them." },
-                        onFailure = { "Could not save phrases. Please try again." }
-                    )
-                }
-                // Asked for here, never on the weather cover.
-                if (error == null && !hasMicrophone()) requestMicrophone()
-            }) { Text("Save Phrases") }
-            Text("To send an alert by voice, set your phrase in Emergency setup.")
-            // Only a live session started by an earlier version.
-            if (sessionEventId != null || sessionBusy) {
-                Text(sessionStatus)
-                Button(
-                    onClick = onCancelSession,
-                    enabled = !testing && !requestingPermission && !waitingForDownloadPrompt
-                ) { Text("Cancel Session") }
-            }
-            TextButton(enabled = !testing && !requestingPermission && !waitingForDownloadPrompt && sessionEventId == null && !sessionBusy, onClick = {
-                // Keeps the alert phrase from Emergency setup, unless the file can't be read at all.
-                val kept = VoicePhrases(duress = runCatching { store.load() }.getOrNull()?.duress.orEmpty())
-                runCatching { if (kept.usable().isEmpty()) store.clear() else store.save(kept) }.fold(
-                    onSuccess = {
-                        phrases = kept
-                        status = "Access and cancel phrases cleared."
-                    },
-                    onFailure = { status = "Could not clear saved phrases." }
-                )
-            }) { Text("Clear Saved Phrases") }
+                        status = "Unsaved changes. Save phrases when ready."
+                    }
+                },
+                onTest = { test(kind) }
+            )
         }
+
+        if (testing) {
+            AmicaPrimaryButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                tester.cancel()
+                downloadGuard.release()
+                testing = false
+                status = "Test stopped."
+            }) { Text("Stop Test") }
+        }
+        AmicaPrimaryButton(modifier = Modifier.fillMaxWidth(), enabled = !testing && !requestingPermission && !waitingForDownloadPrompt, onClick = {
+            val error = phrases.validationError()
+            status = if (error != null) error else {
+                runCatching { store.save(phrases) }.fold(
+                    onSuccess = { "Phrases saved. Tap Voice in WeatherNow to use them." },
+                    onFailure = { "Could not save phrases. Please try again." }
+                )
+            }
+            // Asked for here, never on the weather cover.
+            if (error == null && !hasMicrophone()) requestMicrophone()
+        }) { Text("Save Phrases") }
+        Text("To send an alert by voice, set your phrase in Emergency setup.")
+        // Only a live session started by an earlier version.
+        if (sessionEventId != null || sessionBusy) {
+            Text(sessionStatus)
+            AmicaPrimaryButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onCancelSession,
+                enabled = !testing && !requestingPermission && !waitingForDownloadPrompt
+            ) { Text("Cancel Session") }
+        }
+        AmicaTextButton(enabled = !testing && !requestingPermission && !waitingForDownloadPrompt && sessionEventId == null && !sessionBusy, onClick = {
+            // Keeps the alert phrase from Emergency setup, unless the file can't be read at all.
+            val kept = VoicePhrases(duress = runCatching { store.load() }.getOrNull()?.duress.orEmpty())
+            runCatching { if (kept.usable().isEmpty()) store.clear() else store.save(kept) }.fold(
+                onSuccess = {
+                    phrases = kept
+                    status = "Access and cancel phrases cleared."
+                },
+                onFailure = { status = "Could not clear saved phrases." }
+            )
+        }) { Text("Clear Saved Phrases") }
+    }
+}
+
+@Composable
+private fun PhraseField(
+    label: String,
+    value: String,
+    enabled: Boolean,
+    onValueChange: (String) -> Unit,
+    onTest: () -> Unit
+) {
+    AmicaTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        label = "$label phrase",
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+    )
+    AmicaSecondaryButton(
+        onClick = onTest,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Test $label Phrase")
     }
 }
 
@@ -318,5 +335,24 @@ private class DownloadPromptGuard(
         observer?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(listener)
         observer = null
         release()
+    }
+}
+
+@Preview(name = "Voice safety", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun VoiceSafetyPreview() {
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AmicaTopBar(
+                title = "Voice Safety",
+                subtitle = "Choose an English phrase for each action you want.",
+                onBack = {}
+            )
+            PhraseField("Access", "example phrase", true, {}, {})
+            PhraseField("Cancel", "", false, {}, {})
+            AmicaPrimaryButton(onClick = {}, modifier = Modifier.fillMaxWidth()) {
+                Text("Save Phrases")
+            }
+        }
     }
 }
