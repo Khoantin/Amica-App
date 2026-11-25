@@ -1,7 +1,9 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
-const {validDocumentId, parseLocation} = require("./emergencyEvents");
+const {validDocumentId, parseLocation, createAlert} = require("./emergencyEvents");
+const {pushToRecipients, pushToUser} = require("./emergencyPush");
 
 // Check-on-me timer: one per account, in checkInTimers/{uid}. Written only
 // here; the owner can read it. nextActionAt is when the sweep looks at it next.
@@ -17,6 +19,13 @@ const TEST_MINUTES = 2;
 const EXTENSIONS = new Set([15, 30, 60]);
 const NOTE_MAX = 200;
 const MAX_RECIPIENTS = 10;
+const MESSAGE_MAX = 1000;
+const DEFAULT_MESSAGE = "Please check on me. I need help.";
+// After a long outage, don't alert anyone about yesterday.
+const MAX_LATE = 12 * 60 * MINUTE;
+// Longer than one sweep can run, so only an interrupted one is picked up again.
+const PUSH_RETRY = 2 * MINUTE;
+const SWEEP_LIMIT = 100;
 
 const options = {region: "us-central1", maxInstances: 3, timeoutSeconds: 60, memory: "256MiB"};
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -218,3 +227,104 @@ exports.extendCheckInTimer = onCall(options, async (request) => {
     return {...view(extended, now), duplicate: false};
   }));
 });
+
+// -----------------------------------------------------------------
+// The sweep
+// -----------------------------------------------------------------
+
+/** The app builds the same text for SMS (CheckInTimerLogic.alertMessage). */
+function alertMessage(note, preset) {
+  const lead = "I set a check-in timer and didn't check in as planned." + (note ? ` Note: ${note}` : "");
+  const saved = typeof preset === "string" && preset.trim() ? preset.trim() : DEFAULT_MESSAGE;
+  // Shortened by code points, so it never ends in half an emoji.
+  const body = Array.from(saved);
+  let length = lead.length + 1 + saved.length;
+  while (body.length > 0 && length > MESSAGE_MAX) length -= body.pop().length;
+  return `${lead}\n${body.join("")}`.trim();
+}
+
+/** Creates the alert and ends the timer, in the transaction that checked it's still due. */
+async function fire(transaction, refs, uid, timer, now) {
+  const end = (state, extra) => {
+    transaction.set(refs.timer, ended(timer, state, now, extra));
+    return null;
+  };
+  if (now - (timer.endsAt.toMillis() + GRACE) > MAX_LATE) return end("missed");
+  const owner = await transaction.get(refs.owner);
+  if (!owner.exists || owner.get("accountStatus") !== "active") return end("owner_inactive");
+  const eventId = `${uid}_${timer.timerId}`;
+  const existing = await transaction.get(getFirestore().collection("emergencyEvents").doc(eventId));
+  if (existing.exists) return end("fired", {eventId});
+  const preset = await transaction.get(refs.owner.collection("emergencySettings").doc("preset"));
+  const contacts = await reachableContacts(transaction, uid);
+  if (contacts.size === 0) return end("fired_no_recipients");
+
+  // Not limited by emergencyRateLimits: another alert a moment ago mustn't stop this one.
+  const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contacts.keys(),
+    contactIds: [...contacts.values()].sort(), trigger: "check_in_timer",
+    message: alertMessage(timer.note, preset.get("message")), customMessage: true, location: timer.location ?? null});
+  end("fired", {eventId, pushPending: true, nextActionAt: Timestamp.fromMillis(now + PUSH_RETRY)});
+  return {eventId, recipients};
+}
+
+async function pushAlert(refs, timerId, eventId, recipients) {
+  await pushToRecipients({recipients, eventId, type: "emergency_alert",
+    statusField: "pushStatus", timeField: "pushedAt", timeline: true});
+  await getFirestore().runTransaction(async (transaction) => {
+    const current = await transaction.get(refs.timer);
+    if (current.get("timerId") !== timerId || current.get("pushPending") !== true) return;
+    const {pushPending: _done, ...timer} = current.data();
+    transaction.set(refs.timer, {...timer, nextActionAt: Timestamp.fromMillis(Date.now() + KEEP_ENDED)});
+  });
+}
+
+/** An earlier sweep made the alert but stopped before every push was recorded. */
+async function finishPush(refs, timer) {
+  const event = await getFirestore().collection("emergencyEvents").doc(timer.eventId).get();
+  let recipients = [];
+  if (event.get("status") === "active") {
+    const timeline = await event.ref.collection("recipients").get();
+    recipients = timeline.docs.filter((doc) => !doc.get("pushStatus")).map((doc) => doc.id);
+  }
+  await pushAlert(refs, timer.timerId, timer.eventId, recipients);
+}
+
+/** Whatever is due for one timer. Read again in a transaction: it may have changed since the query. */
+async function handleTimer(uid) {
+  const refs = refsFor(uid);
+  const outcome = await getFirestore().runTransaction(async (transaction) => {
+    const current = await transaction.get(refs.timer);
+    const now = Date.now();
+    if (!current.exists || current.get("nextActionAt").toMillis() > now) return null;
+    const timer = current.data();
+    if (timer.state !== "active") {
+      if (timer.pushPending === true) return {unfinished: timer};
+      transaction.delete(refs.timer);
+      return null;
+    }
+    const endsAt = timer.endsAt.toMillis();
+    if (now >= endsAt + GRACE) {
+      const alert = await fire(transaction, refs, uid, timer, now);
+      return alert && {alert, timerId: timer.timerId};
+    }
+    transaction.update(refs.timer, {nextActionAt: Timestamp.fromMillis(now >= endsAt ? endsAt + GRACE : endsAt)});
+    return {reminder: true};
+  });
+
+  if (outcome?.alert) await pushAlert(refs, outcome.timerId, outcome.alert.eventId, outcome.alert.recipients);
+  if (outcome?.unfinished) await finishPush(refs, outcome.unfinished);
+  if (outcome?.reminder) await pushToUser(uid, "check_in_reminder");
+}
+
+// shortcut: 100 timers a minute, oldest first; page through them if that's ever not enough.
+exports.sweepCheckInTimers = onSchedule(
+  {schedule: "* * * * *", region: "us-central1", maxInstances: 1, timeoutSeconds: 60, memory: "256MiB"},
+  async () => {
+    const due = await getFirestore().collection("checkInTimers")
+      .where("nextActionAt", "<=", Timestamp.fromMillis(Date.now()))
+      .orderBy("nextActionAt").limit(SWEEP_LIMIT).get();
+    // One timer's failure never stops the others; the next sweep tries it again.
+    await Promise.all(due.docs.map((doc) => handleTimer(doc.id).catch((error) =>
+      logger.error("Check-in timer sweep failed.", {code: String(error?.code || "unknown")}))));
+  }
+);

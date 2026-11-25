@@ -188,3 +188,6 @@ exports.confirmCheckIn =
 
 exports.extendCheckInTimer =
   checkInTimer.extendCheckInTimer;
+
+exports.sweepCheckInTimers =
+  checkInTimer.sweepCheckInTimers;

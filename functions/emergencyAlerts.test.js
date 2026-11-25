@@ -119,7 +119,7 @@ for (const trigger of ["emergency_button", "cover_gesture", "voice_duress"]) {
   });
 }
 test("a null trigger means the button", async () => { const f = fixture(); await f.send(withTrigger(null)); assert.equal(f.records.get(EVENT_PATH).triggerType, "emergency_button"); });
-for (const trigger of ["", "other", "COVER_GESTURE", 1, true, {}, ["cover_gesture"]]) {
+for (const trigger of ["", "other", "check_in_timer", "COVER_GESTURE", 1, true, {}, ["cover_gesture"]]) {
   test(`trigger ${JSON.stringify(trigger)} is rejected without writes`, async () => expectDenied(fixture(), "invalid-argument", withTrigger(trigger)));
 }
 test("retrying with the same trigger is a duplicate", async () => {
