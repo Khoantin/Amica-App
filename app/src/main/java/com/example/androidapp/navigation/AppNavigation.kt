@@ -107,7 +107,10 @@ import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsPage
 import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsViewModel
 import com.example.androidapp.pages.documents.DocumentsPage
 import com.example.androidapp.pages.documents.DocumentsViewModel
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import com.example.androidapp.ui.components.AmicaStatusBarIcons
+import com.example.androidapp.ui.components.AutomaticSystemBars
 import androidx.compose.ui.zIndex
 import com.example.androidapp.pages.quickexit.QuickExitButton
 import androidx.compose.ui.unit.dp
@@ -162,6 +165,12 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
         )
 
     val activity = context as ComponentActivity
+
+    AmicaStatusBarIcons(
+        activity = activity,
+        currentRoute = currentRoute,
+        liveRoute = { mainNavController.currentDestination?.route }
+    )
 
     // Activity scope keeps a voice session alive across navigation destinations.
     val voiceSafety: VoiceSafetyViewModel = viewModel(viewModelStoreOwner = activity)
@@ -565,6 +574,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     if (showWeatherCover) {
                         val coverType = settingsRepo.getCoverAppType()
                         if (coverType == "IDLE_CLICKER") {
+                            AutomaticSystemBars(activity)
                             IdleClickerScreen(
                                 onVoiceCancel = { voiceSafety.cancelDuress() },
                                 onVoiceAccess = {
@@ -2364,6 +2374,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     onClick = performQuickExit,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
                         .padding(
                             end = 16.dp,
                             bottom = 24.dp
