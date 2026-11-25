@@ -5,8 +5,6 @@ import com.example.androidapp.security.PrivacyDialogFocus
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,11 +15,25 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
 import java.text.DateFormat
 import java.util.Date
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaSubtitle
+import com.example.androidapp.ui.components.AmicaTheme
+import com.example.androidapp.ui.theme.AmicaCoralDark
+import com.example.androidapp.ui.theme.AmicaCream
+import com.example.androidapp.ui.theme.AmicaInk
 
 // ---------------------------------------------------------
 // NAVIGATION
@@ -87,124 +99,130 @@ fun ContactsPage(
     }
     BackHandler(onBack = back)
 
-    Surface(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (viewModel.loading || viewModel.saving) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    text = if (viewModel.saving) "Saving changes…" else "Loading contacts…",
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                )
-            }
-            viewModel.operationError?.let { error ->
-                Text(
-                    text = error,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
-                if (!viewModel.saving) {
-                    TextButton(onClick = viewModel::retry) { Text("Retry loading") }
+    AmicaTheme {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = AmicaCream,
+            contentColor = AmicaInk
+        ) {
+            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                if (viewModel.loading || viewModel.saving) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = if (viewModel.saving) "Saving changes…" else "Loading contacts…",
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                    )
                 }
-            }
-            if (destination != ContactsDestination.EDITOR) {
-                VerifyEmailCard(
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    forceShow = viewModel.needsEmailVerification,
-                    onVerified = viewModel::emailVerified
-                )
-            }
-            Box(modifier = Modifier.weight(1f)) {
-                when (destination) {
-                    ContactsDestination.LIST -> ContactsListScreen(
-                        contacts = viewModel.visibleContacts(),
-                        searchQuery = viewModel.searchQuery,
-                        selectedTab = viewModel.selectedTab,
-                        onSearchChange = viewModel::updateSearch,
-                        onTabChange = viewModel::selectTab,
-                        onBackClick = back,
-                        onSupportRequestsClick = onSupportRequestsClick,
-                        onAddClick = {
-                            if (!viewModel.saving && !viewModel.loading && viewModel.accountUid != null) {
-                                editorReturn = ContactsDestination.LIST
-                                editingExisting = false
-                                viewModel.startNewContact()
-                                destination = ContactsDestination.EDITOR
-                            }
-                        },
-                        onContactClick = { contact ->
-                            if (!viewModel.saving) {
-                                selectedContactId = contact.id
-                                destination = ContactsDestination.DETAILS
-                            }
-                        },
-                        onEditClick = { contact ->
-                            if (!viewModel.saving) {
-                                selectedContactId = contact.id
-                                editorReturn = ContactsDestination.LIST
-                                editingExisting = true
-                                viewModel.startEditing(contact)
-                                destination = ContactsDestination.EDITOR
-                            }
-                        },
-                        onDeleteClick = { contact ->
-                            if (!viewModel.saving) {
-                                selectedContactId = contact.id
-                                showDeleteDialog = true
-                            }
-                        }
+                viewModel.operationError?.let { error ->
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 24.dp)
                     )
-                    ContactsDestination.EDITOR -> ContactEditorScreen(
-                        name = viewModel.draftName,
-                        phone = viewModel.draftPhone,
-                        email = viewModel.draftEmail,
-                        relationship = viewModel.draftRelationship,
-                        types = viewModel.draftTypes,
-                        privateNotes = viewModel.draftPrivateNotes,
-                        errorMessage = viewModel.editorError,
-                        isEditing = editingExisting,
-                        busy = viewModel.saving,
-                        accessGiven = viewModel.draftAccessGiven,
-                        safeToStay = viewModel.draftSafeToStay,
-                        onAccessChange = viewModel::updateAccessGiven,
-                        onSafeToStayChange = viewModel::updateSafeToStay,
-                        onNameChange = viewModel::updateName,
-                        onPhoneChange = viewModel::updatePhone,
-                        onEmailChange = viewModel::updateEmail,
-                        onRelationshipChange = viewModel::updateRelationship,
-                        onTypeChange = viewModel::toggleContactType,
-                        onNotesChange = viewModel::updatePrivateNotes,
-                        onBackClick = back,
-                        onSaveClick = {
-                            viewModel.saveDraft {
-                                if (attached) destination = editorReturn
-                            }
-                        }
+                    if (!viewModel.saving) {
+                        AmicaTextButton(onClick = viewModel::retry) { Text("Retry loading") }
+                    }
+                }
+                if (destination != ContactsDestination.EDITOR) {
+                    VerifyEmailCard(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        forceShow = viewModel.needsEmailVerification,
+                        onVerified = viewModel::emailVerified
                     )
-                    ContactsDestination.DETAILS -> {
-                        val contact = selectedContactId?.let(viewModel::findContact)
-                        ContactDetailsScreen(
-                            contact = contact,
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    when (destination) {
+                        ContactsDestination.LIST -> ContactsListScreen(
+                            contacts = viewModel.visibleContacts(),
+                            searchQuery = viewModel.searchQuery,
+                            selectedTab = viewModel.selectedTab,
+                            onSearchChange = viewModel::updateSearch,
+                            onTabChange = viewModel::selectTab,
                             onBackClick = back,
-                            onEditClick = {
-                                if (contact != null && !viewModel.saving) {
-                                    editorReturn = ContactsDestination.DETAILS
+                            onSupportRequestsClick = onSupportRequestsClick,
+                            onAddClick = {
+                                if (!viewModel.saving && !viewModel.loading && viewModel.accountUid != null) {
+                                    editorReturn = ContactsDestination.LIST
+                                    editingExisting = false
+                                    viewModel.startNewContact()
+                                    destination = ContactsDestination.EDITOR
+                                }
+                            },
+                            onContactClick = { contact ->
+                                if (!viewModel.saving) {
+                                    selectedContactId = contact.id
+                                    destination = ContactsDestination.DETAILS
+                                }
+                            },
+                            onEditClick = { contact ->
+                                if (!viewModel.saving) {
+                                    selectedContactId = contact.id
+                                    editorReturn = ContactsDestination.LIST
                                     editingExisting = true
                                     viewModel.startEditing(contact)
                                     destination = ContactsDestination.EDITOR
                                 }
                             },
-                            onDeleteClick = {
-                                if (contact != null && !viewModel.saving) {
+                            onDeleteClick = { contact ->
+                                if (!viewModel.saving) {
                                     selectedContactId = contact.id
                                     showDeleteDialog = true
                                 }
-                            },
-                            linkBusy = viewModel.saving,
-                            linkNotice = viewModel.linkNotice,
-                            onLinkChange = { link ->
-                                if (contact != null) viewModel.setLinked(contact.id, link)
                             }
                         )
+                        ContactsDestination.EDITOR -> ContactEditorScreen(
+                            name = viewModel.draftName,
+                            phone = viewModel.draftPhone,
+                            email = viewModel.draftEmail,
+                            relationship = viewModel.draftRelationship,
+                            types = viewModel.draftTypes,
+                            privateNotes = viewModel.draftPrivateNotes,
+                            errorMessage = viewModel.editorError,
+                            isEditing = editingExisting,
+                            busy = viewModel.saving,
+                            accessGiven = viewModel.draftAccessGiven,
+                            safeToStay = viewModel.draftSafeToStay,
+                            onAccessChange = viewModel::updateAccessGiven,
+                            onSafeToStayChange = viewModel::updateSafeToStay,
+                            onNameChange = viewModel::updateName,
+                            onPhoneChange = viewModel::updatePhone,
+                            onEmailChange = viewModel::updateEmail,
+                            onRelationshipChange = viewModel::updateRelationship,
+                            onTypeChange = viewModel::toggleContactType,
+                            onNotesChange = viewModel::updatePrivateNotes,
+                            onBackClick = back,
+                            onSaveClick = {
+                                viewModel.saveDraft {
+                                    if (attached) destination = editorReturn
+                                }
+                            }
+                        )
+                        ContactsDestination.DETAILS -> {
+                            val contact = selectedContactId?.let(viewModel::findContact)
+                            ContactDetailsScreen(
+                                contact = contact,
+                                onBackClick = back,
+                                onEditClick = {
+                                    if (contact != null && !viewModel.saving) {
+                                        editorReturn = ContactsDestination.DETAILS
+                                        editingExisting = true
+                                        viewModel.startEditing(contact)
+                                        destination = ContactsDestination.EDITOR
+                                    }
+                                },
+                                onDeleteClick = {
+                                    if (contact != null && !viewModel.saving) {
+                                        selectedContactId = contact.id
+                                        showDeleteDialog = true
+                                    }
+                                },
+                                linkBusy = viewModel.saving,
+                                linkNotice = viewModel.linkNotice,
+                                onLinkChange = { link ->
+                                    if (contact != null) viewModel.setLinked(contact.id, link)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -212,7 +230,7 @@ fun ContactsPage(
     }
 
     if (showDiscardDialog) {
-        AlertDialog(
+        AmicaAlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = { showDiscardDialog = false },
             title = { Text("Discard changes?") },
@@ -221,20 +239,20 @@ fun ContactsPage(
                 Text("Your unsaved contact changes will be lost.")
             },
             confirmButton = {
-                TextButton(onClick = {
+                AmicaTextButton(onClick = {
                     viewModel.discardDraft()
                     showDiscardDialog = false
                     destination = editorReturn
                 }) { Text("Discard") }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) { Text("Keep Editing") }
+                AmicaTextButton(onClick = { showDiscardDialog = false }) { Text("Keep Editing") }
             }
         )
     }
     if (showDeleteDialog) {
         val contact = selectedContactId?.let(viewModel::findContact)
-        AlertDialog(
+        AmicaAlertDialog(
             modifier = Modifier.trackPrivacyInteraction(),
             onDismissRequest = { if (!viewModel.saving) showDeleteDialog = false },
             title = { Text("Delete contact?") },
@@ -248,7 +266,7 @@ fun ContactsPage(
                 }
             },
             confirmButton = {
-                TextButton(
+                AmicaTextButton(
                     enabled = !viewModel.saving && selectedContactId != null,
                     onClick = {
                         selectedContactId?.let { id ->
@@ -264,7 +282,7 @@ fun ContactsPage(
                 ) { Text(if (viewModel.saving) "Deleting…" else "Delete") }
             },
             dismissButton = {
-                TextButton(
+                AmicaTextButton(
                     enabled = !viewModel.saving,
                     onClick = { showDeleteDialog = false }
                 ) { Text("Cancel") }
@@ -295,14 +313,11 @@ fun ContactsListScreen(
         title = "Contacts",
         onBackClick = onBackClick
     ) {
-        OutlinedTextField(
+        AmicaTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
-            label = {
-                Text("Search contacts")
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            label = "Search contacts",
+            singleLine = true
         )
 
         // Updated Material 3 tabs.
@@ -331,7 +346,7 @@ fun ContactsListScreen(
         }
 
         if (selectedTab == 3 && onSupportRequestsClick != null) {
-            ElevatedCard(
+            AmicaCardSurface(
                 onClick = onSupportRequestsClick,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -415,13 +430,10 @@ private fun ContactCard(
         mutableStateOf(false)
     }
 
-    Card(
+    AmicaCardSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpenClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+            .clickable(onClick = onOpenClick)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -433,15 +445,13 @@ private fun ContactCard(
                 Text(
                     text = contact.name,
                     modifier = Modifier.weight(1f),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    style = AmicaText.Section
                 )
 
                 Box {
-                    TextButton(
+                    AmicaTextButton(
                         onClick = {
                             expanded = true
                         }
@@ -579,43 +589,34 @@ fun ContactEditorScreen(
         },
         onBackClick = onBackClick
     ) {
-        OutlinedTextField(
+        AmicaTextField(
             enabled = !busy,
             value = name,
             onValueChange = onNameChange,
-            label = {
-                Text("Name *")
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            label = "Name *",
+            singleLine = true
         )
 
-        OutlinedTextField(
+        AmicaTextField(
             enabled = !busy,
             value = phone,
             onValueChange = onPhoneChange,
-            label = {
-                Text("Phone number *")
-            },
+            label = "Phone number *",
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Phone
             ),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            singleLine = true
         )
 
-        OutlinedTextField(
+        AmicaTextField(
             enabled = !busy,
             value = email,
             onValueChange = onEmailChange,
-            label = {
-                Text("Email (optional)")
-            },
+            label = "Email (optional)",
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Email
             ),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            singleLine = true
         )
 
         ContactsSupportingText(
@@ -650,7 +651,7 @@ fun ContactEditorScreen(
 
                 Text(
                     text = "${type.label} Contact",
-                    fontSize = 16.sp
+                    style = AmicaText.Body
                 )
             }
         }
@@ -664,15 +665,13 @@ fun ContactEditorScreen(
                 relationshipExpanded = !busy && it
             }
         ) {
-            OutlinedTextField(
+            AmicaTextField(
                 enabled = !busy,
                 value = relationship,
                 onValueChange = {},
                 readOnly = true,
-                label = {
-                    Text("Relationship (optional)")
-                },
-                trailingIcon = {
+                label = "Relationship (optional)",
+                trailing = {
                     ExposedDropdownMenuDefaults.TrailingIcon(
                         expanded = relationshipExpanded
                     )
@@ -681,7 +680,8 @@ fun ContactEditorScreen(
                     .fillMaxWidth()
                     .menuAnchor(
                         ExposedDropdownMenuAnchorType.PrimaryNotEditable
-                    )
+                    ),
+                singleLine = false
             )
 
             ExposedDropdownMenu(
@@ -727,19 +727,14 @@ fun ContactEditorScreen(
 
         ContactsSectionTitle("Private Notes")
 
-        OutlinedTextField(
+        AmicaTextField(
             enabled = !busy,
             value = privateNotes,
             onValueChange = onNotesChange,
-            label = {
-                Text("Private notes (optional)")
-            },
-            placeholder = {
-                Text("Add information about this contact...")
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 150.dp)
+            label = "Private notes (optional)",
+            placeholder = "Add information about this contact...",
+            singleLine = false,
+            minLines = 4
         )
 
         if (errorMessage != null) {
@@ -843,8 +838,7 @@ fun ContactDetailsScreen(
             } else {
                 Text(
                     text = contact.privateNotes,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = AmicaText.Body
                 )
             }
 
@@ -853,15 +847,15 @@ fun ContactDetailsScreen(
                 onClick = onEditClick
             )
 
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = onDeleteClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 56.dp),
+                contentColor = AmicaCoralDark
             ) {
                 Text(
-                    text = "Delete Contact",
-                    color = MaterialTheme.colorScheme.error
+                    text = "Delete Contact"
                 )
             }
         }
@@ -884,8 +878,7 @@ private fun ContactDetailField(
 
         Text(
             text = value,
-            fontSize = 16.sp,
-            color = MaterialTheme.colorScheme.onSurface
+            style = AmicaText.Body
         )
     }
 }
@@ -900,39 +893,15 @@ private fun ContactsScreenLayout(
     onBackClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+    AmicaScreen(
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            TextButton(
-                onClick = onBackClick,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Text(
-                    text = "←",
-                    fontSize = 32.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+        AmicaTopBar(
+            title = title,
+            onBack = onBackClick
+        )
 
-            Text(
-                text = title,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            content()
-            Spacer(modifier = Modifier.height(80.dp))
-        }
+        content()
     }
 }
 
@@ -942,21 +911,12 @@ private fun ContactsScreenLayout(
 
 @Composable
 private fun ContactsSectionTitle(text: String) {
-    Text(
-        text = text,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary
-    )
+    AmicaSectionTitle(text)
 }
 
 @Composable
 private fun ContactsSupportingText(text: String) {
-    Text(
-        text = text,
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    AmicaSubtitle(text)
 }
 
 @Composable
@@ -964,7 +924,7 @@ private fun ContactsEmptyCard(
     title: String,
     message: String
 ) {
-    Card(
+    AmicaCardSurface(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -973,7 +933,7 @@ private fun ContactsEmptyCard(
         ) {
             Text(
                 text = title,
-                fontWeight = FontWeight.SemiBold
+                style = AmicaText.CardTitle
             )
 
             ContactsSupportingText(message)
@@ -987,21 +947,15 @@ private fun ContactsPrimaryButton(
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
-    Button(
+    AmicaPrimaryButton(
         enabled = enabled,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
+            .heightIn(min = 56.dp)
     ) {
         Text(
-            text = text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
+            text = text
         )
     }
 }
