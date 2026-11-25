@@ -203,9 +203,9 @@ private fun DocumentSharingContent(
                     }
 
                     Text(
-                        "Opening another app will return D.E.A.L.S. " +
-                                "to WeatherNow. The other app may retain " +
-                                "a copy, and D.E.A.L.S. privacy protections " +
+                        "Opening another app will close Amica to your " +
+                                "cover screen. The other app may keep " +
+                                "a copy, and Amica's privacy protections " +
                                 "do not cover it."
                     )
 
