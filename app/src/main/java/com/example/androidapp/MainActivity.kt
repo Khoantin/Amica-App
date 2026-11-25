@@ -15,7 +15,9 @@ import com.example.androidapp.notifications.PendingInboxRequest
 import com.example.androidapp.notifications.WeatherNotifications
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.PrivacyInteractionTracking
+import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.example.androidapp.utils.CoverAppManager
 
 class MainActivity : ComponentActivity() {
 
@@ -24,6 +26,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val settingsRepo = SettingsRepository(this)
+        val coverAppType = settingsRepo.getCoverAppType()
+        CoverAppManager.updateAppIconAndSplash(this, coverAppType)
 
         PendingInboxRequest.init(this)
         WeatherNotifications.ensureChannels(this)
