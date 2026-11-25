@@ -3,6 +3,9 @@ const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
 
+// How the sender started the alert. Absent means the Send screen's button.
+const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress"]);
+
 function validDocumentId(value) {
   return typeof value === "string" && value.length > 0 &&
     Buffer.byteLength(value, "utf8") <= 1500 &&
@@ -47,7 +50,7 @@ exports.sendEmergencyInAppAlert = onCall(
     const uid = request.auth.uid;
     const input = request.data;
     if (!input || typeof input !== "object" || Array.isArray(input) ||
-        Object.keys(input).some((key) => !["requestId", "contactIds", "location", "message"].includes(key))) {
+        Object.keys(input).some((key) => !["requestId", "contactIds", "location", "message", "trigger"].includes(key))) {
       throw new HttpsError("invalid-argument", "Invalid alert request.");
     }
     // Optional one-off message; the saved preset is used when absent.
@@ -57,6 +60,10 @@ exports.sendEmergencyInAppAlert = onCall(
       if (!messageOverride || messageOverride.length > 1000) {
         throw new HttpsError("invalid-argument", "The alert message must be 1 to 1000 characters.");
       }
+    }
+    const trigger = input.trigger ?? "emergency_button";
+    if (!TRIGGERS.has(trigger)) {
+      throw new HttpsError("invalid-argument", "Invalid alert trigger.");
     }
     if (typeof input.requestId !== "string" ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) {
@@ -88,7 +95,7 @@ exports.sendEmergencyInAppAlert = onCall(
           // A retry must repeat the same override (or none); the saved
           // preset may have changed since, so it isn't compared.
           const previousOverride = previous.customMessage === true ? previous.message : null;
-          if (previous.ownerId !== uid || previous.triggerType !== "emergency_button" ||
+          if (previous.ownerId !== uid || previous.triggerType !== trigger ||
               JSON.stringify(previous.selectedContactIds) !== JSON.stringify(contactIds) ||
               JSON.stringify(parseLocation(previous.location)) !== JSON.stringify(location) ||
               previousOverride !== messageOverride) {
@@ -150,7 +157,7 @@ exports.sendEmergencyInAppAlert = onCall(
         const senderName = senderNameFrom(owner.get("displayName"));
         transaction.create(eventRef, {
           ownerId: uid, recipientIds: recipients, selectedContactIds: contactIds,
-          triggerType: "emergency_button", status: "active", message,
+          triggerType: trigger, status: "active", message,
           customMessage: messageOverride !== null,
           startedAt: timestamp, updatedAt: timestamp, ...optionalLocation,
         });
@@ -158,6 +165,7 @@ exports.sendEmergencyInAppAlert = onCall(
           const notificationRef = db.collection("users").doc(recipientUid)
             .collection("emergencyNotifications").doc(eventId);
           transaction.create(notificationRef, {
+            // type is the inbox record's kind, the same for every trigger.
             eventId, senderUid: uid, senderName, type: "emergency_button", message,
             createdAt: timestamp, read: false, ...optionalLocation,
           });

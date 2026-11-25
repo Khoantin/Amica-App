@@ -9,9 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
+import com.example.androidapp.pages.emergency.OnceClaims
 import com.example.androidapp.pages.emergency.SmsContactStatus
 import com.example.androidapp.pages.emergency.SmsState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +35,9 @@ data class SmsAlertRecord(
     val uid: String,
     val alertKey: String,
     val text: String,
-    val statuses: List<SmsContactStatus>
+    val statuses: List<SmsContactStatus>,
+    /** The Messages app was already opened for this alert, so its text may have gone from there. */
+    val fallbackOpened: Boolean = false
 ) {
     val alertStatuses: List<SmsContactStatus> get() = statuses.filterNot { it.key.startsWith(OKAY_PREFIX) }
     val okayStatuses: List<SmsContactStatus> get() = statuses.filter { it.key.startsWith(OKAY_PREFIX) }
@@ -85,6 +89,13 @@ object EmergencySmsStore {
         write(context, current.copy(statuses = current.statuses.filterNot { it.key in keys } + added))
     }
 
+    /** Remembers that "Send by text instead" was used for this alert. */
+    @Synchronized
+    fun markFallbackOpened(context: Context, alertKey: String) {
+        val current = state.value?.takeIf { it.alertKey == alertKey } ?: return
+        write(context, current.copy(fallbackOpened = true))
+    }
+
     private fun write(context: Context, record: SmsAlertRecord) {
         try {
             val encrypted = EmergencyPendingLocationCipher.encryptBytes(AAD, toJson(record).toString())
@@ -109,6 +120,7 @@ object EmergencySmsStore {
         put("uid", record.uid)
         put("alertKey", record.alertKey)
         put("text", record.text)
+        put("fallbackOpened", record.fallbackOpened)
         put("statuses", JSONArray(record.statuses.map { s ->
             JSONObject().apply {
                 put("key", s.key); put("contactId", s.contactId); put("name", s.name); put("phone", s.phone)
@@ -125,6 +137,7 @@ object EmergencySmsStore {
             uid = json.getString("uid"),
             alertKey = json.getString("alertKey"),
             text = json.getString("text"),
+            fallbackOpened = json.optBoolean("fallbackOpened", false),
             statuses = List(array.length()) { i ->
                 val s = array.getJSONObject(i)
                 SmsContactStatus(
@@ -150,18 +163,33 @@ object EmergencySmsSender {
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
-    private fun smsManager(context: Context): SmsManager? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java)
-        else @Suppress("DEPRECATION") SmsManager.getDefault()
+    private fun defaultManager(context: Context): SmsManager? = EmergencySmsLogic.firstAvailable(
+        { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java) else null },
+        { @Suppress("DEPRECATION") SmsManager.getDefault() }
+    )
+
+    /** Two SIMs and none chosen for texts: Android would show a SIM picker, even over the cover. Otherwise null. */
+    private fun chosenSimManager(context: Context): SmsManager? {
+        if (SubscriptionManager.getDefaultSmsSubscriptionId() != SubscriptionManager.INVALID_SUBSCRIPTION_ID) return null
+        val simId = SubscriptionManager.getDefaultSubscriptionId()
+        if (simId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(SmsManager::class.java)?.createForSubscriptionId(simId)
+        } else @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(simId)
+    }
+
+    private val okayClaims = OnceClaims()
 
     /**
-     * Starts a new alert record and texts every recipient. Works with no
-     * internet: only the mobile network is used. Never throws.
+     * Starts a new alert record and texts every number once. A second call for
+     * the same alert does nothing. Works with no internet: only the mobile
+     * network is used. Never throws.
      */
     fun sendAlert(context: Context, uid: String, alertKey: String, recipients: List<SmsRecipient>, text: String) {
         val app = context.applicationContext
+        if (recipients.isEmpty() || !EmergencyPendingStore.claimTexts(app, uid, alertKey)) return
         val now = System.currentTimeMillis()
-        val statuses = recipients.map { r ->
+        val statuses = EmergencySmsLogic.mergeByPhone(recipients).map { r ->
             SmsContactStatus(key = r.contactId, contactId = r.contactId, name = r.name, phone = r.phone,
                 partCount = EmergencySmsLogic.segmentCount(text), updatedAtMillis = now)
         }
@@ -174,6 +202,9 @@ object EmergencySmsSender {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val text = EmergencySmsLogic.OKAY_TEXT
+        val alreadySent = EmergencySmsStore.record.value
+            ?.let { it.alertKey == alertKey && it.okayStatuses.isNotEmpty() } == true
+        if (!okayClaims.claim(alertKey, alreadySent)) return
         val statuses = recipients.map {
             it.copy(key = SmsAlertRecord.OKAY_PREFIX + it.contactId, state = SmsState.SENDING, reason = null,
                 partCount = EmergencySmsLogic.segmentCount(text), sentParts = 0, deliveredParts = 0, updatedAtMillis = now)
@@ -186,20 +217,27 @@ object EmergencySmsSender {
         fun fail(reason: String) = EmergencySmsStore.update(context, alertKey, status.key) {
             EmergencySmsLogic.failed(it, reason, System.currentTimeMillis())
         }
-        if (!hasPermission(context)) return fail(EmergencySmsLogic.REASON_PERMISSION)
-        val manager = smsManager(context) ?: return fail("This phone can't send texts")
+        // Nothing may escape: the other texts and the in-app alert come after this.
         try {
-            val parts = manager.divideMessage(text)
-            // divideMessage is the real split; correct the estimate made when the record started.
+            if (!hasPermission(context)) return fail(EmergencySmsLogic.REASON_PERMISSION)
+            val chosen = EmergencySmsLogic.firstAvailable({ chosenSimManager(context) })
+            val manager = chosen ?: defaultManager(context) ?: return fail(EmergencySmsLogic.REASON_NO_SMS)
+            val parts = ArrayList(EmergencySmsLogic.partsOrSplit(text, { manager.divideMessage(text) }, ::log))
+            // The real split; correct the estimate made when the record started.
             EmergencySmsStore.update(context, alertKey, status.key) { it.copy(partCount = parts.size.coerceAtLeast(1)) }
             val sent = ArrayList(parts.indices.map { resultIntent(context, alertKey, status.key, "sent", it) })
             val delivered = ArrayList(parts.indices.map { resultIntent(context, alertKey, status.key, "delivered", it) })
-            manager.sendMultipartTextMessage(status.phone, null, parts, sent, delivered)
-        } catch (_: SecurityException) {
-            fail(EmergencySmsLogic.REASON_PERMISSION)
-        } catch (_: Exception) {
-            fail(EmergencySmsLogic.REASON_GENERIC)
+            EmergencySmsLogic.sendOrDefault(manager, if (chosen != null) defaultManager(context) else null) {
+                it.sendMultipartTextMessage(status.phone, null, parts, sent, delivered)
+            }
+        } catch (e: Exception) {
+            log(e)
+            runCatching { fail(EmergencySmsLogic.handOverFailure(hasPermission(context), e)) }
         }
+    }
+
+    private fun log(error: Exception) {
+        Log.w("EmergencySmsSender", EmergencySmsLogic.loggable(error))
     }
 
     private fun resultIntent(context: Context, alertKey: String, key: String, kind: String, part: Int): PendingIntent {

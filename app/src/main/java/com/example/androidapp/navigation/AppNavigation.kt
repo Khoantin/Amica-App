@@ -3,7 +3,9 @@ import android.net.Uri
 import com.example.androidapp.pages.guidance.EmergencyGuidancePage
 import com.example.androidapp.pages.guidance.AdminEmergencyGuidancePage
 import com.example.androidapp.pages.guidance.EmergencyGuidanceViewModel
+import com.example.androidapp.pages.emergency.AlertTrigger
 import com.example.androidapp.pages.emergency.EmergencySendScreen
+import com.example.androidapp.pages.emergency.HiddenTriggerViewModel
 import com.example.androidapp.data.EmergencyInboxRepository
 import com.example.androidapp.notifications.PendingInboxRequest
 import com.example.androidapp.notifications.PushRegistration
@@ -159,6 +161,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
     // Activity scope keeps a voice session alive across navigation destinations.
     val voiceSafety: VoiceSafetyViewModel = viewModel(viewModelStoreOwner = activity)
+
+    val hiddenTrigger: HiddenTriggerViewModel = viewModel(viewModelStoreOwner = activity)
 
     DisposableEffect(activity, voiceSafety) {
         fun syncVoiceForeground() {
@@ -414,6 +418,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 // Retain capture protection while backgrounded.
                 PrivacyShieldManager.enable(activity)
 
+                // Leaving the cover mid-window sends; only Cancel stops an alert.
+                hiddenTrigger.sendNow()
+
                 handleBackgroundExit()
             }
         }
@@ -539,7 +546,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         val coverType = settingsRepo.getCoverAppType()
                         if (coverType == "IDLE_CLICKER") {
                             IdleClickerScreen(
-                                onVoiceDuress = { voiceSafety.startDuress() },
                                 onVoiceCancel = { voiceSafety.cancelDuress() },
                                 onVoiceAccess = {
                                     if (mainNavController.currentDestination?.route == "weather") {
@@ -562,8 +568,12 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             )
                         } else {
                             WeatherScreen(
-                                onVoiceDuress = { voiceSafety.startDuress() },
-                                onVoiceCancel = { voiceSafety.cancelDuress() },
+                                coverStatus = hiddenTrigger.cover,
+                                onCoverHold = { hiddenTrigger.trigger(AlertTrigger.COVER_GESTURE) },
+                                onCoverCancel = { hiddenTrigger.cancelWindow() },
+                                onVoiceDuress = { hiddenTrigger.trigger(AlertTrigger.VOICE_DURESS) },
+                                // Otherwise a live session started by an earlier version.
+                                onVoiceCancel = { if (!hiddenTrigger.cancelByVoice()) voiceSafety.cancelDuress() },
                                 onVoiceAccess = {
                                     if (mainNavController.currentDestination?.route == "weather") {
                                         mainNavController.navigate("passcode") {
@@ -1521,8 +1531,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     sessionStatus = voiceSafety.status,
                     sessionEventId = voiceSafety.eventId,
                     sessionBusy = voiceSafety.isBusy,
-                    duressEnabled = voiceSafety.duressEnabled,
-                    onDuressEnabledChange = { voiceSafety.updateDuressEnabled(it) },
                     onCancelSession = { voiceSafety.cancelDuress() },
                     onBack = {
                         mainNavController.popBackStack()

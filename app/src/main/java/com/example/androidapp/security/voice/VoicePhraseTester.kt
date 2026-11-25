@@ -56,23 +56,21 @@ class VoicePhraseTester(private val context: Context) {
         )
     }
 
-    /** One explicit listening session, matching any of the three saved phrases. */
+    /** One explicit listening session, matching any of the saved phrases. */
     fun startForPhrases(
         phrases: VoicePhrases,
         onStatus: (String) -> Unit = {},
         onMatched: (VoicePhraseKind) -> Unit,
         onFinished: (String) -> Unit
     ) {
-        val error = phrases.validationError()
-        if (error != null) {
+        val usable = phrases.usable()
+        if (usable.isEmpty()) {
             cancel()
-            onFinished(error)
+            onFinished("No phrase is configured.")
             return
         }
         startMatching(
-            expectedPhrases = VoicePhraseKind.values().associateWith {
-                phrases.phrase(it)
-            },
+            expectedPhrases = usable,
             onDownloadStarting = {},
             onStatus = onStatus,
             allowModelDownload = false,

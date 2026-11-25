@@ -54,8 +54,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.androidapp.data.EmergencyAlertRepository
+import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencyLocationSnapshot
-import com.example.androidapp.data.EmergencyPendingLocationCipher
+import com.example.androidapp.data.EmergencyPendingRequest
+import com.example.androidapp.data.EmergencyPendingStore
+import com.example.androidapp.data.PreparedAlert
 import com.example.androidapp.data.SentAlertSummary
 import com.example.androidapp.data.EmergencySmsSender
 import com.example.androidapp.data.EmergencySmsStore
@@ -84,28 +87,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.delay
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-
-/**
- * Everything needed once the undo countdown ends: texts to [smsRecipients]
- * (from the phone) and the server call for [contactIds] (in-app contacts;
- * empty means no server call at all).
- */
-private data class PendingSend(
-    val uid: String,
-    val requestId: String,
-    val contactIds: List<String>,
-    val location: EmergencyLocationSnapshot?,
-    val message: String?,
-    val smsRecipients: List<SmsRecipient> = emptyList(),
-    val smsText: String = ""
-)
-
-private const val SMS_ONLY_STATE = "sms_only"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,11 +102,6 @@ fun EmergencySendScreen(
     val db = remember { FirebaseFirestore.getInstance() }
     val contactsRepository = remember { TrustedContactRepository(db) }
     val alertRepository = remember { EmergencyAlertRepository() }
-
-    // Identifiers and, only while pending, the encrypted location and one-off message.
-    val preferences = remember(context) {
-        context.getSharedPreferences("emergency_pending_requests", Context.MODE_PRIVATE)
-    }
 
     var activeUid by remember { mutableStateOf<String?>(null) }
     var generation by remember { mutableStateOf(0) }
@@ -140,47 +119,43 @@ fun EmergencySendScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
 
-    var requestId by remember { mutableStateOf<String?>(null) }
-    var requestContactIds by remember { mutableStateOf<List<String>>(emptyList()) }
-    var requestSmsIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    // The current alert, as saved on this phone.
+    var request by remember { mutableStateOf<EmergencyPendingRequest?>(null) }
+    val requestChanges by EmergencyPendingStore.changes.collectAsState()
     val smsRecord by EmergencySmsStore.record.collectAsState()
-    var pendingMessage by remember { mutableStateOf<String?>(null) }
-    var completed by remember { mutableStateOf(false) }
-    var confirmedCount by remember { mutableStateOf(0) }
-    var confirmedState by remember { mutableStateOf("") }
     var liveStatus by remember { mutableStateOf<String?>(null) }
 
     var cancelTarget by remember { mutableStateOf<String?>(null) }
     var cancelling by remember { mutableStateOf(false) }
-    var cancelPending by remember { mutableStateOf(false) }
+    // Numbers and text waiting for "they may already have it" to be confirmed.
+    var confirmFallback by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
     var viewing by remember { mutableStateOf<SentAlertSummary?>(null) }
     var viewingStatus by remember { mutableStateOf<String?>(null) }
 
     // Undo countdown: elapsedRealtime, so a clock change can't stretch it.
     var countdown by remember { mutableStateOf<UndoCountdown?>(null) }
     var tick by remember { mutableLongStateOf(0L) }
-    val pendingSend = remember { object { var value: PendingSend? = null } }
+    val pendingSend = remember { object { var value: PreparedAlert? = null } }
 
     var includeLocation by remember { mutableStateOf(false) }
     var locationSnapshot by remember { mutableStateOf<EmergencyLocationSnapshot?>(null) }
-    var pendingLocation by remember { mutableStateOf<EmergencyLocationSnapshot?>(null) }
-    var requestHadLocation by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf<String?>(null) }
     var locationToken by remember { mutableStateOf<CancellationTokenSource?>(null) }
     var permissionOwner by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val locationClient = remember(context) { LocationServices.getFusedLocationProviderClient(context) }
 
-    fun channelsOf(contact: TrustedContact) = EmergencySmsLogic.channels(
-        contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient,
-        contact.phoneNumber, activeUid
-    )
+    fun channelsOf(contact: TrustedContact) = EmergencyDispatcher.channelsOf(contact, activeUid)
     // Selectable: in-app Ready, SMS-ready, or both.
     val readyContacts = contacts.filter { channelsOf(it).selectable }
     val outgoingMessage = EmergencyAlertLogic.effectiveMessage(savedMessage, overrideMessage)
 
     // This alert's texts, if the stored SMS record belongs to it and to this account.
-    val currentSms = smsRecord?.takeIf { it.uid == activeUid && it.alertKey == requestId }
+    val currentSms = smsRecord?.takeIf { it.uid == activeUid && it.alertKey == request?.requestId }
+
+    // SEND_SMS is asked for just before texts are needed. Holds what to do after the answer.
+    var afterSmsAnswer by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var smsRefused by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     // "Send by text instead": the Messages app with the text ready, outside this app.
     val externalInteraction = LocalPrivacyExternalInteraction.current
@@ -200,6 +175,33 @@ fun EmergencySendScreen(
         }
     }
 
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        externalInteraction(false)
+        val action = afterSmsAnswer
+        afterSmsAnswer = null
+        if (granted) action?.invoke() else smsRefused = action
+    }
+
+    /** Runs [action], asking for SEND_SMS first if texts need it. A refusal warns and lets the user choose. */
+    fun withSmsPermission(smsContactIds: Collection<String>, action: () -> Unit) {
+        if (!EmergencySmsLogic.needsPermission(smsContactIds, EmergencySmsSender.hasPermission(context))) {
+            action()
+            return
+        }
+        afterSmsAnswer = action
+        // The system dialog takes focus; don't let the privacy guard exit.
+        externalInteraction(true)
+        try {
+            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+        } catch (_: Exception) {
+            externalInteraction(false)
+            afterSmsAnswer = null
+            smsRefused = action
+        }
+    }
+
     fun nameForRecipient(uid: String): String =
         contacts.firstOrNull { it.linkedUserId == uid }?.name?.takeIf { it.isNotBlank() } ?: "A contact"
 
@@ -209,7 +211,7 @@ fun EmergencySendScreen(
 
     fun fetchLocation() {
         val uid = activeUid ?: return
-        if (!includeLocation || requestId != null || auth.currentUser?.uid != uid) return
+        if (!includeLocation || request != null || auth.currentUser?.uid != uid) return
         if (!hasLocationPermission()) {
             locationError = "Location permission is unavailable. You can turn off location and send the message alone."
             return
@@ -222,14 +224,14 @@ fun EmergencySendScreen(
         locationSnapshot = null
         locationError = null
         fun current(): Boolean = generation == version && auth.currentUser?.uid == uid &&
-                locationToken === token && includeLocation && requestId == null
+                locationToken === token && includeLocation && request == null
         try {
-            val request = CurrentLocationRequest.Builder()
+            val locationRequest = CurrentLocationRequest.Builder()
                 .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
                 .setMaxUpdateAgeMillis(30000L)
                 .setDurationMillis(20000L)
                 .build()
-            locationClient.getCurrentLocation(request, token.token)
+            locationClient.getCurrentLocation(locationRequest, token.token)
                 .addOnSuccessListener { location ->
                     if (current()) {
                         locating = false
@@ -266,45 +268,19 @@ fun EmergencySendScreen(
         }
     }
 
-    fun requestJson(
-        id: String,
-        ids: List<String>,
-        done: Boolean,
-        count: Int = 0,
-        state: String = "",
-        encryptedLocation: String? = null,
-        hadLocation: Boolean = false,
-        encryptedMessage: String? = null,
-        cancellationPending: Boolean = false,
-        smsIds: List<String> = requestSmsIds
-    ): String = JSONObject().apply {
-        put("requestId", id)
-        put("contactIds", JSONArray(ids))
-        // Contact ids only; numbers and SMS status are kept by EmergencySmsStore.
-        put("smsContactIds", JSONArray(smsIds))
-        put("completed", done)
-        put("count", count)
-        put("state", state)
-        put("hadLocation", hadLocation)
-        put("hadMessage", encryptedMessage != null)
-        put("cancellationPending", cancellationPending)
-        // Sensitive parts are kept only until the server confirms the alert.
-        if (!done && encryptedLocation != null) put("encryptedLocation", encryptedLocation)
-        if (!done && encryptedMessage != null) put("encryptedMessage", encryptedMessage)
-    }.toString()
-
     fun clearRequestState() {
-        requestId = null
-        requestContactIds = emptyList()
-        requestSmsIds = emptyList()
-        pendingLocation = null
-        pendingMessage = null
-        requestHadLocation = false
-        completed = false
-        confirmedCount = 0
-        confirmedState = ""
+        request = null
         liveStatus = null
-        cancelPending = false
+    }
+
+    // Follow the saved request: texts starting, or a hidden trigger still retrying.
+    LaunchedEffect(requestChanges) {
+        val uid = activeUid ?: return@LaunchedEffect
+        if (countdown != null) return@LaunchedEffect
+        runCatching { EmergencyPendingStore.load(context, uid) }.onSuccess { saved ->
+            if (saved?.requestId != request?.requestId) liveStatus = null
+            request = saved
+        }
     }
 
     DisposableEffect(auth, db, reload) {
@@ -319,6 +295,8 @@ fun EmergencySendScreen(
             locationSnapshot = null
             locationError = null
             permissionOwner = null
+            afterSmsAnswer = null
+            smsRefused = null
             // A countdown belongs to the previous account; its request stays saved for a retry.
             countdown = null
             pendingSend.value = null
@@ -348,49 +326,13 @@ fun EmergencySendScreen(
             }
 
             // A saved request (sent, or waiting for confirmation) takes over the screen.
-            preferences.getString(uid, null)?.let { stored ->
-                try {
-                    val data = JSONObject(stored)
-                    val id = data.getString("requestId")
-                    check(UUID.fromString(id).version() == 4)
-                    fun idList(name: String): List<String> {
-                        val array = data.optJSONArray(name) ?: JSONArray()
-                        return List(array.length()) { array.getString(it) }.also { list ->
-                            check(list.size <= EmergencyAlertLogic.MAX_RECIPIENTS)
-                            check(list.all { it.isNotBlank() && !it.contains("/") && it != "." && it != ".." })
-                        }
-                    }
-                    val ids = idList("contactIds")
-                    val smsIds = idList("smsContactIds")
-                    check(ids.isNotEmpty() || smsIds.isNotEmpty())
-                    requestId = id
-                    requestContactIds = ids
-                    requestSmsIds = smsIds
-                    completed = data.getBoolean("completed")
-                    confirmedCount = data.optInt("count", 0)
-                    confirmedState = data.optString("state", "")
-                    cancelPending = data.optBoolean("cancellationPending", false)
-                    check(!cancelPending || (completed && confirmedState != SMS_ONLY_STATE))
-                    if (completed && confirmedState == SMS_ONLY_STATE) {
-                        // Texts only: there's no server event to confirm.
-                        check(ids.isEmpty() && smsIds.isNotEmpty() && confirmedCount == 0)
-                    } else if (completed) {
-                        check(confirmedState == "active" || confirmedState == "cancelled")
-                        check(confirmedCount in 1..ids.distinct().size)
-                    }
-                    requestHadLocation = data.optBoolean("hadLocation", false)
-                    if (!completed && requestHadLocation) {
-                        pendingLocation = EmergencyPendingLocationCipher.decrypt(uid, id, data.getString("encryptedLocation"))
-                    }
-                    if (!completed && data.optBoolean("hadMessage", false)) {
-                        pendingMessage = EmergencyPendingLocationCipher.decryptMessage(uid, id, data.getString("encryptedMessage"))
-                    }
-                } catch (_: Exception) {
-                    clearRequestState()
-                    loading = false
-                    error = "The saved alert request could not be read. Don't clear app data yet; check the existing alert before starting another."
-                    return@AuthStateListener
-                }
+            try {
+                request = EmergencyPendingStore.load(context, uid)
+            } catch (_: Exception) {
+                clearRequestState()
+                loading = false
+                error = "The saved alert request could not be read. Don't clear app data yet; check the existing alert before starting another."
+                return@AuthStateListener
             }
 
             // This phone's SMS record for the current alert, if any (survives restarts).
@@ -405,8 +347,7 @@ fun EmergencySendScreen(
                         if (!current()) return
                         contacts = loaded.filter { it.emergencyContact }.sortedBy { it.name.lowercase() }
                         selectedIds = contacts.filter {
-                            EmergencySmsLogic.channels(it.linkedUserId, it.emergencyInAppOptIn,
-                                it.emergencySmsRecipient, it.phoneNumber, uid).selectable
+                            EmergencyDispatcher.channelsOf(it, uid).selectable
                         }.map { it.id }.toSet()
                         savedMessage = message ?: ""
                         loading = false
@@ -435,57 +376,25 @@ fun EmergencySendScreen(
         }
     }
 
-    // Texts first: they need no internet and don't wait for the server.
-    fun sendTexts(send: PendingSend) {
-        if (send.smsRecipients.isNotEmpty()) {
-            EmergencySmsSender.sendAlert(context, send.uid, send.requestId, send.smsRecipients, send.smsText)
-        }
-    }
-
     // A text-only alert has no server event; it's complete once the texts are started.
-    fun completeSmsOnly(send: PendingSend) {
-        completed = true
-        confirmedCount = 0
-        confirmedState = SMS_ONLY_STATE
-        requestContactIds = emptyList()
-        val saved = preferences.edit().putString(send.uid, requestJson(
-            id = send.requestId, ids = emptyList(), done = true, state = SMS_ONLY_STATE,
-            hadLocation = send.location != null, smsIds = send.smsRecipients.map { it.contactId }
-        )).commit()
-        if (saved) {
-            pendingLocation = null
-            pendingMessage = null
-        }
+    fun completeSmsOnly(sent: EmergencyPendingRequest) {
+        val done = sent.asSmsOnly()
+        request = done
+        EmergencyPendingStore.save(context, done)
     }
 
-    fun sendRequest(send: PendingSend) {
-        if (auth.currentUser?.uid != send.uid || sending) return
+    fun sendRequest(sent: EmergencyPendingRequest) {
+        if (auth.currentUser?.uid != sent.uid || sending) return
         val version = generation
         sending = true
         error = null
         notice = null
-        alertRepository.sendInAppAlert(
-            uid = send.uid,
-            requestId = send.requestId,
-            contactIds = send.contactIds,
-            location = send.location,
-            message = send.message
-        ) { result ->
-            if (generation != version || auth.currentUser?.uid != send.uid) return@sendInAppAlert
+        EmergencyDispatcher.submit(context, sent, alertRepository) { result, savedOnPhone ->
+            if (generation != version || auth.currentUser?.uid != sent.uid) return@submit
             sending = false
-            result.onSuccess { response ->
-                completed = true
-                confirmedCount = response.inAppRecordCount
-                confirmedState = response.state
-                val saved = preferences.edit().putString(send.uid, requestJson(
-                    id = send.requestId, ids = send.contactIds, done = true,
-                    count = response.inAppRecordCount, state = response.state,
-                    hadLocation = send.location != null
-                )).commit()
-                if (saved) {
-                    pendingLocation = null
-                    pendingMessage = null
-                } else {
+            result.onSuccess { done ->
+                request = done
+                if (!savedOnPhone) {
                     error = "The server confirmed the alert, but this phone couldn't save that. Reopening may offer a retry of the same alert, which won't send it twice."
                 }
             }
@@ -494,13 +403,14 @@ fun EmergencySendScreen(
                 val named = refusal?.let { r ->
                     EmergencyAlertLogic.refusalMessage(r.reason, contacts.firstOrNull { it.id == r.contactId }?.name)
                 }
-                if (named != null && requestSmsIds.isNotEmpty()) {
-                    // The in-app part was refused (nothing created), but the texts already went.
-                    completeSmsOnly(send)
-                    error = "$named Your texts were still sent."
+                if (named != null && sent.smsContactIds.isNotEmpty()) {
+                    // The in-app part was refused (nothing created); the texts are a separate part.
+                    val texts = EmergencySmsStore.record.value?.takeIf { it.alertKey == sent.requestId }
+                    completeSmsOnly(sent)
+                    error = texts?.let { "$named ${EmergencySmsLogic.resultHeading(it.alertStatuses)}" } ?: named
                 } else if (named != null) {
                     // All or nothing: the server created nothing, so this request can be dropped.
-                    preferences.edit().remove(send.uid).commit()
+                    EmergencyPendingStore.remove(context, sent.uid)
                     clearRequestState()
                     error = named
                 } else {
@@ -516,30 +426,17 @@ fun EmergencySendScreen(
         val send = pendingSend.value ?: return
         pendingSend.value = null
         countdown = null
-        requestId = send.requestId
-        requestContactIds = send.contactIds
-        requestSmsIds = send.smsRecipients.map { it.contactId }
-        pendingLocation = send.location
-        pendingMessage = send.message
-        requestHadLocation = send.location != null
-        sendTexts(send)
-        if (send.contactIds.isEmpty()) completeSmsOnly(send) else sendRequest(send)
+        request = send.request
+        EmergencyDispatcher.sendTexts(context, send)
+        if (send.request.contactIds.isEmpty()) completeSmsOnly(send.request) else sendRequest(send.request)
     }
 
     DisposableEffect(Unit) {
         onDispose {
             pendingSend.value?.let { send ->
                 pendingSend.value = null
-                sendTexts(send)
-                // Fire and forget; reopening shows the saved request and retries safely.
-                if (send.contactIds.isNotEmpty()) {
-                    alertRepository.sendInAppAlert(send.uid, send.requestId, send.contactIds, send.location, send.message) {}
-                } else {
-                    preferences.edit().putString(send.uid, requestJson(
-                        id = send.requestId, ids = emptyList(), done = true, state = SMS_ONLY_STATE,
-                        hadLocation = send.location != null, smsIds = send.smsRecipients.map { it.contactId }
-                    )).commit()
-                }
+                // Reopening shows the saved request and can retry it safely.
+                EmergencyDispatcher.sendUnattended(context, send, alertRepository)
             }
         }
     }
@@ -567,33 +464,21 @@ fun EmergencySendScreen(
         }
         val id = UUID.randomUUID().toString()
         val ticked = readyContacts.filter { it.id in selectedIds }
-        val plan = EmergencySmsLogic.plan(ticked.map { it.id to channelsOf(it) })
-        val ids = plan.inAppContactIds
-        val smsRecipients = ticked.filter { it.id in plan.smsContactIds }
-            .map { SmsRecipient(it.id, it.name, it.phoneNumber) }
-        val smsText = EmergencySmsLogic.buildSmsText(outgoingMessage, snapshot,
-            snapshot?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(Date(it.capturedAtMillis)) })
+        val (plan, smsRecipients) = EmergencyDispatcher.planFor(ticked, uid)
+        val smsText = EmergencySmsLogic.buildSmsText(outgoingMessage, snapshot, EmergencyDispatcher.timeText(snapshot))
         val message = overrideMessage?.trim()
-        val (encryptedLocation, encryptedMessage) = try {
-            snapshot?.let { EmergencyPendingLocationCipher.encrypt(uid, id, it) } to
-                    message?.let { EmergencyPendingLocationCipher.encryptMessage(uid, id, it) }
-        } catch (_: Exception) {
-            error = "Could not securely store the pending alert. Nothing was sent."
-            return
-        }
+        val sent = EmergencyPendingRequest(
+            uid = uid, requestId = id, contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
+            hadLocation = snapshot != null, location = snapshot, message = message
+        )
         // Saved before the countdown, so the alert survives the app closing.
-        val saved = preferences.edit().putString(uid, requestJson(
-            id = id, ids = ids, done = false,
-            encryptedLocation = encryptedLocation, hadLocation = snapshot != null,
-            encryptedMessage = encryptedMessage, smsIds = plan.smsContactIds
-        )).commit()
-        if (!saved) {
-            error = "Could not save the alert on this phone. Nothing was sent."
+        if (!EmergencyPendingStore.save(context, sent)) {
+            error = "Could not securely save the alert on this phone. Nothing was sent."
             return
         }
         error = null
         notice = null
-        pendingSend.value = PendingSend(uid, id, ids, snapshot, message, smsRecipients, smsText)
+        pendingSend.value = PreparedAlert(sent, smsRecipients, smsText)
         tick = SystemClock.elapsedRealtime()
         countdown = UndoCountdown(tick)
     }
@@ -602,27 +487,22 @@ fun EmergencySendScreen(
         val send = pendingSend.value ?: return
         pendingSend.value = null
         countdown = null
-        preferences.edit().remove(send.uid).commit()
+        EmergencyPendingStore.remove(context, send.request.uid)
         notice = "Alert not sent."
     }
 
     fun cancelAlert(eventId: String) {
         val uid = activeUid
         if (uid == null || auth.currentUser?.uid != uid || sending || cancelling) return
-        val currentEventId = requestId?.let { "${uid}_${it.lowercase()}" }
-        val isCurrent = eventId == currentEventId && completed
+        val current = request?.takeIf { it.completed && it.eventId == eventId }
         // Save the intent for the current alert so reopening offers a safe retry.
-        if (isCurrent) {
-            val stored = preferences.edit().putString(uid, requestJson(
-                id = requestId!!, ids = requestContactIds, done = true,
-                count = confirmedCount, state = confirmedState,
-                hadLocation = requestHadLocation, cancellationPending = true
-            )).commit()
-            if (!stored) {
+        if (current != null) {
+            val intent = current.copy(cancellationPending = true)
+            if (!EmergencyPendingStore.save(context, intent)) {
                 error = "Could not save the cancellation request. No cancellation was submitted."
                 return
             }
-            cancelPending = true
+            request = intent
         }
         cancelling = true
         error = null
@@ -632,19 +512,35 @@ fun EmergencySendScreen(
             cancelling = false
             result.onSuccess { response ->
                 notice = "Alert cancelled. Recipients see it as Cancelled."
-                if (isCurrent) {
-                    confirmedState = response.state
-                    confirmedCount = response.inAppRecordCount
-                    val saved = preferences.edit().putString(uid, requestJson(
-                        id = requestId!!, ids = requestContactIds, done = true,
-                        count = response.inAppRecordCount, state = response.state,
-                        hadLocation = requestHadLocation, cancellationPending = false
-                    )).commit()
-                    cancelPending = !saved
-                    if (!saved) error = "Cancellation was confirmed, but this phone couldn't save that. Retry cancellation to save it."
+                if (current != null) {
+                    val done = current.confirmed(response.state, response.inAppRecordCount).copy(cancellationPending = false)
+                    if (EmergencyPendingStore.save(context, done)) request = done
+                    else error = "Cancellation was confirmed, but this phone couldn't save that. Retry cancellation to save it."
                 }
             }.onFailure { error = it.toEmergencyCancellationMessage() }
         }
+    }
+
+    smsRefused?.let { action ->
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { smsRefused = null },
+            title = { Text("Texts can't be sent") },
+            text = {
+                PrivacyDialogFocus()
+                Text(EmergencySmsLogic.PERMISSION_WARNING + " If you continue, in-app alerts still go, and you can then " +
+                        "send the text from your Messages app.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    smsRefused = null
+                    action()
+                }) { Text("Continue without texts") }
+            },
+            dismissButton = {
+                TextButton(onClick = { smsRefused = null }) { Text("Go back") }
+            }
+        )
     }
 
     cancelTarget?.let { target ->
@@ -712,13 +608,30 @@ fun EmergencySendScreen(
 
         // This alert's texts: progress, the Messages-app fallback, and the "I'm okay" follow-up.
         @Composable
-        fun SmsArea(offerOkay: Boolean, okayLabel: String) {
+        fun SmsArea(offerOkay: Boolean, okayLabel: String, heading: Boolean = true) {
             val record = currentSms ?: return
+            if (heading) {
+                Text(
+                    EmergencySmsLogic.resultHeading(record.alertStatuses),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (EmergencySmsLogic.allFailed(record.alertStatuses)) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onBackground
+                )
+            }
+            fun fallback(phones: List<String>, text: String) {
+                EmergencySmsStore.markFallbackOpened(context, record.alertKey)
+                openMessagesApp(phones, text)
+            }
             SmsStatusSection(record.alertStatuses, record.okayStatuses)
             val failed = EmergencySmsLogic.needsFallback(record.alertStatuses)
             if (failed.isNotEmpty()) {
                 OutlinedButton(
-                    onClick = { openMessagesApp(failed.map { it.phone }, record.text) },
+                    onClick = {
+                        val phones = failed.map { it.phone }
+                        if (EmergencySmsLogic.fallbackNeedsWarning(failed, record.fallbackOpened)) confirmFallback = phones to record.text
+                        else fallback(phones, record.text)
+                    },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) { Text("Send by text instead") }
                 Text("Opens your Messages app with the alert ready to send to " +
@@ -742,28 +655,65 @@ fun EmergencySendScreen(
             }
         }
 
-        // Texts that were saved but never started (the app closed mid-countdown).
+        // Texts that were saved but never started (the app closed mid-countdown), or
+        // that started but whose result this phone no longer has.
         @Composable
         fun StartSavedTexts() {
-            if (requestSmsIds.isEmpty() || currentSms != null || uid == null) return
-            val recipients = contacts.filter { it.id in requestSmsIds && EmergencySmsLogic.isValidE164(it.phoneNumber) }
-                .map { SmsRecipient(it.id, it.name, it.phoneNumber) }
-            Text("Texts to ${requestSmsIds.size} contact${if (requestSmsIds.size == 1) "" else "s"} weren't started.")
-            Button(
-                enabled = recipients.isNotEmpty(),
-                onClick = {
-                    val text = EmergencySmsLogic.buildSmsText(
-                        EmergencyAlertLogic.effectiveMessage(savedMessage, pendingMessage), pendingLocation,
-                        pendingLocation?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(Date(it.capturedAtMillis)) })
-                    val send = PendingSend(uid, requestId ?: return@Button, requestContactIds, pendingLocation,
-                        pendingMessage, recipients, text)
-                    sendTexts(send)
-                    if (requestContactIds.isEmpty()) completeSmsOnly(send)
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            ) { Text("Send the texts now") }
+            val saved = request ?: return
+            if (saved.smsContactIds.isEmpty() || currentSms != null) return
+            val recipients = EmergencySmsLogic.mergeByPhone(contacts
+                .filter { it.id in saved.smsContactIds && EmergencySmsLogic.isValidE164(it.phoneNumber) }
+                .map { SmsRecipient(it.id, it.name, it.phoneNumber) })
+            val text = EmergencySmsLogic.buildSmsText(
+                EmergencyAlertLogic.effectiveMessage(savedMessage, saved.message), saved.location,
+                EmergencyDispatcher.timeText(saved.location))
+            val who = "${saved.smsContactIds.size} contact${if (saved.smsContactIds.size == 1) "" else "s"}"
+            if (saved.textsStarted) {
+                Text("Texts to $who were started, but this phone has no record of the result. They may or may not have been sent.")
+                OutlinedButton(
+                    enabled = recipients.isNotEmpty() && text.isNotBlank(),
+                    onClick = { confirmFallback = recipients.map { it.phone } to text },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) { Text("Send by text instead") }
+            } else {
+                Text("Texts to $who weren't started.")
+                Button(
+                    enabled = recipients.isNotEmpty() && text.isNotBlank(),
+                    onClick = {
+                        // Asked first: an alert's texts can only be started once.
+                        withSmsPermission(saved.smsContactIds) {
+                            EmergencyDispatcher.sendTexts(context, PreparedAlert(saved, recipients, text))
+                            if (saved.contactIds.isEmpty()) completeSmsOnly(saved)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) { Text("Send the texts now") }
+            }
         }
 
+        confirmFallback?.let { (phones, fallbackText) ->
+            AlertDialog(
+                modifier = Modifier.trackPrivacyInteraction(),
+                onDismissRequest = { confirmFallback = null },
+                title = { Text("They may already have this text") },
+                text = {
+                    PrivacyDialogFocus()
+                    Text("A text for this alert may already have been sent. Sending it again could give your contacts the same message twice.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmFallback = null
+                        request?.let { EmergencySmsStore.markFallbackOpened(context, it.requestId) }
+                        openMessagesApp(phones, fallbackText)
+                    }) { Text("Send anyway") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmFallback = null }) { Text("Don't send") }
+                }
+            )
+        }
+
+        val current = request
         when {
             loading -> CircularProgressIndicator()
 
@@ -774,7 +724,9 @@ fun EmergencySendScreen(
                     nameFor = ::nameForRecipient,
                     onSummary = { viewingStatus = it?.status }
                 )
-                if (viewingStatus == "active" && viewed.triggerType == "emergency_button") {
+                // Voice sessions written by earlier versions have no message and can't be cancelled here.
+                if (viewingStatus == "active" &&
+                    (viewed.triggerType != AlertTrigger.VOICE_DURESS || viewed.message != null)) {
                     OutlinedButton(
                         enabled = !cancelling && !sending,
                         onClick = { cancelTarget = viewed.eventId },
@@ -786,25 +738,33 @@ fun EmergencySendScreen(
             countdownNow != null -> UndoCountdownCard(
                 secondsLeft = countdownNow.secondsLeft(tick),
                 recipientCount = pendingSend.value?.let { send ->
-                    (send.contactIds + send.smsRecipients.map { it.contactId }).distinct().size
+                    (send.request.contactIds + send.smsRecipients.map { it.contactId }).distinct().size
                 } ?: 0,
                 onUndo = ::undoSend
             )
 
             // Texts only: no server event, so no in-app timeline or cancel. Works offline.
-            completed && uid != null && requestId != null && confirmedState == SMS_ONLY_STATE -> {
+            current != null && uid != null && current.completed && current.state == EmergencyPendingRequest.STATE_SMS_ONLY -> {
+                val failed = currentSms?.let { EmergencySmsLogic.allFailed(it.alertStatuses) } == true
                 Text(
-                    "Texts started to ${requestSmsIds.size} contact${if (requestSmsIds.size == 1) "" else "s"}.",
+                    when {
+                        currentSms != null -> EmergencySmsLogic.resultHeading(currentSms.alertStatuses)
+                        current.textsStarted -> "The texts may not have been sent."
+                        else -> "The texts haven't been sent yet."
+                    },
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground
                 )
-                Text(
-                    if (requestHadLocation) "They include a map link to your location snapshot. It isn't live tracking."
-                    else "They don't include your location.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                if (!failed) {
+                    Text(
+                        if (current.hadLocation) "They include a map link to your location snapshot. It isn't live tracking."
+                        else "They don't include your location.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 StartSavedTexts()
-                SmsArea(offerOkay = true, okayLabel = "Text them that you're okay")
+                SmsArea(offerOkay = true, okayLabel = "Text them that you're okay", heading = false)
                 Button(
                     onClick = onReturnToCover,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -812,7 +772,7 @@ fun EmergencySendScreen(
                 OutlinedButton(
                     enabled = !sending,
                     onClick = {
-                        if (preferences.edit().remove(uid).commit()) {
+                        if (EmergencyPendingStore.remove(context, uid)) {
                             EmergencySmsStore.clear(context)
                             reload++
                         } else error = "Could not prepare a new alert. Please retry."
@@ -821,25 +781,25 @@ fun EmergencySendScreen(
                 ) { Text("Send another alert") }
             }
 
-            completed && uid != null && requestId != null -> {
-                val eventId = "${uid}_${requestId!!.lowercase()}"
-                val status = liveStatus ?: confirmedState
+            current != null && uid != null && current.completed -> {
+                val eventId = current.eventId
+                val status = liveStatus ?: current.state
                 Text(
-                    if (status == "cancelled") "This alert is cancelled." else "Alert sent to $confirmedCount contact${if (confirmedCount == 1) "" else "s"} in the app.",
+                    if (status == "cancelled") "This alert is cancelled." else "Alert sent to ${current.count} contact${if (current.count == 1) "" else "s"} in the app.",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    if (requestHadLocation) "It included a location snapshot. It isn't live tracking."
+                    if (current.hadLocation) "It included a location snapshot. It isn't live tracking."
                     else "It didn't include your location.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 SentAlertTimeline(eventId = eventId, nameFor = ::nameForRecipient, onSummary = { liveStatus = it?.status })
                 StartSavedTexts()
                 // After a confirmed cancel, offer to tell the texted contacts too.
-                SmsArea(offerOkay = status == "cancelled" && !cancelPending, okayLabel = "Also text them that you're okay")
+                SmsArea(offerOkay = status == "cancelled" && !current.cancellationPending, okayLabel = "Also text them that you're okay")
 
-                if (cancelPending) {
+                if (current.cancellationPending) {
                     Text("A cancellation is saved but not confirmed. Retry to confirm it.")
                     OutlinedButton(
                         enabled = !cancelling && !sending,
@@ -858,9 +818,9 @@ fun EmergencySendScreen(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) { Text("Return to WeatherNow") }
                 OutlinedButton(
-                    enabled = !sending && !cancelling && !cancelPending,
+                    enabled = !sending && !cancelling && !current.cancellationPending,
                     onClick = {
-                        if (preferences.edit().remove(uid).commit()) {
+                        if (EmergencyPendingStore.remove(context, uid)) {
                             EmergencySmsStore.clear(context)
                             reload++
                         } else error = "Could not prepare a new alert. Please retry."
@@ -873,24 +833,21 @@ fun EmergencySendScreen(
                 )
             }
 
-            requestId != null -> {
+            current != null -> {
                 // Texts go out first and don't need the server; show them while it's unconfirmed.
                 StartSavedTexts()
                 SmsArea(offerOkay = false, okayLabel = "")
-                if (requestContactIds.isNotEmpty()) {
-                    Text("The in-app alert to ${requestContactIds.size} contact${if (requestContactIds.size == 1) "" else "s"} is saved, but the server hasn't confirmed it yet.")
+                if (current.contactIds.isNotEmpty()) {
+                    Text("The in-app alert to ${current.contactIds.size} contact${if (current.contactIds.size == 1) "" else "s"} is saved, but the server hasn't confirmed it yet.")
                     Text("Retry uses the same alert, so it can't be sent twice.")
-                    if (requestHadLocation) {
+                    if (current.hadLocation) {
                         Text("Retry keeps the original location snapshot, even if it's older now.")
-                        pendingLocation?.let { Text("Captured: ${dateTimeFormat.format(Date(it.capturedAtMillis))}") }
+                        current.location?.let { Text("Captured: ${dateTimeFormat.format(Date(it.capturedAtMillis))}") }
                     }
-                    pendingMessage?.let { Text("Message: $it") }
+                    current.message?.let { Text("Message: $it") }
                     Button(
-                        enabled = !sending && (!requestHadLocation || pendingLocation != null),
-                        onClick = {
-                            sendRequest(PendingSend(uid ?: return@Button, requestId!!, requestContactIds,
-                                pendingLocation, pendingMessage))
-                        },
+                        enabled = !sending && (!current.hadLocation || current.location != null),
+                        onClick = { sendRequest(current) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     ) { Text("Retry same alert") }
                 }
@@ -1044,7 +1001,11 @@ fun EmergencySendScreen(
                         (!includeLocation || locationSnapshot != null)
                 Button(
                     enabled = canSend,
-                    onClick = ::startSend,
+                    onClick = {
+                        withSmsPermission(readyContacts.filter { it.id in selectedIds && channelsOf(it).sms }.map { it.id }) {
+                            startSend()
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError

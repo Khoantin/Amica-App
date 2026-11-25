@@ -83,7 +83,9 @@ class AdminDashboardRepository(
                             data,
                             "byTrigger",
                             listOf("emergency_button", "voice_duress")
-                        ),
+                            // Absent until the function that counts it is deployed.
+                        ) + ("cover_gesture" to (((data["byTrigger"] as? Map<*, *>)
+                            ?.get("cover_gesture") as? Number)?.toLong() ?: 0L)),
                         generatedAtMillis = readNumber(data, "generatedAtMillis")
                     )
                 })

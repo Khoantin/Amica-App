@@ -117,16 +117,18 @@ test("counts events by status, window and trigger", async () => {
     event(29.9, "emergency_button", "active"),
     event(31, "voice_duress", "active"), // still active, but older than 30 days
     event(45, "emergency_button", "cancelled"),
+    event(2, "cover_gesture", "active"),
+    event(40, "cover_gesture", "cancelled"),
     {triggerType: "voice_duress", status: "active"}, // no startedAt yet
   ]});
 
   // JSON round-trip: the result object comes from the vm realm.
   assert.deepEqual(JSON.parse(JSON.stringify(await call("admin"))), {
-    activeNow: 5,
-    startedLast7Days: 3,
-    startedLast30Days: 5,
+    activeNow: 6,
+    startedLast7Days: 4,
+    startedLast30Days: 6,
     cancelledLast30Days: 2,
-    byTrigger: {emergency_button: 3, voice_duress: 2},
+    byTrigger: {emergency_button: 3, voice_duress: 2, cover_gesture: 1},
     generatedAtMillis: NOW,
   });
 });
@@ -134,7 +136,8 @@ test("counts events by status, window and trigger", async () => {
 test("an empty collection returns zeros", async () => {
   const result = await load({users: ADMIN}).call("admin");
   assert.equal(result.activeNow + result.startedLast7Days + result.startedLast30Days +
-    result.cancelledLast30Days + result.byTrigger.emergency_button + result.byTrigger.voice_duress, 0);
+    result.cancelledLast30Days + result.byTrigger.emergency_button + result.byTrigger.voice_duress +
+    result.byTrigger.cover_gesture, 0);
 });
 
 test("returns only counts, never event details", async () => {
@@ -145,7 +148,7 @@ test("returns only counts, never event details", async () => {
   const plain = JSON.parse(JSON.stringify(result));
   assert.deepEqual(Object.keys(plain).sort(), ["activeNow", "byTrigger", "cancelledLast30Days",
     "generatedAtMillis", "startedLast30Days", "startedLast7Days"]);
-  assert.deepEqual(Object.keys(plain.byTrigger).sort(), ["emergency_button", "voice_duress"]);
+  assert.deepEqual(Object.keys(plain.byTrigger).sort(), ["cover_gesture", "emergency_button", "voice_duress"]);
   for (const value of [...Object.values(plain), ...Object.values(plain.byTrigger)]) {
     if (typeof value === "object") continue;
     assert.equal(typeof value, "number");
@@ -154,7 +157,7 @@ test("returns only counts, never event details", async () => {
   for (const secret of ["owner-secret", "recipient-secret", "help-secret", "53.5"]) {
     assert.ok(!serialized.includes(secret), `leaked ${secret}`);
   }
-  assert.equal(aggregations.length, 6, "six count() aggregations, no document reads");
+  assert.equal(aggregations.length, 7, "seven count() aggregations, no document reads");
 });
 
 test("query failures become a generic internal error", async () => {

@@ -3,6 +3,7 @@ package com.example.androidapp.data
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.androidapp.pages.emergency.AlertTrigger
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
@@ -144,6 +145,7 @@ class EmergencyAlertRepository(
         contactIds: List<String>,
         location: EmergencyLocationSnapshot? = null,
         message: String? = null,
+        trigger: String = AlertTrigger.BUTTON,
         onResult: (Result<EmergencyAlertResult>) -> Unit
     ) {
         if (uid.isBlank() || auth.currentUser?.uid != uid) {
@@ -164,6 +166,8 @@ class EmergencyAlertRepository(
         location?.let { payload["location"] = it.toMap() }
         // A one-off message; omitted means the saved preset. Retries must repeat it.
         message?.let { payload["message"] = it.trim() }
+        // Left out for the button, so the Send screen also works with the function as it was before triggers.
+        if (trigger != AlertTrigger.BUTTON) payload["trigger"] = trigger
         functions.getHttpsCallable("sendEmergencyInAppAlert").call(payload)
             .addOnSuccessListener { response ->
                 if (auth.currentUser?.uid != uid) {

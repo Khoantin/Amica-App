@@ -102,7 +102,15 @@ test("unrelated account cannot cancel", async () => denied(fixture(), "permissio
 test("missing event denied without revealing existence", async () => denied(fixture(), "permission-denied", {data: {eventId: "missing"}}));
 test("arbitrary owner and recipients in payload rejected", async () => denied(fixture(), "invalid-argument", {data: {eventId: EVENT_ID, ownerId: "sender", recipientIds: ["stranger"]}}));
 test("path traversal rejected", async () => denied(fixture(), "invalid-argument", {data: {eventId: "a/b"}}));
-test("voice duress events not modified", async () => { const f = fixture(); f.records.get(EVENT).triggerType = "voice_duress"; await denied(f, "failed-precondition"); });
+test("voice duress events written by older apps not modified", async () => { const f = fixture(); f.records.get(EVENT).triggerType = "voice_duress"; await denied(f, "failed-precondition"); });
+for (const trigger of ["cover_gesture", "voice_duress"]) {
+  test(`function-created ${trigger} event is cancelled`, async () => {
+    const f = fixture(); Object.assign(f.records.get(EVENT), {triggerType: trigger, selectedContactIds: ["contact1"]});
+    assert.equal((await f.cancel()).state, "cancelled");
+    assert.equal(f.records.get(EVENT).status, "cancelled"); assert.equal(f.records.get(NOTICE).status, "cancelled");
+  });
+}
+test("unknown trigger not modified", async () => { const f = fixture(); Object.assign(f.records.get(EVENT), {triggerType: "other", selectedContactIds: ["contact1"]}); await denied(f, "failed-precondition"); });
 test("unsupported event state rejected", async () => { const f = fixture(); f.records.get(EVENT).status = "resolved"; await denied(f, "failed-precondition"); });
 test("missing notification prevents partial cancellation", async () => { const f = fixture(); f.records.delete(NOTICE); await denied(f, "failed-precondition"); });
 test("notification belonging to another sender prevents writes", async () => { const f = fixture(); f.records.get(NOTICE).senderUid = "other"; await denied(f, "failed-precondition"); });

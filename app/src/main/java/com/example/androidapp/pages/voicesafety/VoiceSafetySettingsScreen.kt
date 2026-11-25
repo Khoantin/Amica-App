@@ -22,7 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,8 +53,6 @@ fun VoiceSafetySettingsScreen(
     sessionStatus: String = "No voice-triggered session in this app session.",
     sessionEventId: String? = null,
     sessionBusy: Boolean = false,
-    duressEnabled: Boolean = false,
-    onDuressEnabledChange: (Boolean) -> Unit = {},
     onCancelSession: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -96,7 +93,7 @@ fun VoiceSafetySettingsScreen(
     ) { granted ->
         requestingPermission = false
         externalInteraction(false)
-        status = if (granted) "Microphone allowed. Tap your Test button again."
+        status = if (granted) "Microphone allowed. You can test your phrases now."
         else "Microphone permission denied. You can enable it in Android app settings."
     }
 
@@ -126,21 +123,27 @@ fun VoiceSafetySettingsScreen(
         }
     }
 
+    fun hasMicrophone() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun requestMicrophone() {
+        requestingPermission = true
+        externalInteraction(true)
+        try {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } catch (_: Exception) {
+            requestingPermission = false
+            externalInteraction(false)
+            status = "Could not request microphone permission."
+        }
+    }
+
     fun test(kind: VoicePhraseKind) {
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        val error = phrases.validationError()
+        val error = if (phrases.phrase(kind).isBlank()) "Enter a phrase first." else phrases.validationError()
         if (error != null) { status = error; return }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
-            requestingPermission = true
-            externalInteraction(true)
-            try {
-                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            } catch (_: Exception) {
-                requestingPermission = false
-                externalInteraction(false)
-                status = "Could not request microphone permission."
-            }
+        if (!hasMicrophone()) {
+            requestMicrophone()
             return
         }
         testing = true
@@ -169,19 +172,19 @@ fun VoiceSafetySettingsScreen(
                 onBack()
             }) { Text("Back") }
             Text("Voice Safety", style = MaterialTheme.typography.headlineSmall)
-            Text("Choose three distinct English phrases. Testing uses on-device recognition and does not activate Voice Safety Mode.")
+            Text("Choose an English phrase for each action you want. Testing uses on-device recognition and does nothing else.")
             Text("Android may show its microphone indicator or play recognition sounds. A phrase is not proof of who is speaking; access will still require your passcode.")
 
             Text(status, style = MaterialTheme.typography.bodyLarge)
 
-            VoicePhraseKind.values().forEach { kind ->
+            listOf(VoicePhraseKind.ACCESS, VoicePhraseKind.CANCEL).forEach { kind ->
                 OutlinedTextField(
                     value = phrases.phrase(kind),
                     onValueChange = { value ->
                         if (value.length <= 120) {
                             phrases = when (kind) {
                                 VoicePhraseKind.ACCESS -> phrases.copy(access = value)
-                                VoicePhraseKind.DURESS -> phrases.copy(duress = value)
+                                VoicePhraseKind.DURESS -> phrases
                                 VoicePhraseKind.CANCEL -> phrases.copy(cancel = value)
                             }
                             status = "Unsaved changes. Save phrases when ready."
@@ -211,40 +214,29 @@ fun VoiceSafetySettingsScreen(
                 val error = phrases.validationError()
                 status = if (error != null) error else {
                     runCatching { store.save(phrases) }.fold(
-                        onSuccess = { "Phrases saved. Tap Voice in WeatherNow to use them. Duress requires the switch below." },
+                        onSuccess = { "Phrases saved. Tap Voice in WeatherNow to use them." },
                         onFailure = { "Could not save phrases. Please try again." }
                     )
                 }
+                // Asked for here, never on the weather cover.
+                if (error == null && !hasMicrophone()) requestMicrophone()
             }) { Text("Save Phrases") }
-            Text("Duress sharing", style = MaterialTheme.typography.titleMedium)
-            Text("Before enabling: save linked recipients in Location Sharing and grant location permission there. Then saying your duress phrase through WeatherNow's Voice button creates an emergency event and shares your location with those recipients.")
-            Text(
-                "Location sharing can continue while the app is in the background " +
-                        "using a foreground service. If Android stops the service, reopen " +
-                        "the app to attempt to resume an active saved session. " +
-                        "Use your cancel phrase or Cancel Session to stop sharing. " +
-                        "This version does not send push notifications or SMS."
-            )
-            Text("Enable duress phrase for this app session")
-            Switch(
-                checked = duressEnabled,
-                onCheckedChange = onDuressEnabledChange,
-                enabled = !testing && !requestingPermission && !waitingForDownloadPrompt && !sessionBusy
-            )
-            Text("Turning this switch off prevents new voice-triggered shares. Use Cancel Session to stop an existing one.")
-            Text(sessionStatus)
-            sessionEventId?.let { Text("Event ID: $it") }
+            Text("To send an alert by voice, set your phrase in Emergency setup.")
+            // Only a live session started by an earlier version.
             if (sessionEventId != null || sessionBusy) {
+                Text(sessionStatus)
                 Button(
                     onClick = onCancelSession,
                     enabled = !testing && !requestingPermission && !waitingForDownloadPrompt
                 ) { Text("Cancel Session") }
             }
             TextButton(enabled = !testing && !requestingPermission && !waitingForDownloadPrompt && sessionEventId == null && !sessionBusy, onClick = {
-                runCatching { store.clear() }.fold(
+                // Keeps the alert phrase from Emergency setup, unless the file can't be read at all.
+                val kept = VoicePhrases(duress = runCatching { store.load() }.getOrNull()?.duress.orEmpty())
+                runCatching { if (kept.usable().isEmpty()) store.clear() else store.save(kept) }.fold(
                     onSuccess = {
-                        phrases = VoicePhrases()
-                        status = "Saved phrases cleared."
+                        phrases = kept
+                        status = "Access and cancel phrases cleared."
                     },
                     onFailure = { status = "Could not clear saved phrases." }
                 )

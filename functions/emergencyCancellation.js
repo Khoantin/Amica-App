@@ -3,6 +3,14 @@ const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
 
+// Voice events count only when sendEmergencyInAppAlert made them: events older
+// apps wrote directly have no selectedContactIds and no notifications to update.
+function cancellable(event) {
+  const trigger = event.get("triggerType");
+  return trigger === "emergency_button" || trigger === "cover_gesture" ||
+    (trigger === "voice_duress" && Array.isArray(event.get("selectedContactIds")));
+}
+
 function validDocumentId(value) {
   return typeof value === "string" && value.length > 0 &&
     Buffer.byteLength(value, "utf8") <= 1500 &&
@@ -32,8 +40,8 @@ exports.cancelEmergencyInAppAlert = onCall(
         if (!event.exists || event.get("ownerId") !== uid) {
           throw new HttpsError("permission-denied", "You can only cancel your own alert.");
         }
-        if (event.get("triggerType") !== "emergency_button") {
-          throw new HttpsError("failed-precondition", "This service only cancels emergency-button alerts.");
+        if (!cancellable(event)) {
+          throw new HttpsError("failed-precondition", "This service can't cancel this kind of alert.");
         }
         const status = event.get("status");
         if (status !== "active" && status !== "cancelled") {

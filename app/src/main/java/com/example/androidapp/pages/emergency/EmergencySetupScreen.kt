@@ -22,6 +22,10 @@ import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
 import com.example.androidapp.data.isLinkNeedsVerification
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencySmsSender
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -113,13 +117,55 @@ fun EmergencySetupScreen(
 
     // The contact waiting for the SMS permission answer; turned on whatever the answer.
     var smsPermissionFor by remember { mutableStateOf<String?>(null) }
+    var smsPermissionDenied by remember { mutableStateOf(false) }
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         externalInteraction(false)
         smsPermissionGranted = granted
+        smsPermissionDenied = !granted
         smsPermissionFor?.let { setSms(it, true) }
         smsPermissionFor = null
+    }
+
+    fun requestSmsPermission(contactId: String?) {
+        smsPermissionFor = contactId
+        // The system dialog takes focus; don't let the privacy guard exit.
+        externalInteraction(true)
+        try {
+            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+        } catch (_: Exception) {
+            externalInteraction(false)
+            smsPermissionFor = null
+            smsPermissionDenied = true
+            contactId?.let { setSms(it, true) }
+        }
+    }
+
+    // It can change in the phone's settings while this screen is open.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) smsPermissionGranted = EmergencySmsSender.hasPermission(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (smsPermissionDenied) {
+        AlertDialog(
+            modifier = Modifier.trackPrivacyInteraction(),
+            onDismissRequest = { smsPermissionDenied = false },
+            title = { Text("Texts can't be sent") },
+            text = {
+                PrivacyDialogFocus()
+                Text(EmergencySmsLogic.PERMISSION_WARNING + " Until then, you'd have to send each text from your Messages " +
+                        "app, and the hidden trigger and voice phrase can't send any.")
+            },
+            confirmButton = {
+                TextButton(onClick = { smsPermissionDenied = false }) { Text("OK") }
+            }
+        )
     }
 
     smsExplainFor?.let { contactId ->
@@ -138,16 +184,7 @@ fun EmergencySetupScreen(
                         smsPermissionGranted = true
                         setSms(contactId, true)
                     } else {
-                        smsPermissionFor = contactId
-                        // The system dialog takes focus; don't let the privacy guard exit.
-                        externalInteraction(true)
-                        try {
-                            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-                        } catch (_: Exception) {
-                            externalInteraction(false)
-                            smsPermissionFor = null
-                            setSms(contactId, true)
-                        }
+                        requestSmsPermission(contactId)
                     }
                 }) { Text("Continue") }
             },
@@ -210,7 +247,7 @@ fun EmergencySetupScreen(
 
                                             val initialMessage =
                                                 settings.getString("message")
-                                                    ?: "Please check on me. I need help."
+                                                    ?: EmergencyAlertLogic.DEFAULT_MESSAGE
 
                                             selectedIds = initialIds
                                             savedIds = initialIds
@@ -665,8 +702,9 @@ fun EmergencySetupScreen(
                                 enabled = !saving && !dirty && (contact.emergencySmsRecipient ||
                                         (contact.id in savedIds && phoneValid)),
                                 onCheckedChange = { enabled ->
-                                    // The first SMS contact explains texting before asking for the permission.
-                                    if (enabled && contacts.none { it.emergencySmsRecipient }) {
+                                    // Explains texting for the first SMS contact, and whenever the permission must be asked for.
+                                    if (enabled && (contacts.none { it.emergencySmsRecipient } ||
+                                                EmergencySmsLogic.needsPermission(listOf(contact.id), EmergencySmsSender.hasPermission(context)))) {
                                         smsExplainFor = contact.id
                                     } else {
                                         setSms(contact.id, enabled)
@@ -683,9 +721,24 @@ fun EmergencySetupScreen(
 
             if (contacts.any { it.emergencySmsRecipient } && !smsPermissionGranted) {
                 Text(
-                    "SMS permission is off, so alerts will open your Messages app with the text ready to send instead.",
-                    style = MaterialTheme.typography.bodySmall
+                    EmergencySmsLogic.PERMISSION_WARNING,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
                 )
+                OutlinedButton(
+                    onClick = { requestSmsPermission(null) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Allow SMS") }
+            }
+
+            activeUid?.let { uid ->
+                HiddenTriggerCard(
+                    uid = uid,
+                    hasReadyContact = contacts.any {
+                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
+                    }
+                )
+                VoicePhraseCard(uid)
             }
 
             Text("${selectedIds.size} contact(s) selected")

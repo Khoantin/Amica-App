@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Emergency texts from the device (E4). Requested only in Emergency setup. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- One short buzz when the hidden cover trigger is recognised (E6). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- SEND_SMS would otherwise imply telephony is required, hiding the app
          from tablets. Without telephony, texts fall back to "Send by text instead". -->

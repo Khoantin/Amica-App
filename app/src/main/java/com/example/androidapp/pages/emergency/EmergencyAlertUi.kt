@@ -277,7 +277,11 @@ fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: 
         }
         alerts.forEach { alert ->
             val time = alert.startedAtMillis?.let { dateTimeFormat.format(Date(it)) } ?: "Time not recorded"
-            val kind = if (alert.triggerType == "voice_duress") "Voice alert" else "Alert"
+            val kind = when (alert.triggerType) {
+                AlertTrigger.VOICE_DURESS -> "Voice alert"
+                AlertTrigger.COVER_GESTURE -> "Cover alert"
+                else -> "Alert"
+            }
             Card(
                 shape = CardShape,
                 colors = tileColors(),
