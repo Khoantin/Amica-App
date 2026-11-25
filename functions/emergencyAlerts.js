@@ -2,39 +2,10 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
+const {validDocumentId, parseLocation, createAlert} = require("./emergencyEvents");
 
 // How the sender started the alert. Absent means the Send screen's button.
 const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress"]);
-
-function validDocumentId(value) {
-  return typeof value === "string" && value.length > 0 &&
-    Buffer.byteLength(value, "utf8") <= 1500 &&
-    !value.includes("/") && value !== "." && value !== "..";
-}
-
-function parseLocation(value) {
-  if (value === undefined || value === null) return null;
-  const fields = ["latitude", "longitude", "accuracyMeters", "capturedAtMillis"];
-  if (typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).length !== fields.length ||
-      !fields.every((key) => Object.hasOwn(value, key) &&
-        typeof value[key] === "number" && Number.isFinite(value[key])) ||
-      value.latitude < -90 || value.latitude > 90 ||
-      value.longitude < -180 || value.longitude > 180 ||
-      value.accuracyMeters < 0 || value.accuracyMeters > 100000 ||
-      !Number.isSafeInteger(value.capturedAtMillis) || value.capturedAtMillis <= 0) {
-    throw new HttpsError("invalid-argument", "Invalid location snapshot.");
-  }
-  // Canonical property order makes retry comparisons independent of input order.
-  return Object.fromEntries(fields.map((key) => [key, value[key]]));
-}
-
-// The only thing about the sender a recipient sees besides the message.
-function senderNameFrom(value) {
-  if (typeof value !== "string") return "";
-  // Count code points so a name never ends in half an emoji.
-  return Array.from(value.trim()).slice(0, 80).join("").trim();
-}
 
 // All-or-nothing refusal that tells the sender's app which contact to fix.
 function ineligible(contactId, reason, message) {
@@ -151,31 +122,9 @@ exports.sendEmergencyInAppAlert = onCall(
             throw ineligible(contactId, "recipient_not_receiving", "A selected recipient isn't receiving in-app alerts. No alert was created.");
           }
         }
-        const timestamp = FieldValue.serverTimestamp();
-        const recipients = [...contactFor.keys()].sort();
-        const optionalLocation = location ? {location} : {};
-        const senderName = senderNameFrom(owner.get("displayName"));
-        transaction.create(eventRef, {
-          ownerId: uid, recipientIds: recipients, selectedContactIds: contactIds,
-          triggerType: trigger, status: "active", message,
-          customMessage: messageOverride !== null,
-          startedAt: timestamp, updatedAt: timestamp, ...optionalLocation,
-        });
-        for (const recipientUid of recipients) {
-          const notificationRef = db.collection("users").doc(recipientUid)
-            .collection("emergencyNotifications").doc(eventId);
-          transaction.create(notificationRef, {
-            // type is the inbox record's kind, the same for every trigger.
-            eventId, senderUid: uid, senderName, type: "emergency_button", message,
-            createdAt: timestamp, read: false, ...optionalLocation,
-          });
-          // Per-recipient delivery timeline, written only by the backend.
-          transaction.create(eventRef.collection("recipients").doc(recipientUid), {
-            recipientUid, deliveredAt: timestamp, pushStatus: null, pushedAt: null,
-            seenAt: null, response: null, respondedAt: null, updatedAt: timestamp,
-          });
-        }
-        transaction.set(limitRef, {lastCreatedAt: timestamp});
+        const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contactFor.keys(),
+          contactIds, trigger, message, customMessage: messageOverride !== null, location});
+        transaction.set(limitRef, {lastCreatedAt: FieldValue.serverTimestamp()});
         return {recipients,
           result: {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false}};
       });

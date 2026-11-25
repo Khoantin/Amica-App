@@ -81,6 +81,7 @@ function fixture({push = {}} = {}) {
       if (name === "firebase-functions/logger") return {error() {},
         warn: (text, fields) => logs.push(JSON.parse(JSON.stringify({text, fields})))};
       if (name === "./emergencyPush") return load("emergencyPush.js");
+      if (name === "./emergencyEvents") return load("emergencyEvents.js");
       throw new Error(`Unexpected import: ${name}`);
     }};
     sandbox.module.exports = sandbox.exports;
