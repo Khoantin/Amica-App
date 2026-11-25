@@ -2,9 +2,7 @@ package com.example.androidapp.pages.supportlinking
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,6 +10,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.SupportLink
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 fun SupportLinkingPage(
@@ -37,36 +45,14 @@ fun SupportLinkingPage(
         it.status == "rejected"
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = 20.dp,
-                end = 20.dp,
-                top = 8.dp,
-                bottom = 96.dp
-            ),
+    AmicaScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        TextButton(
-            onClick = onBackClick,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text("Back")
-        }
-
-        Text(
-            text = "Linked Users",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
-        )
-
-        Text(
-            text = "Manage your support connections " +
+        AmicaTopBar(
+            title = "Linked Users",
+            subtitle = "Manage your support connections " +
                     "and send connection requests.",
-            style = MaterialTheme.typography.bodyMedium
+            onBack = onBackClick
         )
 
         // ACCEPTED CONNECTIONS
@@ -147,21 +133,16 @@ fun SupportLinkingPage(
             style = MaterialTheme.typography.bodyMedium
         )
 
-        OutlinedTextField(
+        AmicaTextField(
             value = viewModel.pairingCode,
             onValueChange = viewModel::updatePairingCode,
             enabled = !viewModel.isSubmitting && !viewModel.needsRetry,
-            label = {
-                Text("Pairing Code")
-            },
-            placeholder = {
-                Text("Enter 6-digit code")
-            },
+            label = "Pairing Code",
+            placeholder = "Enter 6-digit code",
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.NumberPassword
-            ),
-            modifier = Modifier.fillMaxWidth()
+            )
         )
 
         Text(
@@ -184,7 +165,7 @@ fun SupportLinkingPage(
             )
         }
 
-        Button(
+        AmicaPrimaryButton(
             onClick = viewModel::sendLinkRequest,
             enabled = viewModel.pairingCode.length == 6 &&
                     !viewModel.isSubmitting &&
@@ -235,7 +216,8 @@ fun SupportLinkingPage(
                     statusLabel = "Declined"
                 )
 
-                OutlinedButton(
+                AmicaSecondaryButton(
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         connectionToRemove = connection
                     },
@@ -255,7 +237,7 @@ fun SupportLinkingPage(
         val isPending = connection.status == "pending"
         val isRejected = connection.status == "rejected"
 
-        AlertDialog(
+        AmicaAlertDialog(
             onDismissRequest = {
                 if (viewModel.removingLinkId == null) {
                     connectionToRemove = null
@@ -287,7 +269,7 @@ fun SupportLinkingPage(
                 )
             },
             confirmButton = {
-                TextButton(
+                AmicaTextButton(
                     enabled = viewModel.removingLinkId == null &&
                             !viewModel.isSubmitting &&
                             !viewModel.needsRetry,
@@ -308,7 +290,7 @@ fun SupportLinkingPage(
                 }
             },
             dismissButton = {
-                TextButton(
+                AmicaTextButton(
                     enabled = viewModel.removingLinkId == null,
                     onClick = {
                         connectionToRemove = null
@@ -341,7 +323,7 @@ private fun SupportConnectionCard(
     statusLabel: String,
     onRemoveClick: (() -> Unit)? = null
 ) {
-    ElevatedCard(
+    AmicaCardSurface(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -366,7 +348,7 @@ private fun SupportConnectionCard(
             )
 
             if (onRemoveClick != null) {
-                OutlinedButton(
+                AmicaSecondaryButton(
                     onClick = onRemoveClick,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -379,6 +361,28 @@ private fun SupportConnectionCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Linked users", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun SupportConnectionsPreview() {
+    val link = SupportLink(
+        id = "preview",
+        userId = "preview-user",
+        supportId = "preview-support",
+        status = "accepted"
+    )
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AmicaTopBar(
+                title = "Linked Users",
+                subtitle = "Manage your support connections and send connection requests.",
+                onBack = {}
+            )
+            SupportConnectionCard(link, "Connected", onRemoveClick = {})
+            SupportConnectionCard(link.copy(status = "pending"), "Awaiting User Approval", onRemoveClick = {})
         }
     }
 }
