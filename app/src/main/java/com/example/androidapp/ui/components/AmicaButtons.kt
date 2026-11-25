@@ -30,6 +30,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.androidapp.ui.theme.AmicaBurntOrange
 import com.example.androidapp.ui.theme.AmicaCoralDark
 import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -89,8 +90,8 @@ fun AmicaDangerButton(
 }
 
 /**
- * Emergency pill in dark coral, which keeps white text readable. Taller than
- * other buttons so it is easy to hit.
+ * Emergency pill in Amica orange; white text on it is 5.5:1. Coral is kept for
+ * Quick Exit. Taller than other buttons so it is easy to hit.
  */
 @Composable
 fun AmicaEmergencyButton(
@@ -107,7 +108,7 @@ fun AmicaEmergencyButton(
         modifier = modifier.heightIn(min = minHeight),
         shape = AmicaShapes.Button,
         colors = ButtonDefaults.buttonColors(
-            containerColor = AmicaCoralDark,
+            containerColor = AmicaBurntOrange,
             contentColor = Color.White
         ),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)

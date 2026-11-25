@@ -79,7 +79,9 @@ import com.example.androidapp.pages.accountsetup.AccountTypeStep
 import com.example.androidapp.pages.accountsetup.DocumentsStep
 import com.example.androidapp.pages.accountsetup.PersonalInformationStep
 import com.example.androidapp.pages.accountsetup.TrustedContactsStep
+import com.example.androidapp.pages.dashboardpage.DashboardGreeting
 import com.example.androidapp.pages.dashboardpage.DashboardPage
+import com.example.androidapp.pages.locationhub.LocationHubScreen
 import com.example.androidapp.pages.incominglocationsharing.IncomingLocationSharingScreen
 import com.example.androidapp.pages.locationsharing.LocationSharingScreen
 import com.example.androidapp.pages.login.LoginScreen
@@ -655,6 +657,31 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 // ---------------------------------------------------------
                 // LOCATION SHARING
                 // ---------------------------------------------------------
+
+                composable("locationHub") {
+                    LocationHubScreen(
+                        onBackClick = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("locationHub") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onShareLocationClick = {
+                            mainNavController.navigate("locationSharing") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onSharedWithMeClick = {
+                            mainNavController.navigate("incomingLocationSharing") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
 
                 composable("locationSharing") {
                     LocationSharingScreen(
@@ -1307,7 +1334,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 }
 
                 composable("dashboard") {
-                    var userName by remember {
+                    var firstName by remember {
                         mutableStateOf("")
                     }
 
@@ -1334,11 +1361,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                         UserRepository().getProfile(uid) { result ->
                             result.onSuccess { profile ->
-                                if (
-                                    profile != null &&
-                                    profile.displayName.isNotBlank()
-                                ) {
-                                    userName = profile.displayName
+                                if (profile != null) {
+                                    firstName =
+                                        DashboardGreeting.firstName(profile.legalName)
                                 }
                             }
                         }
@@ -1347,7 +1372,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
                     DashboardPage(
-                        userName = userName,
+                        firstName = firstName,
                         exitButtonViewModel = exitButtonViewModel,
                         emergencyUnread = emergencyUnread,
 
@@ -1381,12 +1406,10 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("documents")
                         },
 
-                        onLocationSharingClick = {
-                            mainNavController.navigate("locationSharing")
-                        },
-
-                        onIncomingLocationSharingClick = {
-                            mainNavController.navigate("incomingLocationSharing")
+                        onLocationClick = {
+                            mainNavController.navigate("locationHub") {
+                                launchSingleTop = true
+                            }
                         },
 
                         onEmergencyClick = {
