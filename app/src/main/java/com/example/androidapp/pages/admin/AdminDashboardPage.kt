@@ -4,22 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,23 +26,17 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,7 +56,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.androidapp.data.AdminDashboardStats
 import com.example.androidapp.data.AdminEmergencyStats
 import com.example.androidapp.data.CheckInTimerStore
@@ -79,8 +66,15 @@ import com.example.androidapp.pages.staffmessaging.UnreadBadge
 import com.example.androidapp.pages.staffmessaging.unreadDescription
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import java.text.DateFormat
-import java.text.NumberFormat
 import java.util.Date
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaTitle
+import com.example.androidapp.ui.components.AmicaIconBlock
 
 // Shared layout values (ScreenHorizontalPadding, CardShape, ...) live in AdminUi.kt.
 private val ToolCardMinHeight = 172.dp
@@ -101,175 +95,171 @@ fun AdminDashboardPage(
 ) {
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
-    PullToRefreshBox(
-        isRefreshing = state.isLoading || emergencyState.isLoading,
-        onRefresh = onRefresh,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = ScreenHorizontalPadding)
+    AmicaScreen(scrollable = false, bottomClearance = 0.dp) {
+        PullToRefreshBox(
+            isRefreshing = state.isLoading || emergencyState.isLoading,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Spacer(Modifier.height(ScreenTopSpacing))
-
-            AdminHeader(onSignOutClick = { showSignOutDialog = true })
-
-            Spacer(Modifier.height(24.dp))
-
-            // -------------------------------------------------
-            // OVERVIEW
-            // -------------------------------------------------
-
-            SectionTitle("Overview")
-
-            val stats = state.stats
-
-            when {
-                stats != null -> OverviewGrid(stats)
-
-                state.errorMessage != null -> ErrorCard(
-                    message = state.errorMessage,
-                    retryEnabled = !state.isLoading,
-                    onRetry = onRefresh
-                )
-
-                else -> StatTilesSkeleton("Loading account statistics")
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // -------------------------------------------------
-            // EMERGENCY ACTIVITY (anonymous counts only)
-            // -------------------------------------------------
-
-            SectionTitle("Emergency activity")
-
-            val emergency = emergencyState.stats
-
-            when {
-                emergency != null -> EmergencyActivity(emergency)
-
-                emergencyState.errorMessage != null -> ErrorCard(
-                    message = emergencyState.errorMessage,
-                    retryEnabled = !emergencyState.isLoading,
-                    onRetry = onRetryEmergency
-                )
-
-                else -> StatTilesSkeleton("Loading emergency activity")
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = "Counts only. Administrators can't see who sent an alert " +
-                    "or where they are.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            TextButton(
-                onClick = onManageGuidance,
-                modifier = Modifier.heightIn(min = 48.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.HealthAndSafety,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Emergency guidance")
-            }
 
-            Spacer(Modifier.height(24.dp))
+                AdminHeader(onSignOutClick = { showSignOutDialog = true })
 
-            // -------------------------------------------------
-            // ADMIN TOOLS
-            // -------------------------------------------------
+                Spacer(Modifier.height(24.dp))
 
-            SectionTitle("Admin tools")
+                // -------------------------------------------------
+                // OVERVIEW
+                // -------------------------------------------------
 
-            TwoColumnRow {
-                AdminToolCard(
-                    title = "Regional resources",
-                    description = "Edit published support listings",
-                    icon = Icons.Outlined.Map,
-                    onClick = onManageResources,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+                AmicaSectionTitle("Overview", Modifier.padding(bottom = 12.dp))
 
-                AdminToolCard(
-                    title = "Emergency guidance",
-                    description = "Write, review and publish guides",
-                    icon = Icons.Outlined.HealthAndSafety,
-                    onClick = onManageGuidance,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
+                val stats = state.stats
 
-            Spacer(Modifier.height(GridSpacing))
+                when {
+                    stats != null -> OverviewGrid(stats)
 
-            TwoColumnRow {
-                AdminToolCard(
-                    title = "Accounts",
-                    description = "Review and manage accounts",
-                    icon = Icons.Outlined.ManageAccounts,
-                    onClick = onManageAccounts,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+                    state.errorMessage != null -> ErrorCard(
+                        message = state.errorMessage,
+                        retryEnabled = !state.isLoading,
+                        onRetry = onRefresh
+                    )
 
-                AdminToolCard(
-                    title = "Staff messages",
-                    description = "Message support staff",
-                    icon = Icons.Outlined.ChatBubbleOutline,
-                    onClick = onStaffMessages,
-                    badgeCount = staffUnread,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-            }
+                    else -> StatTilesSkeleton("Loading account statistics")
+                }
 
-            Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(24.dp))
 
-            // -------------------------------------------------
-            // ACCOUNT STATUS
-            // -------------------------------------------------
+                // -------------------------------------------------
+                // EMERGENCY ACTIVITY (anonymous counts only)
+                // -------------------------------------------------
 
-            SectionTitle("Account status")
+                AmicaSectionTitle("Emergency activity", Modifier.padding(bottom = 12.dp))
 
-            when {
-                stats != null -> AccountStatusCard(stats)
+                val emergency = emergencyState.stats
 
-                state.errorMessage != null -> Text(
-                    text = "Status counts will appear once statistics load.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                when {
+                    emergency != null -> EmergencyActivity(emergency)
 
-                else -> AccountStatusSkeleton()
-            }
+                    emergencyState.errorMessage != null -> ErrorCard(
+                        message = emergencyState.errorMessage,
+                        retryEnabled = !emergencyState.isLoading,
+                        onRetry = onRetryEmergency
+                    )
 
-            if (stats != null) {
-                Spacer(Modifier.height(16.dp))
+                    else -> StatTilesSkeleton("Loading emergency activity")
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 Text(
-                    text = "Last updated " + DateFormat
-                        .getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                        .format(Date(stats.generatedAtMillis)),
+                    text = "Counts only. Administrators can't see who sent an alert " +
+                        "or where they are.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
 
-            Spacer(Modifier.height(QuickExitClearance))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                AmicaTextButton(
+                    onClick = onManageGuidance
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.HealthAndSafety,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Emergency guidance")
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                // -------------------------------------------------
+                // ADMIN TOOLS
+                // -------------------------------------------------
+
+                AmicaSectionTitle("Admin tools", Modifier.padding(bottom = 12.dp))
+
+                TwoColumnRow {
+                    AdminToolCard(
+                        title = "Regional resources",
+                        description = "Edit published support listings",
+                        icon = Icons.Outlined.Map,
+                        onClick = onManageResources,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+
+                    AdminToolCard(
+                        title = "Emergency guidance",
+                        description = "Write, review and publish guides",
+                        icon = Icons.Outlined.HealthAndSafety,
+                        onClick = onManageGuidance,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+
+                Spacer(Modifier.height(GridSpacing))
+
+                TwoColumnRow {
+                    AdminToolCard(
+                        title = "Accounts",
+                        description = "Review and manage accounts",
+                        icon = Icons.Outlined.ManageAccounts,
+                        onClick = onManageAccounts,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+
+                    AdminToolCard(
+                        title = "Staff messages",
+                        description = "Message support staff",
+                        icon = Icons.Outlined.ChatBubbleOutline,
+                        onClick = onStaffMessages,
+                        badgeCount = staffUnread,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                // -------------------------------------------------
+                // ACCOUNT STATUS
+                // -------------------------------------------------
+
+                AmicaSectionTitle("Account status", Modifier.padding(bottom = 12.dp))
+
+                when {
+                    stats != null -> AccountStatusCard(stats)
+
+                    state.errorMessage != null -> Text(
+                        text = "Status counts will appear once statistics load.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    else -> AccountStatusSkeleton()
+                }
+
+                if (stats != null) {
+                    Spacer(Modifier.height(16.dp))
+
+                    Text(
+                        text = "Last updated " + DateFormat
+                            .getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                            .format(Date(stats.generatedAtMillis)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.height(QuickExitClearance))
+            }
         }
     }
 
     if (showSignOutDialog) {
-        AlertDialog(
+        AmicaAlertDialog(
             onDismissRequest = { showSignOutDialog = false },
             icon = {
                 Icon(
@@ -289,20 +279,18 @@ fun AdminDashboardPage(
                 )
             },
             confirmButton = {
-                TextButton(
+                AmicaTextButton(
                     onClick = {
                         showSignOutDialog = false
                         onLogout()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    }
                 ) {
                     Text("Sign out")
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showSignOutDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                AmicaTextButton(
+                    onClick = { showSignOutDialog = false }
                 ) {
                     Text("Cancel")
                 }
@@ -317,10 +305,22 @@ fun AdminDashboardPage(
 
 @Composable
 private fun AdminHeader(onSignOutClick: () -> Unit) {
-    AdminScreenHeader(title = "Admin dashboard") {
-        TextButton(
-            onClick = onSignOutClick,
-            modifier = Modifier.heightIn(min = 48.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AmicaTitle("Admin dashboard")
+            RoleChip(text = "Administrator")
+        }
+
+        AmicaTextButton(
+            onClick = onSignOutClick
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.Logout,
@@ -399,9 +399,7 @@ private fun StatTile(
 ) {
     val formatted = formatCount(value)
 
-    Card(
-        shape = CardShape,
-        colors = tileColors(),
+    AmicaCardSurface(
         modifier = modifier.clearAndSetSemantics {
             contentDescription = "$label: $formatted"
         }
@@ -412,7 +410,7 @@ private fun StatTile(
                 .padding(CardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            IconBlock(icon)
+            AmicaIconBlock(icon)
 
             Column {
                 CountText(text = formatted)
@@ -438,9 +436,7 @@ private fun StatTilesSkeleton(description: String) {
 
             TwoColumnRow {
                 repeat(2) {
-                    Card(
-                        shape = CardShape,
-                        colors = tileColors(),
+                    AmicaCardSurface(
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -500,9 +496,7 @@ private fun EmergencyActivity(stats: AdminEmergencyStats) {
 
     Spacer(Modifier.height(GridSpacing))
 
-    Card(
-        shape = CardShape,
-        colors = tileColors(),
+    AmicaCardSurface(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -583,7 +577,7 @@ private fun AdminToolCard(
                 verticalAlignment = Alignment.Top
             ) {
                 Box(Modifier.alpha(if (available) 1f else 0.5f)) {
-                    IconBlock(icon)
+                    AmicaIconBlock(icon)
                 }
 
                 if (!available) {
@@ -596,8 +590,7 @@ private fun AdminToolCard(
             Column(Modifier.alpha(if (available) 1f else 0.6f)) {
                 Text(
                     text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    style = AmicaText.CardTitle
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -610,10 +603,8 @@ private fun AdminToolCard(
     }
 
     if (onClick != null) {
-        Card(
+        AmicaCardSurface(
             onClick = onClick,
-            shape = CardShape,
-            colors = tileColors(),
             modifier = modifier.semantics {
                 contentDescription = "$title. $description" +
                     if (badgeCount > 0) ". ${unreadDescription(badgeCount)}" else ""
@@ -623,9 +614,7 @@ private fun AdminToolCard(
         }
     } else {
         // Not clickable, so TalkBack reads it as plain content.
-        Card(
-            shape = CardShape,
-            colors = tileColors(),
+        AmicaCardSurface(
             modifier = modifier.clearAndSetSemantics {
                 contentDescription = "$title. Coming soon, not available yet."
             }
@@ -684,9 +673,7 @@ private fun AccountStatusCard(stats: AdminDashboardStats) {
     val entries = statusEntries(stats)
     val total = entries.sumOf { it.count }
 
-    Card(
-        shape = CardShape,
-        colors = tileColors(),
+    AmicaCardSurface(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -756,9 +743,7 @@ private fun StatusRow(entry: StatusEntry) {
 
 @Composable
 private fun AccountStatusSkeleton() {
-    Card(
-        shape = CardShape,
-        colors = tileColors(),
+    AmicaCardSurface(
         modifier = Modifier
             .fillMaxWidth()
             .clearAndSetSemantics {

@@ -1,7 +1,6 @@
 package com.example.androidapp.pages.admin
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,13 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,12 +40,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -77,6 +69,17 @@ import com.example.androidapp.data.AdminAccountsLogic
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import java.text.DateFormat
 import java.util.Date
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaDangerButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaTheme
 
 @Composable
 fun AdminAccountsPage(
@@ -134,181 +137,164 @@ internal fun AdminAccountsContent(
         }
     }
 
-    PullToRefreshBox(
-        isRefreshing = state.isLoading,
-        onRefresh = onRefresh,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                horizontal = ScreenHorizontalPadding
-            )
+    AmicaScreen(scrollable = false, bottomClearance = 0.dp) {
+        PullToRefreshBox(
+            isRefreshing = state.isLoading,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
         ) {
-            // ---------------------------------------------------------
-            // HEADER
-            // ---------------------------------------------------------
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                // ---------------------------------------------------------
+                // HEADER
+                // ---------------------------------------------------------
 
-            item(key = "header") {
-                Column {
-                    // Back sits in the top spacing so the title lines up
-                    // with the dashboard title (ScreenTopSpacing = 96dp).
-                    Spacer(Modifier.height(ScreenTopSpacing - 48.dp))
-
-                    TextButton(
-                        onClick = onBack,
-                        enabled = !state.isSaving,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                item(key = "header") {
+                    Column {
+                        AmicaTopBar(
+                            title = "Accounts",
+                            onBack = onBack,
+                            backEnabled = !state.isSaving,
+                            backDescription = "Admin dashboard"
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Admin dashboard")
+
+                        Spacer(Modifier.height(8.dp))
+
+                        RoleChip(text = "Administrator")
+
+                        Spacer(Modifier.height(24.dp))
                     }
-
-                    AdminScreenHeader(title = "Accounts")
-
-                    Spacer(Modifier.height(24.dp))
                 }
-            }
 
-            state.message?.let { message ->
-                item(key = "message") {
-                    MessageCard(message = message, onDismiss = onDismissMessage)
-                    Spacer(Modifier.height(GridSpacing))
+                state.message?.let { message ->
+                    item(key = "message") {
+                        MessageCard(message = message, onDismiss = onDismissMessage)
+                        Spacer(Modifier.height(GridSpacing))
+                    }
                 }
-            }
 
-            // ---------------------------------------------------------
-            // FILTERS AND SEARCH
-            // ---------------------------------------------------------
+                // ---------------------------------------------------------
+                // FILTERS AND SEARCH
+                // ---------------------------------------------------------
 
-            item(key = "filters") {
-                Column {
-                    SectionTitle("Filters")
+                item(key = "filters") {
+                    Column {
+                        AmicaSectionTitle("Filters", Modifier.padding(bottom = 12.dp))
 
-                    FilterGroup(
-                        label = "Role",
-                        options = AdminAccountOptions.roles,
-                        selected = state.roleFilter,
-                        enabled = !state.isSaving,
-                        onSelect = onRoleFilter
-                    )
+                        FilterGroup(
+                            label = "Role",
+                            options = AdminAccountOptions.roles,
+                            selected = state.roleFilter,
+                            enabled = !state.isSaving,
+                            onSelect = onRoleFilter
+                        )
 
-                    Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                    FilterGroup(
-                        label = "Status",
-                        options = AdminAccountOptions.statuses,
-                        selected = state.statusFilter,
-                        enabled = !state.isSaving,
-                        onSelect = onStatusFilter
-                    )
+                        FilterGroup(
+                            label = "Status",
+                            options = AdminAccountOptions.statuses,
+                            selected = state.statusFilter,
+                            enabled = !state.isSaving,
+                            onSelect = onStatusFilter
+                        )
 
-                    Spacer(Modifier.height(GridSpacing))
+                        Spacer(Modifier.height(GridSpacing))
 
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = onQueryChange,
-                        label = { Text("Search loaded accounts") },
-                        placeholder = { Text("Name or email") },
-                        singleLine = true,
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Search, contentDescription = null)
-                        },
-                        trailingIcon = {
-                            if (state.query.isNotEmpty()) {
-                                IconButton(onClick = { onQueryChange("") }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        AmicaTextField(
+                            value = state.query,
+                            onValueChange = onQueryChange,
+                            label = "Search loaded accounts",
+                            placeholder = "Name or email",
+                            singleLine = true,
+                            leading = {
+                                Icon(Icons.Outlined.Search, contentDescription = null)
+                            },
+                            trailing = {
+                                if (state.query.isNotEmpty()) {
+                                    IconButton(onClick = { onQueryChange("") }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                    }
                                 }
                             }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-                }
-            }
-
-            // ---------------------------------------------------------
-            // ACCOUNTS
-            // ---------------------------------------------------------
-
-            item(key = "list-title") {
-                Column {
-                    SectionTitle("Accounts")
-
-                    if (state.hasLoaded && state.error == null && !state.isLoading) {
-                        Text(
-                            text = loadedSummary(state),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 12.dp)
                         )
-                    }
-                }
-            }
 
-            val visible = state.visibleAccounts
-
-            when {
-                state.isLoading && state.accounts.isEmpty() -> {
-                    item(key = "loading") { AccountListSkeleton() }
-                }
-
-                state.error != null -> {
-                    item(key = "error") {
-                        ErrorCard(
-                            message = state.error,
-                            retryEnabled = !state.isLoading,
-                            onRetry = onRefresh
-                        )
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
 
-                state.hasLoaded && visible.isEmpty() -> {
-                    item(key = "empty") {
-                        EmptyCard(
-                            text = if (state.query.isNotBlank()) {
-                                "No loaded accounts match \"${state.query.trim()}\"."
-                            } else {
-                                "No accounts match these filters."
-                            }
-                        )
+                // ---------------------------------------------------------
+                // ACCOUNTS
+                // ---------------------------------------------------------
+
+                item(key = "list-title") {
+                    Column {
+                        AmicaSectionTitle("Accounts", Modifier.padding(bottom = 12.dp))
+
+                        if (state.hasLoaded && state.error == null && !state.isLoading) {
+                            Text(
+                                text = loadedSummary(state),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 12.dp)
+                            )
+                        }
                     }
                 }
 
-                else -> {
-                    items(visible, key = { it.uid }) { account ->
-                        AccountRow(
-                            account = account,
-                            isSelf = account.uid == state.currentUid,
-                            onClick = { onSelect(account.uid) }
-                        )
-                        Spacer(Modifier.height(12.dp))
+                val visible = state.visibleAccounts
+
+                when {
+                    state.isLoading && state.accounts.isEmpty() -> {
+                        item(key = "loading") { AccountListSkeleton() }
+                    }
+
+                    state.error != null -> {
+                        item(key = "error") {
+                            ErrorCard(
+                                message = state.error,
+                                retryEnabled = !state.isLoading,
+                                onRetry = onRefresh
+                            )
+                        }
+                    }
+
+                    state.hasLoaded && visible.isEmpty() -> {
+                        item(key = "empty") {
+                            EmptyCard(
+                                text = if (state.query.isNotBlank()) {
+                                    "No loaded accounts match \"${state.query.trim()}\"."
+                                } else {
+                                    "No accounts match these filters."
+                                }
+                            )
+                        }
+                    }
+
+                    else -> {
+                        items(visible, key = { it.uid }) { account ->
+                            AccountRow(
+                                account = account,
+                                isSelf = account.uid == state.currentUid,
+                                onClick = { onSelect(account.uid) }
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
-            }
 
-            // ---------------------------------------------------------
-            // PAGINATION
-            // ---------------------------------------------------------
+                // ---------------------------------------------------------
+                // PAGINATION
+                // ---------------------------------------------------------
 
-            if (state.error == null && state.nextCursor != null) {
-                item(key = "load-more") {
-                    LoadMoreFooter(state = state, onLoadMore = onLoadMore)
+                if (state.error == null && state.nextCursor != null) {
+                    item(key = "load-more") {
+                        LoadMoreFooter(state = state, onLoadMore = onLoadMore)
+                    }
                 }
-            }
 
-            item(key = "bottom") {
-                Spacer(Modifier.height(QuickExitClearance))
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                item(key = "bottom") {
+                    Spacer(Modifier.height(QuickExitClearance))
+                }
             }
         }
     }
@@ -478,9 +464,7 @@ private fun AccountRow(
 
     if (isSelf) {
         // No actions on your own account, so the row isn't clickable.
-        Card(
-            shape = CardShape,
-            colors = tileColors(),
+        AmicaCardSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .clearAndSetSemantics { contentDescription = description }
@@ -488,10 +472,8 @@ private fun AccountRow(
             body()
         }
     } else {
-        Card(
+        AmicaCardSurface(
             onClick = onClick,
-            shape = CardShape,
-            colors = tileColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .clearAndSetSemantics {
@@ -532,9 +514,7 @@ private fun AccountListSkeleton() {
         }
     ) {
         repeat(3) {
-            Card(
-                shape = CardShape,
-                colors = tileColors(),
+            AmicaCardSurface(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -558,9 +538,7 @@ private fun AccountListSkeleton() {
 
 @Composable
 private fun EmptyCard(text: String) {
-    Card(
-        shape = CardShape,
-        colors = tileColors(),
+    AmicaCardSurface(
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
@@ -634,12 +612,11 @@ private fun LoadMoreFooter(
                     .semantics { contentDescription = "Loading more accounts" }
             )
         } else {
-            OutlinedButton(
+            AmicaSecondaryButton(
                 onClick = onLoadMore,
                 enabled = !state.isLoading && !state.isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
             ) {
                 Text(if (state.loadMoreError != null) "Retry loading more" else "Load more")
             }
@@ -660,16 +637,18 @@ private fun AccountDetailsSheet(
     onStartChange: (String) -> Unit,
     onStartRoleChange: () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = { if (!isSaving) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ) {
-        AccountDetailsContent(
-            account = account,
-            isSaving = isSaving,
-            onStartChange = onStartChange,
-            onStartRoleChange = onStartRoleChange
-        )
+    AmicaTheme {
+        ModalBottomSheet(
+            onDismissRequest = { if (!isSaving) onDismiss() },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            AccountDetailsContent(
+                account = account,
+                isSaving = isSaving,
+                onStartChange = onStartChange,
+                onStartRoleChange = onStartRoleChange
+            )
+        }
     }
 }
 
@@ -754,12 +733,11 @@ private fun AccountDetailsContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        OutlinedButton(
+        AmicaSecondaryButton(
             onClick = onStartRoleChange,
             enabled = !isSaving && (isAdmin || isActive),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
         ) {
             Text(if (isAdmin) "Remove admin rights" else "Make admin")
         }
@@ -815,7 +793,7 @@ private fun StatusActionButton(
         .heightIn(min = 48.dp)
 
     when (target) {
-        "active" -> Button(onClick = onClick, enabled = enabled, modifier = modifier) {
+        "active" -> AmicaPrimaryButton(onClick = onClick, enabled = enabled, modifier = modifier) {
             Text(actionLabel(target))
         }
 
@@ -823,14 +801,10 @@ private fun StatusActionButton(
             Text(actionLabel(target))
         }
 
-        else -> Button(
+        else -> AmicaDangerButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError
-            )
+            modifier = modifier
         ) {
             Text(actionLabel(target))
         }
@@ -880,7 +854,7 @@ internal fun StatusChangeDialog(
     val name = pending.account.displayName.ifBlank { pending.account.email }
     val action = actionLabel(pending.toStatus)
 
-    AlertDialog(
+    AmicaAlertDialog(
         onDismissRequest = { if (!isSaving) onCancel() },
         title = { Text("$action account?") },
         text = {
@@ -890,25 +864,21 @@ internal fun StatusChangeDialog(
             ) {
                 Text(effectText(pending.toStatus, name))
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = reason,
                     onValueChange = {
                         reason = it.take(AdminAccountOptions.REASON_MAX + 50)
                         touched = true
                     },
-                    label = { Text("Reason (required)") },
+                    label = "Reason (required)",
                     enabled = !isSaving,
                     isError = touched && !valid,
                     minLines = 3,
                     maxLines = 6,
-                    supportingText = {
-                        Text(
-                            "${reason.trim().length}/${AdminAccountOptions.REASON_MAX} · " +
+                    supportingText = "${reason.trim().length}/${AdminAccountOptions.REASON_MAX} · " +
                                     "At least ${AdminAccountOptions.REASON_MIN} characters. " +
-                                    "Saved in the admin audit log."
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                                    "Saved in the admin audit log.",
+                    singleLine = false
                 )
 
                 error?.let {
@@ -922,10 +892,9 @@ internal fun StatusChangeDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AmicaTextButton(
                 onClick = { onConfirm(reason) },
-                enabled = valid && !isSaving,
-                modifier = Modifier.heightIn(min = 48.dp)
+                enabled = valid && !isSaving
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
@@ -940,10 +909,9 @@ internal fun StatusChangeDialog(
             }
         },
         dismissButton = {
-            TextButton(
+            AmicaTextButton(
                 onClick = onCancel,
-                enabled = !isSaving,
-                modifier = Modifier.heightIn(min = 48.dp)
+                enabled = !isSaving
             ) {
                 Text("Cancel")
             }
@@ -996,7 +964,7 @@ internal fun RoleChangeDialog(
     val name = pending.account.displayName.ifBlank { pending.account.email }
     val action = if (pending.isPromotion) "Make admin" else "Remove admin rights"
 
-    AlertDialog(
+    AmicaAlertDialog(
         onDismissRequest = { if (!isSaving) onCancel() },
         title = {
             Text(if (pending.isPromotion) "Make $name an admin?" else "Remove admin rights?")
@@ -1041,25 +1009,21 @@ internal fun RoleChangeDialog(
                     }
                 }
 
-                OutlinedTextField(
+                AmicaTextField(
                     value = reason,
                     onValueChange = {
                         reason = it.take(AdminAccountOptions.REASON_MAX + 50)
                         touched = true
                     },
-                    label = { Text("Reason (required)") },
+                    label = "Reason (required)",
                     enabled = !isSaving,
                     isError = touched && !valid,
                     minLines = 3,
                     maxLines = 6,
-                    supportingText = {
-                        Text(
-                            "${reason.trim().length}/${AdminAccountOptions.REASON_MAX} · " +
+                    supportingText = "${reason.trim().length}/${AdminAccountOptions.REASON_MAX} · " +
                                     "At least ${AdminAccountOptions.REASON_MIN} characters. " +
-                                    "Saved in the admin audit log."
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                                    "Saved in the admin audit log.",
+                    singleLine = false
                 )
 
                 // Backend messages explain support links, the last admin, or
@@ -1075,10 +1039,9 @@ internal fun RoleChangeDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AmicaTextButton(
                 onClick = { onConfirm(toRole, reason) },
-                enabled = valid && !isSaving,
-                modifier = Modifier.heightIn(min = 48.dp)
+                enabled = valid && !isSaving
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
@@ -1093,10 +1056,9 @@ internal fun RoleChangeDialog(
             }
         },
         dismissButton = {
-            TextButton(
+            AmicaTextButton(
                 onClick = onCancel,
-                enabled = !isSaving,
-                modifier = Modifier.heightIn(min = 48.dp)
+                enabled = !isSaving
             ) {
                 Text("Cancel")
             }

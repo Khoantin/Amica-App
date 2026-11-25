@@ -2,14 +2,22 @@ package com.example.androidapp.pages.admin
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.AdminResourceOptions
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.components.AmicaDropdown
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 fun AdminRegionalResourcesPage(
@@ -41,12 +49,12 @@ fun AdminRegionalResourcesPage(
     }
 
     if (showDiscardDialog) {
-        AlertDialog(
+        AmicaAlertDialog(
             onDismissRequest = { showDiscardDialog = false },
             title = { Text("Discard changes?") },
             text = { Text("Your unsaved edits will be lost.") },
             confirmButton = {
-                TextButton(
+                AmicaTextButton(
                     onClick = {
                         showDiscardDialog = false
                         viewModel.closeEditor()
@@ -56,7 +64,7 @@ fun AdminRegionalResourcesPage(
                 }
             },
             dismissButton = {
-                TextButton(
+                AmicaTextButton(
                     onClick = { showDiscardDialog = false }
                 ) {
                     Text("Keep editing")
@@ -65,24 +73,14 @@ fun AdminRegionalResourcesPage(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+    AmicaScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        TextButton(
-            enabled = !state.isSaving,
-            onClick = goBack
-        ) {
-            Text(if (draft == null) "Back" else "Back to resources")
-        }
-
-        Text(
-            text = "Manage regional resources",
-            style = MaterialTheme.typography.headlineSmall
+        AmicaTopBar(
+            title = "Manage regional resources",
+            onBack = goBack,
+            backEnabled = !state.isSaving,
+            backDescription = if (draft == null) "Back" else "Back to resources"
         )
 
         state.message?.let {
@@ -107,7 +105,8 @@ fun AdminRegionalResourcesPage(
                         "Saved changes appear on the user Resources page."
             )
 
-            Button(
+            AmicaPrimaryButton(
+                modifier = Modifier.fillMaxWidth(),
                 enabled = !state.isLoading,
                 onClick = viewModel::refresh
             ) {
@@ -121,7 +120,7 @@ fun AdminRegionalResourcesPage(
             }
 
             state.resources.forEach { resource ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -137,7 +136,7 @@ fun AdminRegionalResourcesPage(
 
                         Text(resource.summary)
 
-                        TextButton(
+                        AmicaTextButton(
                             onClick = { viewModel.edit(resource) }
                         ) {
                             Text("Edit resource")
@@ -248,7 +247,7 @@ fun AdminRegionalResourcesPage(
                 style = MaterialTheme.typography.bodySmall
             )
 
-            Button(
+            AmicaPrimaryButton(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.isSaving && state.hasUnsavedChanges,
                 onClick = viewModel::save
@@ -260,9 +259,6 @@ fun AdminRegionalResourcesPage(
                 CircularProgressIndicator()
             }
         }
-
-        // Leave room for the global Quick Exit button.
-        Spacer(modifier = Modifier.height(80.dp))
     }
 }
 
@@ -274,14 +270,13 @@ private fun ResourceEditorField(
     multiline: Boolean = false,
     onChange: (String) -> Unit
 ) {
-    OutlinedTextField(
+    AmicaTextField(
         value = value,
         onValueChange = onChange,
-        label = { Text(label) },
+        label = label,
         enabled = enabled,
         singleLine = !multiline,
-        minLines = if (multiline) 3 else 1,
-        modifier = Modifier.fillMaxWidth()
+        minLines = if (multiline) 3 else 1
     )
 }
 
@@ -295,32 +290,40 @@ private fun AdminResourceDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    Column {
-        Text(label)
-
-        Box {
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-                onClick = { expanded = true }
-            ) {
-                Text(options[selected] ?: "Select an option")
-            }
-
-            DropdownMenu(
-                expanded = expanded && enabled,
-                onDismissRequest = { expanded = false }
-            ) {
-                options.forEach { (id, name) ->
-                    DropdownMenuItem(
-                        text = { Text(name) },
-                        onClick = {
-                            expanded = false
-                            onSelected(id)
-                        }
-                    )
+    AmicaDropdown(
+        label = label,
+        value = options[selected] ?: "Select an option",
+        expanded = expanded && enabled,
+        onExpandedChange = { expanded = it },
+        enabled = enabled
+    ) {
+        options.forEach { (id, name) ->
+            DropdownMenuItem(
+                text = { Text(name) },
+                onClick = {
+                    expanded = false
+                    onSelected(id)
                 }
-            }
+            )
+        }
+    }
+}
+
+@Preview(name = "Regional resource editor", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun AdminRegionalResourcesPreview() {
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AmicaTopBar(title = "Manage regional resources", onBack = {})
+            AdminResourceDropdown(
+                label = "Region",
+                selected = AdminResourceOptions.regions.keys.first(),
+                options = AdminResourceOptions.regions,
+                enabled = true,
+                onSelected = {}
+            )
+            ResourceEditorField("Name *", "Example service", true) {}
+            ResourceEditorField("Description *", "", true, multiline = true) {}
         }
     }
 }
