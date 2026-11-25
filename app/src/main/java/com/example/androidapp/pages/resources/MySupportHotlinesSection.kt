@@ -14,6 +14,15 @@ import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.SupportHotline
 import com.example.androidapp.data.SupportHotlineRepository
 import com.example.androidapp.data.toFriendlyFirestoreMessage
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaDangerButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaScreen
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 @Composable
 internal fun MySupportHotlinesSection(
@@ -94,7 +103,7 @@ private fun MySupportHotlinesContent(
                 onSaved = { adding = false }
             )
         } else {
-            OutlinedButton(onClick = { adding = true }) {
+            AmicaSecondaryButton(modifier = Modifier.fillMaxWidth(), onClick = { adding = true }) {
                 Text("Add hotline")
             }
         }
@@ -110,7 +119,7 @@ private fun MySupportHotlinesContent(
                     loadError.orEmpty(),
                     color = MaterialTheme.colorScheme.error
                 )
-                TextButton(onClick = { retry++ }) {
+                AmicaTextButton(onClick = { retry++ }) {
                     Text("Retry")
                 }
             }
@@ -165,49 +174,47 @@ private fun HotlineEditor(
         onDispose { active.value = false }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium)
 
-            OutlinedTextField(
+            AmicaTextField(
                 value = name,
                 onValueChange = {
                     if (it.length <= 100) name = it
                 },
-                label = { Text("Hotline name") },
+                label = "Hotline name",
                 singleLine = true,
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
+                enabled = !saving
             )
 
-            OutlinedTextField(
+            AmicaTextField(
                 value = phone,
                 onValueChange = {
                     if (it.length <= 40) phone = it
                 },
-                label = { Text("Phone number") },
+                label = "Phone number",
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Phone
                 ),
                 singleLine = true,
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
+                enabled = !saving
             )
 
-            OutlinedTextField(
+            AmicaTextField(
                 value = notes,
                 onValueChange = {
                     if (it.length <= 1000) notes = it
                 },
-                label = { Text("Notes (optional)") },
-                supportingText = { Text("${notes.length}/1000") },
+                label = "Notes (optional)",
+                supportingText = "${notes.length}/1000",
                 minLines = 2,
                 maxLines = 4,
                 enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
+                singleLine = false
             )
 
             error?.let {
@@ -221,7 +228,8 @@ private fun HotlineEditor(
                 Text("Saving… An internet connection is required.")
             }
 
-            Button(
+            AmicaPrimaryButton(
+                modifier = Modifier.fillMaxWidth(),
                 enabled = !saving,
                 onClick = {
                     saving = true
@@ -242,7 +250,7 @@ private fun HotlineEditor(
                 Text(if (saving) "Saving…" else "Save hotline")
             }
 
-            TextButton(
+            AmicaTextButton(
                 enabled = !saving,
                 onClick = onCancel
             ) {
@@ -299,7 +307,7 @@ private fun SavedHotlineCard(
             onSaved = { editing = false }
         )
     } else {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        AmicaCardSurface(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -315,7 +323,8 @@ private fun SavedHotlineCard(
                     Text(hotline.notes)
                 }
 
-                OutlinedButton(
+                AmicaSecondaryButton(
+                    modifier = Modifier.fillMaxWidth(),
                     enabled = !deleting,
                     onClick = {
                         pendingAction = "dial"
@@ -328,7 +337,7 @@ private fun SavedHotlineCard(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(
+                    AmicaTextButton(
                         enabled = !deleting,
                         onClick = {
                             pendingAction = null
@@ -339,7 +348,7 @@ private fun SavedHotlineCard(
                         Text("Edit")
                     }
 
-                    TextButton(
+                    AmicaTextButton(
                         enabled = !deleting,
                         onClick = {
                             pendingAction = "delete"
@@ -372,7 +381,8 @@ private fun SavedHotlineCard(
                                     "call history or phone records."
                         )
 
-                        Button(
+                        AmicaPrimaryButton(
+                            modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val phone = hotline.phoneNumber
 
@@ -413,7 +423,7 @@ private fun SavedHotlineCard(
                             Text("Continue to dialler")
                         }
 
-                        TextButton(
+                        AmicaTextButton(
                             onClick = { pendingAction = null }
                         ) {
                             Text("Stay here")
@@ -433,7 +443,8 @@ private fun SavedHotlineCard(
                                     "personal list."
                         )
 
-                        Button(
+                        AmicaDangerButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !deleting,
                             onClick = {
                                 deleting = true
@@ -462,7 +473,7 @@ private fun SavedHotlineCard(
                             )
                         }
 
-                        TextButton(
+                        AmicaTextButton(
                             enabled = !deleting,
                             onClick = { pendingAction = null }
                         ) {
@@ -488,3 +499,19 @@ private fun hotlineErrorMessage(error: Throwable): String =
     } else {
         error.toFriendlyFirestoreMessage()
     }
+
+@Preview(name = "Hotline editor", showBackground = true, widthDp = 412, heightDp = 700)
+@Composable
+private fun HotlineEditorPreview() {
+    AndroidAppTheme {
+        AmicaScreen {
+            HotlineEditor(
+                title = "Add a support hotline",
+                initialName = "Example line",
+                onCancel = {},
+                onSave = { _, _, _, _ -> },
+                onSaved = {}
+            )
+        }
+    }
+}
