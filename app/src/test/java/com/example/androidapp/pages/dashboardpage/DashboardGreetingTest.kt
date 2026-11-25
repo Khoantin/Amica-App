@@ -27,18 +27,9 @@ class DashboardGreetingTest {
 
     @Test
     fun titleAddsTheNameOnlyOnceItHasLoaded() {
-        assertEquals("Good morning, Sam", DashboardGreeting.title(9, "Sam"))
+        assertEquals("Good morning, sam_99", DashboardGreeting.title(9, "sam_99"))
         assertEquals("Good morning", DashboardGreeting.title(9, ""))
         assertEquals("Good morning", DashboardGreeting.title(9, "   "))
-    }
-
-    @Test
-    fun firstNameIsTheFirstWordOfTheLegalName() {
-        assertEquals("Sam", DashboardGreeting.firstName("Sam Rivera"))
-        assertEquals("Sam", DashboardGreeting.firstName("  Sam   Rivera Diaz "))
-        assertEquals("Sam", DashboardGreeting.firstName("Sam"))
-        assertEquals("", DashboardGreeting.firstName(""))
-        assertEquals("", DashboardGreeting.firstName("   "))
     }
 
     @Test

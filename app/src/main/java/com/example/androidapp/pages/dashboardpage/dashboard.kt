@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.dashboardpage
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
@@ -45,10 +47,12 @@ import com.example.androidapp.ui.components.AmicaCard
 import com.example.androidapp.ui.components.AmicaEmergencyButton
 import com.example.androidapp.ui.components.AmicaIconBlock
 import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaShapes
 import com.example.androidapp.ui.components.AmicaSubtitle
 import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.components.AmicaTitle
 import com.example.androidapp.ui.theme.AmicaBurntOrange
+import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
@@ -69,7 +73,7 @@ fun DashboardPage(
     onEmergencyInboxClick: () -> Unit = {},
     emergencyUnread: Int = 0,
     onQuickExit: () -> Unit = {},
-    firstName: String = ""
+    displayName: String = ""
 ) {
 
     LaunchedEffect(exitButtonViewModel.quickExitRequested) {
@@ -86,7 +90,7 @@ fun DashboardPage(
 
     AmicaScreen(modifier = modifier) {
 
-        DashboardHeader(firstName = firstName)
+        DashboardHeader(displayName = displayName)
 
         Spacer(Modifier.height(20.dp))
 
@@ -111,6 +115,7 @@ fun DashboardPage(
                     title = "Emergency inbox",
                     subtitle = "Alerts from people who trust you",
                     icon = Icons.Outlined.NotificationsActive,
+                    outline = AmicaTeal,
                     modifier = Modifier.fillMaxSize(),
                     onClick = onEmergencyInboxClick
                 )
@@ -128,6 +133,7 @@ fun DashboardPage(
                 title = "Notes",
                 subtitle = "Notes and incidents",
                 icon = Icons.Outlined.EditNote,
+                outline = AmicaTeal,
                 onClick = onNotesClick
             )
 
@@ -135,6 +141,7 @@ fun DashboardPage(
                 title = "Messages",
                 subtitle = "Stay connected",
                 icon = Icons.Outlined.ChatBubbleOutline,
+                outline = AmicaTeal,
                 onClick = onMessagesClick
             )
 
@@ -142,6 +149,7 @@ fun DashboardPage(
                 title = "Contacts",
                 subtitle = "Your trusted people",
                 icon = Icons.Outlined.PeopleOutline,
+                outline = AmicaTeal,
                 onClick = onContactsClick
             )
 
@@ -149,6 +157,7 @@ fun DashboardPage(
                 title = "Resources",
                 subtitle = "Find local support",
                 icon = Icons.Outlined.MenuBook,
+                outline = AmicaTeal,
                 onClick = onResourcesClick
             )
 
@@ -156,6 +165,7 @@ fun DashboardPage(
                 title = "Documents",
                 subtitle = "Files and sharing",
                 icon = Icons.Outlined.FolderOpen,
+                outline = AmicaTeal,
                 onClick = onDocumentsClick
             )
 
@@ -163,6 +173,7 @@ fun DashboardPage(
                 title = "Location",
                 subtitle = "Share or view locations",
                 icon = Icons.Filled.LocationOn,
+                outline = AmicaTeal,
                 onClick = onLocationClick
             )
 
@@ -171,6 +182,7 @@ fun DashboardPage(
                 title = "Settings",
                 subtitle = "Manage settings",
                 icon = Icons.Outlined.Settings,
+                outline = AmicaTeal,
                 onClick = onSettingsClick
             )
         }
@@ -183,7 +195,7 @@ fun DashboardPage(
 // ---------------------------------------------------------
 
 @Composable
-private fun DashboardHeader(firstName: String) {
+private fun DashboardHeader(displayName: String) {
 
     var now by remember { mutableStateOf(LocalDateTime.now()) }
 
@@ -196,7 +208,7 @@ private fun DashboardHeader(firstName: String) {
     }
 
     DashboardHeaderContent(
-        title = DashboardGreeting.title(now.hour, firstName),
+        title = DashboardGreeting.title(now.hour, displayName),
         date = DashboardGreeting.dateLine(now.toLocalDate())
     )
 }
@@ -279,11 +291,21 @@ internal fun DashboardTile(
     subtitle: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    outline: Color? = null,
     onClick: () -> Unit
 ) {
     AmicaCard(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 172.dp),
+        // Drawn over the card's edge, so the pressed and focused fill still shows.
+        modifier = modifier
+            .heightIn(min = 172.dp)
+            .then(
+                if (outline != null) {
+                    Modifier.border(1.dp, outline, AmicaShapes.Card)
+                } else {
+                    Modifier
+                }
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         AmicaIconBlock(icon)
@@ -325,7 +347,7 @@ private fun DashboardPageUnreadPreview() {
 
         DashboardPage(
             exitButtonViewModel = remember { ExitButtonViewModel() },
-            firstName = "Sam",
+            displayName = "Sam",
             emergencyUnread = 2
         )
     }

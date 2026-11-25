@@ -17,15 +17,11 @@ object DashboardGreeting {
         else -> "Good evening"
     }
 
-    /** The greeting with the first name, or without it until the name has loaded. */
-    fun title(hour: Int, firstName: String): String {
-        val name = firstName.trim()
+    /** The greeting with the username, or without it until it has loaded. */
+    fun title(hour: Int, displayName: String): String {
+        val name = displayName.trim()
         return if (name.isEmpty()) greeting(hour) else "${greeting(hour)}, $name"
     }
-
-    /** First word of the profile's legal name. displayName holds the username. */
-    fun firstName(legalName: String): String =
-        legalName.trim().split(Regex("\\s+")).first()
 
     /** For example "Wednesday, November 25". */
     fun dateLine(date: LocalDate): String = date.format(dateFormat)

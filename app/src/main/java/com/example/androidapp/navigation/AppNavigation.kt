@@ -79,7 +79,6 @@ import com.example.androidapp.pages.accountsetup.AccountTypeStep
 import com.example.androidapp.pages.accountsetup.DocumentsStep
 import com.example.androidapp.pages.accountsetup.PersonalInformationStep
 import com.example.androidapp.pages.accountsetup.TrustedContactsStep
-import com.example.androidapp.pages.dashboardpage.DashboardGreeting
 import com.example.androidapp.pages.dashboardpage.DashboardPage
 import com.example.androidapp.pages.locationhub.LocationHubScreen
 import com.example.androidapp.pages.incominglocationsharing.IncomingLocationSharingScreen
@@ -1334,7 +1333,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 }
 
                 composable("dashboard") {
-                    var firstName by remember {
+                    var displayName by remember {
                         mutableStateOf("")
                     }
 
@@ -1362,8 +1361,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         UserRepository().getProfile(uid) { result ->
                             result.onSuccess { profile ->
                                 if (profile != null) {
-                                    firstName =
-                                        DashboardGreeting.firstName(profile.legalName)
+                                    displayName = profile.displayName
                                 }
                             }
                         }
@@ -1372,7 +1370,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
                     DashboardPage(
-                        firstName = firstName,
+                        displayName = displayName,
                         exitButtonViewModel = exitButtonViewModel,
                         emergencyUnread = emergencyUnread,
 
