@@ -1,18 +1,15 @@
 package com.example.androidapp.pages.emergency
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
-import android.content.pm.PackageManager
-import android.location.Location
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidapp.data.EmergencyDispatcher
+import com.example.androidapp.data.EmergencyLocationFix
 import com.example.androidapp.data.EmergencyLocationSnapshot
 import com.example.androidapp.data.EmergencyPendingRequest
 import com.example.androidapp.data.EmergencyPendingStore
@@ -98,10 +95,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun selectable(uid: String, contacts: List<TrustedContact>?): List<TrustedContact> =
-        contacts.orEmpty()
-            .filter { it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable }
-            .sortedBy { it.name.lowercase() }
-            .take(EmergencyAlertLogic.MAX_RECIPIENTS)
+        EmergencyDispatcher.readyContacts(contacts.orEmpty(), uid)
 
     private fun openWindow(uid: String, trigger: String, contacts: List<TrustedContact>) {
         val plan = EmergencyDispatcher.planFor(contacts, uid).first
@@ -217,34 +211,25 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
     /** Only if the permission is already granted: the cover never asks. */
     @SuppressLint("MissingPermission")
     private fun locate(alert: OpenAlert) {
-        val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            .any { ContextCompat.checkSelfPermission(app, it) == PackageManager.PERMISSION_GRANTED }
-        if (!granted) return
+        if (!EmergencyLocationFix.hasPermission(app)) return
         try {
             val client = LocationServices.getFusedLocationProviderClient(app)
             alert.locating = true
-            client.lastLocation.addOnSuccessListener { alert.lastKnown = it?.toSnapshot(LAST_KNOWN_MAX_MILLIS) }
+            client.lastLocation.addOnSuccessListener { alert.lastKnown = it?.let { fix -> EmergencyLocationFix.snapshot(fix, EmergencyLocationFix.LAST_KNOWN_MAX_MILLIS) } }
             client.getCurrentLocation(
                 CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY)
                     .setMaxUpdateAgeMillis(30_000L).setDurationMillis(10_000L).build(),
                 alert.locationToken.token
-            ).addOnSuccessListener { alert.fresh = it?.toSnapshot(60_000L) }
+            ).addOnSuccessListener { alert.fresh = it?.let { fix -> EmergencyLocationFix.snapshot(fix, EmergencyLocationFix.FRESH_MAX_MILLIS) } }
                 .addOnCompleteListener { alert.locating = false }
         } catch (_: Exception) {
             alert.locating = false
         }
     }
 
-    private fun Location.toSnapshot(maxAgeMillis: Long): EmergencyLocationSnapshot? {
-        val age = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000L
-        if (age !in 0L..maxAgeMillis || !hasAccuracy()) return null
-        return EmergencyLocationSnapshot(latitude, longitude, accuracy.toDouble(), time).takeIf { it.isValid() }
-    }
-
     private companion object {
         const val SERVER_WAIT_MILLIS = 5_000L
         const val LOCATION_GRACE_MILLIS = 3_000L
-        const val LAST_KNOWN_MAX_MILLIS = 120_000L
         const val UPDATED_MILLIS = 4_000L
     }
 }

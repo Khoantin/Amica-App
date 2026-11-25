@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.example.androidapp.pages.emergency.AlertTrigger
 import com.example.androidapp.pages.emergency.AlertsInProgress
 import com.example.androidapp.pages.emergency.DispatchPlan
+import com.example.androidapp.pages.emergency.EmergencyAlertLogic
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
 import com.example.androidapp.pages.emergency.HiddenTriggerLogic
 import com.example.androidapp.pages.emergency.NextStep
@@ -46,6 +47,12 @@ object EmergencyDispatcher {
 
     fun channelsOf(contact: TrustedContact, uid: String?) = EmergencySmsLogic.channels(
         contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid)
+
+    /** Everyone an alert nobody is watching goes to: the ready emergency contacts, the first ten by name. */
+    fun readyContacts(contacts: List<TrustedContact>, uid: String): List<TrustedContact> =
+        contacts.filter { it.emergencyContact && channelsOf(it, uid).selectable }
+            .sortedBy { it.name.lowercase() }
+            .take(EmergencyAlertLogic.MAX_RECIPIENTS)
 
     /** Who gets what: in-app contact ids, SMS contact ids, and the numbers to text. */
     fun planFor(contacts: List<TrustedContact>, uid: String): Pair<DispatchPlan, List<SmsRecipient>> {

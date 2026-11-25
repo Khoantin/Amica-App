@@ -13,6 +13,7 @@ class PushMessagesTest {
     fun `alerts use the high importance channel and cancellations the default one`() {
         assertEquals("weather_alerts", PushMessages.channelFor("emergency_alert"))
         assertEquals("weather_updates", PushMessages.channelFor("emergency_cancelled"))
+        assertEquals("weather_alerts", PushMessages.channelFor("check_in_reminder"))
     }
 
     @Test
