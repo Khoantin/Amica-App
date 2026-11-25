@@ -374,7 +374,7 @@ test("an overdue timer becomes an ordinary alert", async () => {
   const message = "I set a check-in timer and didn't check in as planned. Note: walking home\nPlease check on me.";
   assert.deepEqual(plain(f.records.get(EVENT)), {ownerId: "sender", recipientIds: ["recipient"],
     selectedContactIds: ["contact1"], triggerType: "check_in_timer", status: "active", message, customMessage: true,
-    startedAt: at, updatedAt: at, location: location()});
+    startedAt: at, updatedAt: at, location: location(), nextReminderAt: at + 5 * MINUTE});
   assert.deepEqual(plain(f.records.get(NOTICE)), {eventId: `sender_${ID}`, senderUid: "sender", senderName: "Sam",
     type: "emergency_button", message, createdAt: at, read: false, location: location(), pushStatus: "sent", pushedAt: at});
   assert.equal(f.records.get(`${EVENT}/recipients/recipient`).pushStatus, "sent");
