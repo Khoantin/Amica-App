@@ -5,15 +5,12 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,9 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
 
-// Out and back, so one full pulse takes 1.2 seconds.
-private const val HALF_PULSE_MILLIS = 600
+// One full pulse, out and back.
+private const val PULSE_MILLIS = 1200L
 
 /**
  * Slow swell with a soft glow around a pill-shaped button. The button itself
@@ -39,28 +38,32 @@ private const val HALF_PULSE_MILLIS = 600
 internal fun Modifier.gentlePulse(glow: Color): Modifier {
     if (!rememberAnimationsEnabled()) return this
 
-    val pulse = rememberInfiniteTransition(label = "emergency pulse").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(HALF_PULSE_MILLIS, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "emergency pulse"
-    )
+    // Driven by the frame clock rather than an animation spec, because those
+    // run faster when the phone's animation speed is raised.
+    val pulse = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        val start = withInfiniteAnimationFrameMillis { it }
+        while (true) {
+            withInfiniteAnimationFrameMillis { frame ->
+                val phase = ((frame - start) % PULSE_MILLIS).toFloat() / PULSE_MILLIS
+                pulse.floatValue = (1f - cos(2f * PI.toFloat() * phase)) / 2f
+            }
+        }
+    }
 
     // Read only while drawing, so the dashboard doesn't recompose every frame.
     return this
         .graphicsLayer {
-            val scale = 1f + 0.02f * pulse.value
+            val scale = 1f + 0.02f * pulse.floatValue
             scaleX = scale
             scaleY = scale
         }
         .drawBehind {
-            val spread = 8.dp.toPx() * pulse.value
+            val spread = 8.dp.toPx() * pulse.floatValue
             val radius = 28.dp.toPx() + spread
             drawRoundRect(
-                color = glow.copy(alpha = 0.25f * pulse.value),
+                color = glow.copy(alpha = 0.25f * pulse.floatValue),
                 topLeft = Offset(-spread, -spread),
                 size = Size(size.width + 2 * spread, size.height + 2 * spread),
                 cornerRadius = CornerRadius(radius, radius)
