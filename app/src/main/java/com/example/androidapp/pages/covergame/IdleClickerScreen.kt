@@ -507,7 +507,7 @@ fun IdleClickerScreen(
                                         bitmap = diamondBitmap,
                                         contentDescription = "Tap Gem",
                                         filterQuality = FilterQuality.None,
-                                        modifier = Modifier.size(110.dp),
+                                        modifier = Modifier.size(155.dp),
                                         contentScale = ContentScale.Fit
                                     )
                                 }
