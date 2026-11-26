@@ -26,3 +26,32 @@ fun readPendingAttachment(context: Context, uri: Uri): PendingAttachment {
     val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
     return PendingAttachment(uri.toString(), name, size, mimeType)
 }
+/**
+ * Turns a document saved on the Documents page (a local file path or a content
+ * uri) into an attachment that can be uploaded. Returns null if it's gone.
+ */
+fun pendingAttachmentFromSavedDocument(
+    context: Context,
+    displayName: String,
+    storagePath: String
+): PendingAttachment? {
+    if (storagePath.isBlank()) return null
+    if (storagePath.startsWith("content://")) {
+        return try {
+            readPendingAttachment(context, Uri.parse(storagePath))
+                .copy(name = displayName.ifBlank { "file" })
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val file = java.io.File(storagePath)
+    if (!file.isFile) return null
+    val extension = file.extension.lowercase()
+    val mimeType = android.webkit.MimeTypeMap.getSingleton()
+        .getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+    // Keep the extension on the name so the other person's viewer can open it.
+    val name = displayName.ifBlank { file.name }.let {
+        if (extension.isNotEmpty() && !it.lowercase().endsWith(".$extension")) "$it.$extension" else it
+    }
+    return PendingAttachment(Uri.fromFile(file).toString(), name, file.length(), mimeType)
+}

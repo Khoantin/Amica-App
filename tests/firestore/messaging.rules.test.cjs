@@ -297,3 +297,57 @@ test("recipient can reset their unread count", async () => {
     {"unreadCounts.support": 0}
   ));
 });
+// ---------------------------------------------------------
+// Archive / delete for me: users/{uid}/messagingPrefs/{conversationId}
+// ---------------------------------------------------------
+
+const PREFS = `users/user/messagingPrefs/${LINK}`;
+
+test("owner can archive and unarchive a conversation", async () => {
+  const db = database("user");
+  await assertSucceeds(setDoc(doc(db, PREFS),
+    {archived: true, updatedAt: serverTimestamp()}, {merge: true}));
+  await assertSucceeds(setDoc(doc(db, PREFS),
+    {archived: false, updatedAt: serverTimestamp()}, {merge: true}));
+  await assertSucceeds(getDoc(doc(db, PREFS)));
+});
+
+test("owner can delete a conversation for themselves", async () => {
+  const db = database("user");
+  await assertSucceeds(setDoc(doc(db, PREFS), {
+    archived: false, clearedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }, {merge: true}));
+  // Archiving later keeps the earlier clear.
+  await assertSucceeds(setDoc(doc(db, PREFS),
+    {archived: true, updatedAt: serverTimestamp()}, {merge: true}));
+});
+
+test("the other participant can't read or write my messaging prefs", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), PREFS), {archived: true, updatedAt: Timestamp.fromMillis(1000)});
+  });
+  const support = database("support");
+  await assertFails(getDoc(doc(support, PREFS)));
+  await assertFails(getDocs(collection(support, "users", "user", "messagingPrefs")));
+  await assertFails(setDoc(doc(support, PREFS),
+    {archived: false, updatedAt: serverTimestamp()}, {merge: true}));
+});
+
+test("messaging prefs reject a client-chosen clearedAt", async () => {
+  await assertFails(setDoc(doc(database("user"), PREFS), {
+    clearedAt: Timestamp.fromMillis(1000), updatedAt: serverTimestamp(),
+  }));
+});
+
+test("messaging prefs reject unknown fields and non-boolean archived", async () => {
+  const db = database("user");
+  await assertFails(setDoc(doc(db, PREFS),
+    {archived: true, note: "x", updatedAt: serverTimestamp()}));
+  await assertFails(setDoc(doc(db, PREFS),
+    {archived: "yes", updatedAt: serverTimestamp()}));
+  await assertFails(setDoc(doc(db, PREFS), {archived: true}));
+});
+
+test("signed-out callers can't touch messaging prefs", async () => {
+  await assertFails(getDoc(doc(database(null), PREFS)));
+});

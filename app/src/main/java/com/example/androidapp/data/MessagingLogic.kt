@@ -38,8 +38,58 @@ data class ChatConversation(
     val otherName: String,
     val lastMessage: String,
     val lastMessageAtMillis: Long?,
-    val unreadCount: Int
+    val unreadCount: Int,
+    // True when the other person is the support account on the link.
+    val otherIsSupport: Boolean = true
 )
+
+/**
+ * My private settings for one conversation, from users/{uid}/messagingPrefs/{id}.
+ * The other participant can never read these.
+ *
+ * clearedAtMillis is "delete for me": messages up to that moment are hidden on
+ * my side only. Messages are immutable in Firestore, so the other person keeps theirs.
+ */
+data class ConversationPrefs(
+    val archived: Boolean = false,
+    val clearedAtMillis: Long? = null
+)
+
+// Which kind of account is on the other side of a conversation.
+enum class ContactType { SUPPORT, USER }
+
+fun ChatConversation.contactType(): ContactType =
+    if (otherIsSupport) ContactType.SUPPORT else ContactType.USER
+
+// A conversation I deleted stays hidden until someone sends a newer message.
+fun isClearedForMe(conversation: ChatConversation, prefs: ConversationPrefs?): Boolean {
+    val cleared = prefs?.clearedAtMillis ?: return false
+    val last = conversation.lastMessageAtMillis ?: return true
+    return last <= cleared
+}
+
+// Hides messages I deleted. Pending messages are always newer than a clear.
+fun visibleMessages(messages: List<ChatMessage>, clearedAtMillis: Long?): List<ChatMessage> =
+    if (clearedAtMillis == null) messages
+    else messages.filter { it.isPending || it.createdAtMillis > clearedAtMillis }
+
+/** Rows for one inbox tab, after the archive, type and search filters. */
+fun filterInbox(
+    conversations: List<ChatConversation>,
+    prefs: Map<String, ConversationPrefs>,
+    archivedTab: Boolean,
+    type: ContactType?,
+    search: String
+): List<ChatConversation> {
+    val query = search.trim()
+    return conversations.filter { conversation ->
+        val pref = prefs[conversation.id]
+        !isClearedForMe(conversation, pref) &&
+                (pref?.archived == true) == archivedTab &&
+                (type == null || conversation.contactType() == type) &&
+                (query.isEmpty() || conversation.otherName.contains(query, ignoreCase = true))
+    }
+}
 
 data class ChatMessage(
     val id: String,
@@ -96,7 +146,8 @@ fun buildInbox(
                 },
                 lastMessage = doc?.lastMessage.orEmpty(),
                 lastMessageAtMillis = doc?.lastMessageAtMillis,
-                unreadCount = doc?.unreadCounts?.get(myUid) ?: 0
+                unreadCount = doc?.unreadCounts?.get(myUid) ?: 0,
+                otherIsSupport = iAmUser
             )
         }
         .sortedWith(

@@ -71,13 +71,13 @@ cd tests/firestore && npm install && cd ../..
 
 Run **one rules file at a time**. Every file clears the emulator database before each test, so files that run in parallel wipe each other's data and fail at random:
 ```
-firebase emulators:exec --config firebase.rules-test.json --only firestore "node --test tests/firestore/admin-privacy.rules.test.cjs"
-firebase emulators:exec --config firebase.rules-test.json --only firestore,storage "node --test tests/firestore/messaging.storage.test.cjs"
-firebase emulators:exec --config firebase.rules-test.json --only firestore "node --test functions/supportPairing.integration.test.cjs"
+firebase emulators:exec --project demo-deals-rules --config firebase.rules-test.json --only firestore "node --test tests/firestore/admin-privacy.rules.test.cjs"
+firebase emulators:exec --project demo-deals-rules --config firebase.rules-test.json --only firestore,storage "node --test tests/firestore/messaging.storage.test.cjs"
+firebase emulators:exec --project demo-deals-rules --config firebase.rules-test.json --only firestore "node --test functions/supportPairing.integration.test.cjs"
 ```
 To run them all in one go, add `--test-concurrency=1`:
 ```
-firebase emulators:exec --config firebase.rules-test.json --only firestore,storage "node --test --test-concurrency=1 tests/firestore/*.test.cjs"
+firebase emulators:exec --project demo-deals-rules --config firebase.rules-test.json --only firestore,storage "node --test --test-concurrency=1 tests/firestore/*.test.cjs"
 ```
 
 **Android:**

@@ -48,6 +48,7 @@ const seed = {
   [`users/${OWNER}/trustedContacts/c1`]: {name: "Contact", linkedUserId: CONTACT,
     accessGiven: true, emergencyContact: true, emergencyInAppOptIn: true},
   [`users/${OWNER}/locationSharing/settings`]: {enabled: true, selectedContactIds: ["c1"]},
+  [`users/${OWNER}/messagingPrefs/${LINK}`]: {archived: true, clearedAt: when, updatedAt: when},
   [`locationShares/${OWNER}`]: {ownerId: OWNER, ownerDisplayName: "Owner",
     selectedContactIds: ["c1"], recipientIds: [CONTACT], latitude: 53.5461,
     longitude: -113.4938, active: true, startedAt: when, updatedAt: when},
@@ -131,6 +132,13 @@ const targets = [
     adminReads: (db) => [getDocs(collection(db, "users", OWNER, "locationSharing")),
       getDocs(collectionGroup(db, "locationSharing"))],
     allowed: [[OWNER, (db) => getDocs(collection(db, "users", OWNER, "locationSharing"))]],
+  },
+  {
+    name: "messagingPrefs",
+    path: `users/${OWNER}/messagingPrefs/${LINK}`,
+    adminReads: (db) => [getDocs(collection(db, "users", OWNER, "messagingPrefs")),
+      getDocs(collectionGroup(db, "messagingPrefs"))],
+    allowed: [[OWNER, (db) => getDocs(collection(db, "users", OWNER, "messagingPrefs"))]],
   },
   {
     name: "check-in timer",
