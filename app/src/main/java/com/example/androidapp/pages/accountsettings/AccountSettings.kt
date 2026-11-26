@@ -855,7 +855,8 @@ internal fun SupportPairingCodeDialogContent(
 
             SettingsInfoBox(
                 "Works once and expires after 10 minutes. A new code replaces the old one. " +
-                    "Wait 30 seconds between codes. Closing this doesn't cancel the code or a pending request."
+                    "Wait 30 seconds between codes. Closing this doesn't cancel the code or a pending request. " +
+                    "This display does not update when someone uses it."
             )
         }
     }
