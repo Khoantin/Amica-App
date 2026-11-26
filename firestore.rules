@@ -303,6 +303,40 @@ service cloud.firestore {
         allow read, create, update, delete:
         if isOwner(uid);
       }
+
+      // -------------------------------------------------------
+      // MESSAGING PREFERENCES (archive / delete for me)
+      // One doc per conversation, private to the owner. The other
+      // participant never sees whether a chat was archived or deleted.
+      // clearedAt hides older messages on the owner's side only;
+      // the messages themselves stay immutable.
+      // -------------------------------------------------------
+
+      match /messagingPrefs/{conversationId} {
+
+        function validPrefs() {
+          return conversationId.size() <= 128
+          && request.resource.data.keys().hasOnly(['archived', 'clearedAt', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.get('archived', false) is bool;
+        }
+
+        allow read, delete: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+        && validPrefs()
+        && (
+          !('clearedAt' in request.resource.data)
+          || request.resource.data.clearedAt == request.time
+        );
+
+        allow update: if isOwner(uid)
+        && validPrefs()
+        && (
+          !('clearedAt' in request.resource.data.diff(resource.data).affectedKeys())
+          || request.resource.data.clearedAt == request.time
+        );
+      }
     }
 
 

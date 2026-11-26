@@ -30,7 +30,7 @@ Security-rules tests (`tests/firestore/*.cjs`) and `functions/supportPairing.int
 
 ```
 cd tests/firestore && npm install
-firebase emulators:exec --config firebase.rules-test.json --only firestore,storage "node --test tests/firestore/messaging.rules.test.cjs"
+firebase emulators:exec --project demo-deals-rules --config firebase.rules-test.json --only firestore,storage "node --test tests/firestore/messaging.rules.test.cjs"
 ```
 
 `functions/package.json` has no test script, and the one in `tests/firestore/package.json` is a placeholder that exits 1, so call `node --test` directly.
@@ -39,7 +39,7 @@ Test-running notes:
 - **Run rules files one at a time** (one `emulators:exec` per file), or pass `--test-concurrency=1` when running them all. Every file clears the emulator database in `beforeEach`, so parallel files wipe each other's data and fail at random.
 - The emulator needs **Java on the PATH**. In Git Bash: `export PATH="/c/Program Files/Android/Android Studio/jbr/bin:$PATH"`.
 - Run the functions unit tests as `node --test *.test.js` inside `functions/`. A bare `node --test` also picks up `supportPairing.integration.test.cjs`, which fails without the emulator.
-- 11 failures in the two `*.storage.test.cjs` files are pre-existing (a `storage.rules` null-value error at line 99). Don't treat them as regressions.
+- Always pass `--project demo-deals-rules`. The tests seed data under that project ID. Without the flag the emulator runs as `dealsapp-40972` from `.firebaserc`, so the Storage rules' `firestore.get` finds no `supportLinks` doc, and the upload/download tests in `*.storage.test.cjs` fail with a `storage.rules` line 99 null-value error.
 - The tests inside the `vm` sandbox return objects from another realm, so compare them as JSON (`JSON.parse(JSON.stringify(x))`) before calling `deepEqual`.
 
 ## Git workflow
