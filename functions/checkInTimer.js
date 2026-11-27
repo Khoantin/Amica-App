@@ -4,6 +4,7 @@ const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore"
 const logger = require("firebase-functions/logger");
 const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead} = require("./emergencyEvents");
 const {pushToRecipients, pushToUser} = require("./emergencyPush");
+const {sweepLocationShares} = require("./locationShares");
 
 // Check-on-me timer: one per account, in checkInTimers/{uid}. Written only
 // here; the owner can read it. nextActionAt is when the sweep looks at it next.
@@ -335,14 +336,21 @@ async function handleTimer(uid) {
 }
 
 // shortcut: 100 timers a minute, oldest first; page through them if that's ever not enough.
+// Also ends live location shares (locationShares.js), so they need no job of their own.
 exports.sweepCheckInTimers = onSchedule(
   {schedule: "* * * * *", region: "us-central1", maxInstances: 1, timeoutSeconds: 60, memory: "256MiB"},
   async () => {
-    const due = await getFirestore().collection("checkInTimers")
-      .where("nextActionAt", "<=", Timestamp.fromMillis(Date.now()))
-      .orderBy("nextActionAt").limit(SWEEP_LIMIT).get();
-    // One timer's failure never stops the others; the next sweep tries it again.
-    await Promise.all(due.docs.map((doc) => handleTimer(doc.id).catch((error) =>
-      logger.error("Check-in timer sweep failed.", {code: String(error?.code || "unknown")}))));
+    const shares = sweepLocationShares().catch((error) =>
+      logger.error("Location share sweep failed.", {code: String(error?.code || "unknown")}));
+    try {
+      const due = await getFirestore().collection("checkInTimers")
+        .where("nextActionAt", "<=", Timestamp.fromMillis(Date.now()))
+        .orderBy("nextActionAt").limit(SWEEP_LIMIT).get();
+      // One timer's failure never stops the others; the next sweep tries it again.
+      await Promise.all(due.docs.map((doc) => handleTimer(doc.id).catch((error) =>
+        logger.error("Check-in timer sweep failed.", {code: String(error?.code || "unknown")}))));
+    } finally {
+      await shares;
+    }
   }
 );
