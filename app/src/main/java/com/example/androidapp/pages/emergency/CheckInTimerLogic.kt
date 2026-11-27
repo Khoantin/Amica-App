@@ -76,6 +76,8 @@ data class LocalTimer(
     /** The texts were started, or it was decided not to send them. */
     val textsDone: Boolean = false,
     val textsStarted: Boolean = false,
+    /** "I'm safe" or Extend was pressed during a duress session: the server fires instead of ending it. */
+    val duress: Boolean = false,
     /** The fired alert was offered to the Send screen. */
     val adopted: Boolean = false
 ) {
