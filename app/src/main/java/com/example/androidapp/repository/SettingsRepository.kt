@@ -109,6 +109,7 @@ class SettingsRepository(context: Context? = null) {
     fun updateDisguiseMode(enabled: Boolean) {
         userSettings = userSettings.copy(disguiseEnabled = enabled)
         saveSettingsToPrefs(userSettings)
+        dropDuressIfNeverAsked()
     }
 
     fun getCoverAppType(): String {
@@ -135,7 +136,20 @@ class SettingsRepository(context: Context? = null) {
         prefs?.edit()
             ?.putBoolean("extreme_privacy_enabled", enabled)
             ?.apply()
+        dropDuressIfNeverAsked()
     }
+
+    /**
+     * With Disguise and Extreme Privacy both off, opening the app never asks
+     * for the passcode, so a duress code could never be typed: it's turned off.
+     */
+    private fun dropDuressIfNeverAsked() {
+        val context = appContext ?: return
+        if (!userSettings.disguiseEnabled && !isExtremePrivacyEnabled()) LocalPasswordRepository.clearDuress(context)
+    }
+
+    /** Whether the duress passcode can be used: the app asks for the passcode when opened. */
+    fun asksForPasscodeOnOpen(): Boolean = getSettings().disguiseEnabled || isExtremePrivacyEnabled()
 
     fun updateEmailNotifications(enabled: Boolean) {
         userSettings = userSettings.copy(emailNotificationsEnabled = enabled)
@@ -146,6 +160,8 @@ class SettingsRepository(context: Context? = null) {
         if (newPasscode.isBlank()) return
         userSettings = userSettings.copy(disguisePasscodeConfigured = true)
         saveSettingsToPrefs(userSettings)
+        // The new code might be one digit from the duress code, which only its hash shows.
+        appContext?.let { LocalPasswordRepository.clearDuress(it) }
     }
 
     fun getUploadedDocuments(): List<UserDocument> {

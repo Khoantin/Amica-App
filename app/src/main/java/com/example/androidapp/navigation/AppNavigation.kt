@@ -24,6 +24,7 @@ import com.example.androidapp.pages.resources.ResourcesScreen
 import com.example.androidapp.pages.documents.DocumentSharingPage
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import com.example.androidapp.security.voice.VoiceSafetyViewModel
+import com.example.androidapp.pages.emergency.DuressSession
 import androidx.compose.ui.Modifier
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -130,11 +131,13 @@ private suspend fun safeSignOut(appContext: Context) {
     try {
         com.example.androidapp.pages.notes.NotesViewModel.clearLocalNotesCache(appContext)
         LocalPasswordRepository(appContext).clearPassword()
+        LocalPasswordRepository.clearDuress(appContext)
         appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()
         PushRegistration.unregisterBeforeSignOut()
     } finally {
         CheckInTimers.clear(appContext)
+        DuressSession.end()
         AuthRepository().logout()
     }
 }
@@ -234,6 +237,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
     val performQuickExit: () -> Unit = {
         inactivityTimer?.setMonitoring(false)
+        // Locked: the next unlock decides again what's shown.
+        DuressSession.end()
 
         // Keep the cover visible even when Disguise is disabled.
         forceWeatherCover = true
@@ -692,7 +697,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     WeatherAppViewModel(
                                         LocalPasswordRepository(
                                             appContext
-                                        )
+                                        ),
+                                        LocalPasswordRepository.duress(appContext)
                                     )
                                 }
                             }
@@ -712,7 +718,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         isUnlocked,
                         needsPasscode
                     ) {
-
                         val signedIn =
                             AuthRepository().currentUser != null
 
@@ -746,6 +751,13 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     inclusive = true
                                 }
                             }
+                        }
+
+                        // Opens exactly as for the real code. The session starts before the next
+                        // screen is drawn; the alert's work runs in the background after that.
+                        if (isUnlocked) {
+                            if (passcodeViewModel.unlockedWithDuress.value) hiddenTrigger.duressUnlock()
+                            else DuressSession.end()
                         }
                     }
 
@@ -1091,6 +1103,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                                         // Match the existing account-settings sign-out.
                                         LocalPasswordRepository(appContext).clearPassword()
+                                        LocalPasswordRepository.clearDuress(appContext)
 
                                         appContext
                                             .getSharedPreferences(

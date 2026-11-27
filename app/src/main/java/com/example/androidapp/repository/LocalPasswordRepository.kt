@@ -12,12 +12,16 @@ import javax.crypto.spec.PBEKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Stores the DISGUISE passcode (the weather-app lock) on this device only.
-// It is never sent to Firebase. We keep a salted hash, never the passcode itself.
-class LocalPasswordRepository(context: Context) : PasswordRepository {
+// Stores the DISGUISE passcode (the weather-app lock) on this device only, or
+// with [prefsName] = DURESS_PREFS the duress passcode. Never sent to Firebase.
+// We keep a salted hash, never the passcode itself.
+class LocalPasswordRepository(
+    context: Context,
+    prefsName: String = REAL_PREFS
+) : PasswordRepository {
 
     private val prefs = context.applicationContext
-        .getSharedPreferences("disguise_passcode", Context.MODE_PRIVATE)
+        .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     override suspend fun savePassword(password: String) {
         withContext(Dispatchers.Default) {
@@ -35,6 +39,8 @@ class LocalPasswordRepository(context: Context) : PasswordRepository {
             val saltText = prefs.getString(KEY_SALT, null)
             val hashText = prefs.getString(KEY_HASH, null)
             if (saltText == null || hashText == null) {
+                // Hashed anyway, so a missing code takes as long as a wrong one.
+                hash(password, NO_CODE_SALT)
                 return@withContext false
             }
             val salt = Base64.decode(saltText, Base64.NO_WRAP)
@@ -73,12 +79,23 @@ class LocalPasswordRepository(context: Context) : PasswordRepository {
             .encoded
     }
 
-    private companion object {
-        const val KEY_SALT = "salt"
-        const val KEY_HASH = "hash"
-        const val KEY_FAILED_ATTEMPTS = "failed_attempts"
-        const val SALT_BYTES = 16
-        const val ITERATIONS = 120_000
-        const val KEY_BITS = 256
+    companion object {
+        const val REAL_PREFS = "disguise_passcode"
+        const val DURESS_PREFS = "duress_passcode"
+
+        fun duress(context: Context) = LocalPasswordRepository(context, DURESS_PREFS)
+
+        /** For callers that can't suspend. */
+        fun clearDuress(context: Context) {
+            context.applicationContext.getSharedPreferences(DURESS_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+
+        private val NO_CODE_SALT = ByteArray(16)
+        private const val KEY_SALT = "salt"
+        private const val KEY_HASH = "hash"
+        private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+        private const val SALT_BYTES = 16
+        private const val ITERATIONS = 120_000
+        private const val KEY_BITS = 256
     }
 }

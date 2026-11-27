@@ -2,6 +2,8 @@ package com.example.androidapp.pages.weather
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.androidapp.pages.emergency.DuressLogic
+import com.example.androidapp.pages.emergency.UnlockResult
 import com.example.androidapp.repository.PasswordRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,7 +13,8 @@ import kotlinx.coroutines.launch
 const val PASSCODE_LENGTH = 4
 
 class WeatherAppViewModel(
-    private val passwordRepository: PasswordRepository
+    private val passwordRepository: PasswordRepository,
+    private val duressRepository: PasswordRepository
 ) : ViewModel() {
 
     private val _passcode = MutableStateFlow("")
@@ -19,6 +22,10 @@ class WeatherAppViewModel(
 
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
+
+    // Set together with isUnlocked; nothing on screen differs.
+    private val _unlockedWithDuress = MutableStateFlow(false)
+    val unlockedWithDuress: StateFlow<Boolean> = _unlockedWithDuress.asStateFlow()
 
     private val _passcodeError = MutableStateFlow(false)
     val passcodeError: StateFlow<Boolean> = _passcodeError.asStateFlow()
@@ -50,13 +57,15 @@ class WeatherAppViewModel(
 
     fun checkPasscode() {
         viewModelScope.launch {
-            val isCorrect =
-                passwordRepository.verifyPassword(_passcode.value)
+            // Both codes are hashed every time, so the duress code takes as long as the real one.
+            val result = DuressLogic.check(_passcode.value, passwordRepository, duressRepository)
+            val isCorrect = result != UnlockResult.WRONG
 
+            _unlockedWithDuress.value = result == UnlockResult.DURESS
             _isUnlocked.value = isCorrect
             _passcodeError.value = !isCorrect
 
-            // Clear the dots after a wrong attempt so the user can retype.
+            // Clear the dots after a wrong attempt so the user can retype. A duress code isn't a failed attempt.
             if (!isCorrect) {
                 passwordRepository.logFailedAttempt()
                 _passcode.value = ""
