@@ -48,7 +48,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
-import com.example.androidapp.ui.theme.AmicaCoral
 import com.example.androidapp.ui.theme.AmicaCoralDark
 import com.example.androidapp.ui.theme.AmicaInk
 import com.example.androidapp.ui.theme.AmicaMutedInk
@@ -104,7 +103,7 @@ fun AmicaTextField(
         minLines = minLines,
         maxLines = maxLines,
         textStyle = AmicaText.Input,
-        cursorBrush = SolidColor(AmicaCoral),
+        cursorBrush = SolidColor(AmicaTeal),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         visualTransformation = when {
