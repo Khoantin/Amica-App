@@ -12,6 +12,7 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.androidapp.pages.emergency.DuressSession
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
 import com.example.androidapp.pages.emergency.OnceClaims
 import com.example.androidapp.pages.emergency.SmsContactStatus
@@ -203,6 +204,8 @@ object EmergencySmsSender {
 
     /** Sends the "I'm okay" follow-up to the alert's texted contacts. */
     fun sendOkay(context: Context, alertKey: String, recipients: List<SmsContactStatus>) {
+        // During a duress session it only looks sent; nothing is texted or saved.
+        if (DuressSession.active) return DuressSession.pretendOkay(alertKey)
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val text = EmergencySmsLogic.OKAY_TEXT

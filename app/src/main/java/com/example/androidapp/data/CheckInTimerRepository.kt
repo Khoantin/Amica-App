@@ -30,8 +30,9 @@ class CheckInTimerRepository(
         location?.let { put("location", it.toMap()) }
     })
 
-    suspend fun checkIn(uid: String, timerId: String): TimerReply =
-        call(uid, "confirmCheckIn", mapOf("timerId" to timerId))
+    /** [duress]: fire the alert now instead of ending the timer. */
+    suspend fun checkIn(uid: String, timerId: String, duress: Boolean = false): TimerReply =
+        call(uid, "confirmCheckIn", if (duress) mapOf("timerId" to timerId, "duress" to true) else mapOf("timerId" to timerId))
 
     suspend fun extend(uid: String, timerId: String, expectedEndsAtMillis: Long, addMinutes: Int): TimerReply =
         call(uid, "extendCheckInTimer", mapOf(

@@ -28,6 +28,10 @@ open class DuressSessionState {
 
     /** What an Extend during the session shows instead of the timer it ended. */
     var shownTimer: LocalTimer? = null
+        set(value) {
+            field = value
+            revision.value++
+        }
 
     private val cancelled = mutableSetOf<String>()
     private val okay = mutableSetOf<String>()
