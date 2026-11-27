@@ -42,6 +42,7 @@ import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.components.AmicaTextButton
 import com.example.androidapp.ui.components.AmicaTextField
 import com.example.androidapp.ui.components.AmicaTitle
+import com.example.androidapp.ui.theme.AmicaBurntOrange
 import com.example.androidapp.ui.theme.AmicaCream
 import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -607,7 +608,7 @@ private fun ResourceResultCard(
     ) {
         if (resource.isDemo) {
             DemoChip()
-            Text("DEMO — fictional resource", style = AmicaText.Label)
+            Text("Demo · fictional resource", style = AmicaText.Label)
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -685,8 +686,8 @@ private fun ResourceDetails(
         if (resource.isDemo) {
             DemoChip()
             Text(
-                "FICTIONAL DEMO — not a real service.",
-                style = MaterialTheme.typography.labelLarge
+                "Demo · not a real service",
+                style = AmicaText.Label
             )
         }
 
@@ -704,7 +705,7 @@ private fun ResourceDetails(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (resource.isDemo) {
-                    "What happens next? — example only"
+                    "What happens next? · Example only"
                 } else {
                     "What happens next?"
                 },
@@ -801,7 +802,7 @@ private fun ResourceDetails(
 
             Text(
                 "Your opening message stays on this page. It is not passed to the website or dialler.",
-                style = MaterialTheme.typography.bodySmall
+                style = AmicaText.Caption
             )
         }
 
@@ -925,7 +926,7 @@ private fun ResourceContactActions(
             }
         }
 
-        launchError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        launchError?.let { Text(it, style = AmicaText.Subtitle, color = AmicaBurntOrange) }
     }
 }
 

@@ -200,7 +200,7 @@ private fun HotlinesError(
 ) {
     Text(
         message,
-        color = MaterialTheme.colorScheme.error
+        color = AmicaBurntOrange
     )
     AmicaTextButton(onClick = onRetry) {
         Text("Retry")
@@ -248,7 +248,7 @@ private fun HotlineEditor(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = AmicaText.CardTitle)
 
             AmicaTextField(
                 value = name,
@@ -287,7 +287,7 @@ private fun HotlineEditor(
             )
 
             error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error)
+                Text(it, color = AmicaBurntOrange)
             }
 
             if (saving) {
@@ -391,7 +391,7 @@ private fun SavedHotlineCard(
             ) {
                 Text(
                     hotline.name,
-                    style = MaterialTheme.typography.titleMedium
+                    style = AmicaText.CardTitle
                 )
 
                 Text(hotline.phoneNumber)
@@ -570,7 +570,7 @@ private fun SavedHotlineCard(
                 actionError?.let {
                     Text(
                         it,
-                        color = MaterialTheme.colorScheme.error
+                        color = AmicaBurntOrange
                     )
                 }
             }
