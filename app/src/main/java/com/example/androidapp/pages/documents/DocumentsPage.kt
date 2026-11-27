@@ -19,11 +19,9 @@ import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +47,7 @@ import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.ui.components.AmicaDialog
 import com.example.androidapp.ui.components.AmicaIconBlock
+import com.example.androidapp.ui.components.AmicaLoading
 import com.example.androidapp.ui.components.AmicaPrimaryButton
 import com.example.androidapp.ui.components.AmicaScreen
 import com.example.androidapp.ui.components.AmicaSecondaryButton
@@ -176,12 +175,6 @@ private fun EarlierUploadsContent(
             enabled = !isUploading
         ) {
             if (isUploading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text("Uploading…")
             } else {
                 Icon(
@@ -192,6 +185,10 @@ private fun EarlierUploadsContent(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Select file")
             }
+        }
+
+        if (isUploading) {
+            AmicaLoading(text = "Uploading your file…")
         }
     }
 
@@ -226,12 +223,12 @@ private fun EarlierUploadsContent(
     }
 }
 
-/** Same red text the page already used for errors. */
+/** Error text in the same burnt orange the Documents cards use for errors. */
 @Composable
 private fun InlineError(text: String) {
     Text(
         text = text,
-        color = MaterialTheme.colorScheme.error,
+        color = AmicaBurntOrange,
         style = AmicaText.Subtitle,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     )
