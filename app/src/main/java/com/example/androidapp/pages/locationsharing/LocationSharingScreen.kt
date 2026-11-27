@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 
 import android.Manifest
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +42,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocationSharingScreen(
     onBackClick: () -> Unit,
@@ -90,6 +96,13 @@ fun LocationSharingScreen(
                 viewModel
                     .locationPermissionDenied()
             }
+        }
+
+
+    val notificationLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            onPermissionRequestActiveChange(false)
+            viewModel.startSharing()
         }
 
 
@@ -590,6 +603,27 @@ fun LocationSharingScreen(
                 fontWeight =
                     FontWeight.SemiBold
             )
+            Text(
+                text = state.expiresAtMillis?.let { "Stops automatically at ${clockTime(it)}." }
+                    ?: "Shares until you stop it.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = "It keeps going with the screen off and on the weather screen. Stopping deletes your " +
+                        "location and trail straight away.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (state.expiresAtMillis != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    LiveLocationLogic.ADD_TIME_MINUTES.forEach { minutes ->
+                        OutlinedButton(
+                            onClick = { viewModel.addTime(minutes) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("+${durationLabel(minutes)}") }
+                    }
+                }
+            }
 
 
             Spacer(
@@ -650,11 +684,31 @@ fun LocationSharingScreen(
             )
 
 
+            Text("Share for", fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(vertical = 8.dp)
+            ) {
+                LiveLocationLogic.DURATIONS.forEach { minutes ->
+                    FilterChip(
+                        selected = state.durationMinutes == minutes,
+                        onClick = { viewModel.chooseDuration(minutes) },
+                        label = { Text(durationLabel(minutes)) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                }
+            }
+
             Button(
                 onClick = {
-
-                    viewModel
-                        .startSharing()
+                    // Optional: without it the service still runs, its notification just isn't shown.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        onPermissionRequestActiveChange(true)
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else viewModel.startSharing()
                 },
 
                 enabled =
@@ -739,3 +793,13 @@ fun LocationSharingScreen(
         )
     }
 }
+
+
+private fun durationLabel(minutes: Int?): String = when {
+    minutes == null -> "Until I stop"
+    minutes < 60 -> "$minutes min"
+    else -> "${minutes / 60} h"
+}
+
+private fun clockTime(millis: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(millis))

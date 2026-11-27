@@ -131,6 +131,13 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Live location: keeps sharing with the screen off and on the cover. Not exported. -->
+        <service
+            android:name=".pages.locationsharing.LocationShareService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
+
         <service
             android:name=".security.voice.VoiceLocationService"
             android:exported="false"

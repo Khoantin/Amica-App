@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.example.androidapp.data.CheckInTimerRepository
 import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.pages.locationsharing.LiveShares
 import com.example.androidapp.data.EmergencyAlertRepository
 import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencyLocationFix
@@ -460,6 +461,18 @@ class CheckInAlarmReceiver : BroadcastReceiver() {
  */
 class CheckInBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            // A live share running before the restart or update has stopped: end it.
+            val app = context.applicationContext
+            val pending = goAsync()
+            CheckInTimers.launch {
+                try {
+                    LiveShares.reconcile(app)
+                } finally {
+                    pending.finish()
+                }
+            }
+        }
         if (intent.action != Intent.ACTION_TIME_CHANGED) {
             // The alarms themselves ask the server; nothing here needs a connection.
             CheckInTimers.schedule(context)

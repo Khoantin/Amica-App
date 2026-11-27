@@ -1,245 +1,107 @@
 package com.example.androidapp.data
 
+import com.example.androidapp.pages.locationsharing.LiveFix
+import com.example.androidapp.pages.locationsharing.TrailPoint
+import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.functions.FirebaseFunctions
+import kotlinx.coroutines.tasks.await
+import java.util.Date
 
+/** A share the server started. */
+data class StartedShare(val shareId: String, val startedAtMillis: Long, val expiresAtMillis: Long?)
 
+/**
+ * Live location. Starting goes through startLocationShare, which picks the
+ * recipients. Positions, Add time and Stop are written here directly; the
+ * rules check them.
+ */
 class LocationSharingRepository(
-    private val db: FirebaseFirestore =
-        FirebaseFirestore.getInstance()
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance("us-central1")
 ) {
-
     private fun settingsDocument(uid: String) =
-        db.collection("users")
-            .document(uid)
-            .collection("locationSharing")
-            .document("settings")
+        db.collection("users").document(uid).collection("locationSharing").document("settings")
 
+    fun shareDocument(uid: String) = db.collection("locationShares").document(uid)
 
-    private fun liveShareDocument(uid: String) =
-        db.collection("locationShares")
-            .document(uid)
+    // ---------------- contact selection ----------------
 
-
-    // ---------------------------------------------------------
-    // SAVE CONTACT SELECTION
-    // ---------------------------------------------------------
-
-    fun saveSelectedContacts(
-        uid: String,
-        contactIds: List<String>,
-        onResult: (Result<Unit>) -> Unit
-    ) {
-
-        val data =
-            mapOf(
-                "selectedContactIds" to contactIds
-            )
-
-
-        settingsDocument(uid)
-            .set(
-                data,
-                SetOptions.merge()
-            )
-            .addOnSuccessListener {
-
-                onResult(
-                    Result.success(Unit)
-                )
-            }
-            .addOnFailureListener { exception ->
-
-                onResult(
-                    Result.failure(exception)
-                )
-            }
+    fun saveSelectedContacts(uid: String, contactIds: List<String>, onResult: (Result<Unit>) -> Unit) {
+        settingsDocument(uid).set(mapOf("selectedContactIds" to contactIds), SetOptions.merge())
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
-
-    // ---------------------------------------------------------
-    // LOAD CONTACT SELECTION
-    // ---------------------------------------------------------
-
-    fun getSelectedContacts(
-        uid: String,
-        onResult: (Result<List<String>>) -> Unit
-    ) {
-
-        settingsDocument(uid)
-            .get()
+    fun getSelectedContacts(uid: String, onResult: (Result<List<String>>) -> Unit) {
+        settingsDocument(uid).get()
             .addOnSuccessListener { snapshot ->
-
-                val ids =
-                    snapshot.get(
-                        "selectedContactIds"
-                    ) as? List<*>
-
-
-                val contactIds =
-                    ids
-                        ?.filterIsInstance<String>()
-                        ?: emptyList()
-
-
-                onResult(
-                    Result.success(
-                        contactIds
-                    )
-                )
+                onResult(Result.success((snapshot.get("selectedContactIds") as? List<*>)?.filterIsInstance<String>().orEmpty()))
             }
-            .addOnFailureListener { exception ->
-
-                onResult(
-                    Result.failure(exception)
-                )
-            }
+            .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
+    // ---------------- sharing ----------------
 
-    // ---------------------------------------------------------
-    // START LOCATION SHARING
-    // ---------------------------------------------------------
-
-    fun startLocationShare(
-        uid: String,
-        ownerDisplayName: String,
-        selectedContactIds: List<String>,
-        recipientIds: List<String>,
-        latitude: Double,
-        longitude: Double,
-        onResult: (Result<Unit>) -> Unit
-    ) {
-
-        val data =
-            hashMapOf<String, Any>(
-                "ownerId" to uid,
-                "ownerDisplayName" to ownerDisplayName,
-                "selectedContactIds" to selectedContactIds,
-                "recipientIds" to recipientIds,
-                "latitude" to latitude,
-                "longitude" to longitude,
-                "active" to true,
-                "startedAt" to
-                        FieldValue.serverTimestamp(),
-                "updatedAt" to
-                        FieldValue.serverTimestamp()
-            )
-
-
-        liveShareDocument(uid)
-            .set(data)
-            .addOnSuccessListener {
-
-                onResult(
-                    Result.success(Unit)
-                )
-            }
-            .addOnFailureListener { exception ->
-
-                onResult(
-                    Result.failure(exception)
-                )
-            }
+    /** Starts (or restarts) the share. [durationMinutes] null means until stopped. */
+    suspend fun start(uid: String, contactIds: List<String>, durationMinutes: Int?, first: LiveFix?): StartedShare {
+        check(auth.currentUser?.uid == uid) { "Please sign in again." }
+        val data = buildMap<String, Any> {
+            put("contactIds", contactIds)
+            durationMinutes?.let { put("durationMinutes", it) }
+            first?.let { put("location", fixMap(it)) }
+        }
+        val reply = functions.getHttpsCallable("startLocationShare").call(data).await().data as? Map<*, *>
+            ?: error("Invalid response.")
+        check(auth.currentUser?.uid == uid) { "Your account changed." }
+        return StartedShare(
+            shareId = reply["shareId"] as? String ?: error("Missing share."),
+            startedAtMillis = (reply["startedAtMillis"] as? Number)?.toLong() ?: error("Missing start."),
+            expiresAtMillis = (reply["expiresAtMillis"] as? Number)?.toLong()
+        )
     }
 
+    /** One position. Queued while offline; the rules refuse it once the share has ended or been replaced. */
+    fun writePosition(
+        uid: String, shareId: String, fix: LiveFix, batteryPercent: Int?, charging: Boolean, batteryLow: Boolean,
+        trail: List<TrailPoint>
+    ): Task<Void> = shareDocument(uid).update(
+        mapOf(
+            "shareId" to shareId,
+            "lat" to fix.lat,
+            "lng" to fix.lng,
+            "accuracyM" to fix.accuracyM.toDouble(),
+            "speedMps" to fix.speedMps?.toDouble(),
+            "bearingDeg" to fix.bearingDeg?.toDouble(),
+            "fixAt" to Timestamp(Date(fix.fixAtMillis)),
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "batteryPct" to batteryPercent,
+            "charging" to charging,
+            "batteryLow" to batteryLow,
+            "trail" to trail.map { mapOf("lat" to it.lat, "lng" to it.lng, "t" to it.atMillis) }
+        )
+    )
 
-    // ---------------------------------------------------------
-    // UPDATE LIVE LOCATION
-    // ---------------------------------------------------------
-
-    fun updateLiveLocation(
-        uid: String,
-        latitude: Double,
-        longitude: Double,
-        onResult: (Result<Unit>) -> Unit
-    ) {
-
-        liveShareDocument(uid)
-            .update(
-                mapOf(
-                    "latitude" to latitude,
-                    "longitude" to longitude,
-                    "updatedAt" to
-                            FieldValue.serverTimestamp()
-                )
-            )
-            .addOnSuccessListener {
-
-                onResult(
-                    Result.success(Unit)
-                )
-            }
-            .addOnFailureListener { exception ->
-
-                onResult(
-                    Result.failure(exception)
-                )
-            }
+    suspend fun addTime(uid: String, expiresAtMillis: Long) {
+        shareDocument(uid).update(
+            mapOf("expiresAt" to Timestamp(Date(expiresAtMillis)), "updatedAt" to FieldValue.serverTimestamp())
+        ).await()
     }
 
+    /** Stopping deletes everything: the position, the trail and who it was shared with. */
+    fun end(uid: String): Task<Void> = shareDocument(uid).delete()
 
-    // ---------------------------------------------------------
-    // STOP LOCATION SHARING
-    // ---------------------------------------------------------
-
-    fun stopLocationShare(
-        uid: String,
-        onResult: (Result<Unit>) -> Unit
-    ) {
-
-        liveShareDocument(uid)
-            .update(
-                mapOf(
-                    "active" to false,
-                    "updatedAt" to
-                            FieldValue.serverTimestamp()
-                )
-            )
-            .addOnSuccessListener {
-
-                onResult(
-                    Result.success(Unit)
-                )
-            }
-            .addOnFailureListener { exception ->
-
-                onResult(
-                    Result.failure(exception)
-                )
-            }
-    }
-
-
-    // ---------------------------------------------------------
-    // CHECK CURRENT SHARING STATUS
-    // ---------------------------------------------------------
-
-    fun getSharingStatus(
-        uid: String,
-        onResult: (Result<Boolean>) -> Unit
-    ) {
-
-        liveShareDocument(uid)
-            .get()
-            .addOnSuccessListener { snapshot ->
-
-                val active =
-                    snapshot.getBoolean(
-                        "active"
-                    ) ?: false
-
-
-                onResult(
-                    Result.success(active)
-                )
-            }
-            .addOnFailureListener { exception ->
-
-                onResult(
-                    Result.failure(exception)
-                )
-            }
+    private fun fixMap(fix: LiveFix) = buildMap<String, Any> {
+        put("lat", fix.lat)
+        put("lng", fix.lng)
+        put("accuracyM", fix.accuracyM.toDouble())
+        fix.speedMps?.let { put("speedMps", it.toDouble()) }
+        fix.bearingDeg?.let { put("bearingDeg", it.toDouble()) }
+        put("fixAtMillis", fix.fixAtMillis)
     }
 }

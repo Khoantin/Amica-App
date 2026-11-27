@@ -9,6 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
+import androidx.lifecycle.lifecycleScope
+import com.example.androidapp.pages.locationsharing.LiveShares
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.navigation.AppNavigation
 import com.example.androidapp.notifications.PendingInboxRequest
@@ -21,6 +25,14 @@ import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.example.androidapp.utils.CoverAppManager
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        /** On the live-location notification: it always opens the cover, never the sharing screen. */
+        const val EXTRA_OPEN_COVER = "open_cover"
+
+        /** Set by a tap on that notification; navigation runs Quick Exit and clears it. */
+        val coverRequested = MutableStateFlow(false)
+    }
 
     private var screenshotMonitor: ScreenshotMonitor? = null
     private val inactivityTimer = PrivacyInactivityTimer()
@@ -37,6 +49,8 @@ class MainActivity : ComponentActivity() {
         WeatherNotifications.ensureChannels(this)
         // Not on recreation: the extra is still on the original intent.
         if (savedInstanceState == null) handleNotificationTap(intent)
+        // A live share cut off by the process dying or a restart mustn't stay LIVE.
+        lifecycleScope.launch { LiveShares.reconcile(applicationContext) }
 
         enableEdgeToEdge()
 
@@ -57,6 +71,10 @@ class MainActivity : ComponentActivity() {
     // A tapped weather notification asks for the inbox or the timer after unlock.
     // The app still opens normally: cover, then passcode.
     private fun handleNotificationTap(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_COVER, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_COVER)
+            coverRequested.value = true
+        }
         if (intent?.getBooleanExtra(WeatherNotifications.EXTRA_OPEN_UPDATES, false) == true) {
             intent.removeExtra(WeatherNotifications.EXTRA_OPEN_UPDATES)
             PendingInboxRequest.request()
