@@ -84,8 +84,9 @@ class IncomingLocationSharingViewModel :
 
                             uiState =
                                 uiState.copy(
+                                    // A share that ends is deleted; it stays here as "Sharing ended".
                                     shares =
-                                        shares,
+                                        IncomingShareLogic.withEnded(uiState.shares, shares),
 
                                     isLoading =
                                         false,

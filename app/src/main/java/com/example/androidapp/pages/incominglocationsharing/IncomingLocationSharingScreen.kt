@@ -11,6 +11,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
+import com.example.androidapp.pages.locationsharing.LiveLocationLogic
+import com.example.androidapp.pages.locationsharing.ShareStatus
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -339,6 +349,12 @@ private fun LiveLocationShareCard(
                 "User"
             }
 
+    // Ended, or nothing to show yet: no map, and nothing left of where they were.
+    if (share.ended || !share.hasPosition) {
+        NoPositionCard(share, senderName)
+        return
+    }
+
 
     val location =
         LatLng(
@@ -555,71 +571,7 @@ private fun LiveLocationShareCard(
                 }
 
 
-                Surface(
-                    shape =
-                        RoundedCornerShape(
-                            50.dp
-                        ),
-
-                    color =
-                        Color(
-                            0xFFE7F6EC
-                        )
-                ) {
-
-                    Row(
-                        modifier =
-                            Modifier.padding(
-                                horizontal = 11.dp,
-                                vertical = 7.dp
-                            ),
-
-                        verticalAlignment =
-                            Alignment.CenterVertically
-                    ) {
-
-                        Box(
-                            modifier =
-                                Modifier
-                                    .clip(
-                                        CircleShape
-                                    )
-                                    .background(
-                                        Color(
-                                            0xFF1F9D55
-                                        )
-                                    )
-                                    .padding(
-                                        4.dp
-                                    )
-                        )
-
-
-                        Spacer(
-                            modifier =
-                                Modifier.padding(
-                                    horizontal = 3.dp
-                                )
-                        )
-
-
-                        Text(
-                            text =
-                                "LIVE",
-
-                            fontSize =
-                                12.sp,
-
-                            fontWeight =
-                                FontWeight.Bold,
-
-                            color =
-                                Color(
-                                    0xFF14783F
-                                )
-                        )
-                    }
-                }
+                ShareStatusChip(share)
             }
 
 
@@ -928,6 +880,76 @@ private fun LiveLocationShareCard(
                     )
                 }
             }
+        }
+    }
+}
+
+/** This phone's clock, ticking so ages stay current on screen. */
+@Composable
+private fun rememberTicker(): Pair<Long, Long> {
+    var now by remember { mutableStateOf(System.currentTimeMillis() to android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(5_000L)
+            now = System.currentTimeMillis() to android.os.SystemClock.elapsedRealtime()
+        }
+    }
+    return now
+}
+
+/** LIVE (green, pulsing) under 2 minutes, then amber "Last seen", then grey "Sharing ended". */
+@Composable
+private fun ShareStatusChip(share: IncomingLocationShare) {
+    val (now, elapsed) = rememberTicker()
+    val status = LiveLocationLogic.status(share.updatedAt?.toDate()?.time, now, elapsed - share.receivedAtElapsed, share.ended)
+    val age = maxOf(share.updatedAt?.toDate()?.time?.let { now - it } ?: 0L, elapsed - share.receivedAtElapsed)
+    val (label, background, foreground) = when (status) {
+        ShareStatus.LIVE -> Triple("LIVE", Color(0xFFE7F6EC), Color(0xFF14783F))
+        ShareStatus.LAST_SEEN -> Triple(LiveLocationLogic.lastSeenText(age), Color(0xFFFFF3D6), Color(0xFF8A5A00))
+        ShareStatus.ENDED -> Triple("Sharing ended", Color(0xFFEDEDED), Color(0xFF555555))
+    }
+    val pulse = rememberInfiniteTransition(label = "live").animateFloat(
+        initialValue = 1f, targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse"
+    )
+    Surface(shape = RoundedCornerShape(50.dp), color = background) {
+        Row(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .alpha(if (status == ShareStatus.LIVE) pulse.value else 1f)
+                    .clip(CircleShape)
+                    .background(foreground)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(text = label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = foreground)
+        }
+    }
+}
+
+@Composable
+private fun NoPositionCard(share: IncomingLocationShare, senderName: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(senderName, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (share.ended) "They stopped sharing, or it ended. Their location is no longer available."
+                    else "Waiting for their first location…",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            ShareStatusChip(share)
         }
     }
 }
