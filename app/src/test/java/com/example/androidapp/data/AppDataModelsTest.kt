@@ -39,18 +39,19 @@ class AppDataModelsTest {
         assertEquals("", share.ownerId)
         assertEquals(0.0, share.latitude, 0.0001)
         assertEquals(0.0, share.longitude, 0.0001)
-        assertFalse(share.active)
+        assertFalse(share.hasPosition)
+        assertFalse(share.ended)
 
         val customShare = IncomingLocationShare(
             ownerId = "user_123",
             latitude = 37.7749,
             longitude = -122.4194,
-            active = true
+            hasPosition = true
         )
         assertEquals("user_123", customShare.ownerId)
         assertEquals(37.7749, customShare.latitude, 0.0001)
         assertEquals(-122.4194, customShare.longitude, 0.0001)
-        assertTrue(customShare.active)
+        assertTrue(customShare.hasPosition)
     }
 
     @Test

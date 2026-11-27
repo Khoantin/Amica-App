@@ -42,7 +42,7 @@ data class LocationSharingUiState(
  * leaving this screen, the cover and the screen turning off don't stop it.
  */
 class LocationSharingViewModel(application: Application) : AndroidViewModel(application) {
-    private val app = application.applicationContext
+    private val app get() = getApplication<Application>()
     private val authRepository = AuthRepository()
     private val trustedContactRepository = TrustedContactRepository()
     private val locationSharingRepository = LocationSharingRepository()
