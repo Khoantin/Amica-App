@@ -88,3 +88,21 @@ private fun LocationHubPreview() {
         )
     }
 }
+
+@Preview(
+    name = "Location · large font",
+    showBackground = true,
+    widthDp = 412,
+    heightDp = 1200,
+    fontScale = 2f
+)
+@Composable
+private fun LocationHubLargeFontPreview() {
+    AndroidAppTheme {
+        LocationHubScreen(
+            onBackClick = {},
+            onShareLocationClick = {},
+            onSharedWithMeClick = {}
+        )
+    }
+}
