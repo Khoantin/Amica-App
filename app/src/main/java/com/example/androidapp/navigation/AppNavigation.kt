@@ -46,8 +46,8 @@ import com.example.androidapp.security.PrivacyLevel
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
 import android.app.Activity
 import android.content.Context
@@ -122,7 +122,6 @@ import com.example.androidapp.pages.staffmessaging.StaffInboxViewModel
 import com.example.androidapp.pages.staffmessaging.StaffThreadPage
 import com.example.androidapp.pages.staffmessaging.StaffThreadViewModel
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
 
 /**
  * Clears the local passcode and settings, removes this phone's push token
@@ -860,7 +859,10 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         mutableStateOf<String?>(null)
                     }
 
-                    LaunchedEffect(Unit) {
+                    // Bumped by "Try again" to re-run the same profile load.
+                    var loadAttempt by remember { mutableStateOf(0) }
+
+                    LaunchedEffect(loadAttempt) {
                         val uid = AuthRepository().currentUser?.uid
 
                         if (uid == null) {
@@ -883,7 +885,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     CheckInTimers.onAppOpen(context)
                                 }
                             }.onFailure {
-                                error = "Could not load your account."
+                                error = "We couldn't load your account. Check your connection and try again."
                             }
                         }
                     }
@@ -911,15 +913,36 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val roleHomeContext = LocalContext.current.applicationContext
                     var signingOut by remember { mutableStateOf(false) }
 
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                    com.example.androidapp.ui.components.AmicaScreen(
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
                     ) {
                         if (error != null) {
                             // Without a way out, a suspended account would stay signed in here.
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(error!!)
-                                Button(
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                com.example.androidapp.ui.components.AmicaTitle("Something went wrong")
+                                Text(
+                                    text = error!!,
+                                    style = com.example.androidapp.ui.components.AmicaText.Subtitle,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                                com.example.androidapp.ui.components.AmicaPrimaryButton(
+                                    text = "Try again",
+                                    onClick = {
+                                        error = null
+                                        profile = null
+                                        loadAttempt++
+                                    },
+                                    enabled = !signingOut,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 24.dp)
+                                )
+                                com.example.androidapp.ui.components.AmicaTextButton(
+                                    text = "Sign out",
                                     onClick = {
                                         signingOut = true
                                         roleHomeScope.launch {
@@ -934,11 +957,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                         }
                                     },
                                     enabled = !signingOut,
-                                    modifier = Modifier.padding(top = 16.dp)
-                                ) { Text("Sign out") }
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
                             }
                         } else {
-                            CircularProgressIndicator()
+                            com.example.androidapp.ui.components.AmicaLoading()
                         }
                     }
                 }
