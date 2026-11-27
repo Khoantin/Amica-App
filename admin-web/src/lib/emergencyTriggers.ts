@@ -5,6 +5,7 @@ export type TriggerCounts = {
   voice_duress?: number;
   cover_gesture?: number;
   check_in_timer?: number;
+  duress_passcode?: number;
 };
 
 export type TriggerSlice = {
@@ -19,13 +20,14 @@ const TRIGGERS: { key: keyof TriggerCounts; name: string }[] = [
   { key: "voice_duress", name: "Voice Duress" },
   { key: "cover_gesture", name: "Hidden trigger" },
   { key: "check_in_timer", name: "Check-in timer" },
+  { key: "duress_passcode", name: "Duress passcode" },
 ];
 
 function count(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-// The four known triggers, plus "Other" only when the 30-day total has events
+// The known triggers, plus "Other" only when the 30-day total has events
 // they don't cover. Empty when there are no events at all.
 export function triggerSlices(byTrigger: TriggerCounts | undefined, total: number): TriggerSlice[] {
   const counts: Record<string, unknown> = byTrigger ?? {};

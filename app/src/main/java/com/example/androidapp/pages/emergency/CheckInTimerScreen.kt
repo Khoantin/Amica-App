@@ -88,7 +88,14 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
     val uid = auth.currentUser?.uid
     val saved by CheckInTimerStore.timer.collectAsState()
-    val local = saved?.takeIf { it.uid == uid }
+    val duressChanges by DuressSession.changes.collectAsState()
+    // During a duress session, a timer checked in on with the duress code looks checked in: gone.
+    val hiddenTimerId = remember(saved, uid, duressChanges) {
+        saved?.takeIf { it.uid == uid && DuressSession.hidesTimer(it) }?.timerId
+    }
+    val local = saved?.takeIf { it.uid == uid && it.timerId != hiddenTimerId }
+    // An Extend during the session shows the extension it pretended.
+    val shownTimer = remember(uid, duressChanges) { DuressSession.shownTimer?.takeIf { it.uid == uid } }
 
     var server by remember { mutableStateOf<ServerTimer?>(null) }
     var check by remember { mutableStateOf(ServerCheck.CHECKING) }
@@ -141,10 +148,11 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val shownServer = server?.takeUnless { it.timerId == hiddenTimerId || it.timerId == shownTimer?.timerId }
     // A timer this phone knows, or one started on another phone.
-    val elsewhere = server?.takeIf { CheckInTimerLogic.runningElsewhere(local, it) }
+    val elsewhere = shownServer?.takeIf { CheckInTimerLogic.runningElsewhere(local, it) }
     val known = local?.takeIf { it.endsAtMillis > 0L && elsewhere == null }
-    val running: LocalTimer? = known?.takeIf { it.state == CheckInState.ACTIVE }
+    val running: LocalTimer? = shownTimer ?: known?.takeIf { it.state == CheckInState.ACTIVE }
         ?: elsewhere?.let { other ->
             remember(other.timerId, other.endsAtMillis) {
                 LocalTimer(uid = uid.orEmpty(), timerId = other.timerId, endsAtMillis = other.endsAtMillis, ownsTexts = false,
@@ -155,7 +163,7 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
     val now = remember(tick, running, known) { (running ?: known)?.let { CheckInTimerStore.now(context, it) } ?: 0L }
 
     val clocksAgree = remember(tick, running) { running == null || CheckInTimerStore.clocksAgree(context, running) }
-    val view = CheckInTimerLogic.view(local, server, check, clocksAgree)
+    val view = if (shownTimer != null) TimerView.RUNNING else CheckInTimerLogic.view(local, shownServer, check, clocksAgree)
 
     // The phone was frozen or its clock changed, even with this screen open.
     LaunchedEffect(clocksAgree) { if (!clocksAgree) reload++ }
@@ -228,7 +236,13 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                 exact = CheckInTimers.canBeExact(context),
                 smsAllowed = EmergencySmsSender.hasPermission(context),
                 onSafe = {
-                    act {
+                    if (DuressLogic.timerCall(DuressSession.active, TimerCall.CHECK_IN) == TimerCall.DURESS_CHECK_IN) act {
+                        // Looks like a check-in; the server fires the alert instead.
+                        if (running !== shownTimer) CheckInTimers.checkIn(context, running, duress = true)
+                        DuressSession.shownTimer = null
+                        server = null
+                        notice = "You're checked in. Nobody was alerted."
+                    } else act {
                         val result = CheckInTimers.checkIn(context, running)
                         // Its last answer said "running"; it isn't any more.
                         if (result != CheckInTimers.CheckInResult.NOT_CONFIRMED) server = null
@@ -243,7 +257,13 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                     }
                 },
                 onAdd = { minutes ->
-                    act {
+                    if (DuressLogic.timerCall(DuressSession.active, TimerCall.EXTEND) == TimerCall.DURESS_CHECK_IN) act {
+                        // Looks like an extension; the server fires the alert, as for "I'm safe".
+                        if (running !== shownTimer) CheckInTimers.checkIn(context, running, duress = true)
+                        DuressSession.shownTimer = running.copy(
+                            endsAtMillis = DuressLogic.extendedEnd(running.endsAtMillis, CheckInTimerStore.now(context, running), minutes),
+                            state = CheckInState.ACTIVE, checkedIn = false, duress = false)
+                    } else act {
                         try {
                             val reply = CheckInTimerRepository().extend(running.uid, running.timerId, running.endsAtMillis, minutes)
                             if (reply.timer.state != CheckInState.ACTIVE) error = "The timer had already ended."
@@ -260,7 +280,12 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                 busy = busy,
                 cancelled = cancelledEvent == known.eventId,
                 onCancelAlert = { eventId ->
-                    act {
+                    if (DuressSession.active) {
+                        // Looks the same as a real cancel, and changes nothing.
+                        DuressSession.pretendCancel(eventId)
+                        notice = "Alert cancelled. Your contacts see it as Cancelled."
+                        cancelledEvent = eventId
+                    } else act {
                         if (CheckInTimers.cancelAlert(known.uid, eventId)) {
                             notice = "Alert cancelled. Your contacts see it as Cancelled."
                             cancelledEvent = eventId
@@ -438,8 +463,10 @@ private fun EndedCard(
             )
             Text(
                 when (timer.state) {
-                    CheckInState.FIRED -> "You didn't check in, so your emergency contacts were alerted."
-                    CheckInState.FIRED_NO_RECIPIENTS -> "You didn't check in, but none of your emergency contacts could get an in-app alert."
+                    CheckInState.FIRED -> if (timer.duress) "You checked in with your duress code, so your emergency contacts were alerted."
+                    else "You didn't check in, so your emergency contacts were alerted."
+                    CheckInState.FIRED_NO_RECIPIENTS -> if (timer.duress) "You checked in with your duress code, but none of your emergency contacts could get an in-app alert."
+                    else "You didn't check in, but none of your emergency contacts could get an in-app alert."
                     CheckInState.OWNER_INACTIVE -> "Your account wasn't active when it ended, so nobody was alerted."
                     else -> "The server couldn't run it on time, so nobody was alerted."
                 }
@@ -448,6 +475,7 @@ private fun EndedCard(
         }
     }
     if (timer.state == CheckInState.FIRED && eventId != null && !cancelled) {
+        SentAlertEscalation(eventId)
         Button(
             onClick = { onCancelAlert(eventId) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) { Text("I'm safe: cancel the alert") }

@@ -1,5 +1,6 @@
 package com.example.androidapp.data
 
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -23,7 +24,11 @@ data class SentAlertSummary(
     val triggerType: String?,
     val startedAtMillis: Long?,
     val recipientCount: Int,
-    val message: String?
+    val message: String?,
+    /** When its recipients were reminded, because nobody had acted on it. */
+    val remindersSentAtMillis: List<Long> = emptyList(),
+    /** When the server gave up waiting for someone to act. */
+    val unansweredAtMillis: Long? = null
 )
 
 /** One alert in the recipient's inbox (users/{uid}/emergencyNotifications/{eventId}). */
@@ -36,7 +41,8 @@ data class InboxAlert(
     val location: EmergencyLocationSnapshot?,
     val locationInvalid: Boolean,
     val status: String?,
-    val cancelledAtMillis: Long?
+    val cancelledAtMillis: Long?,
+    val remindedAtMillis: Long? = null
 )
 
 /**
@@ -116,7 +122,10 @@ class EmergencyLiveRepository(
         triggerType = document.getString("triggerType"),
         startedAtMillis = millis(document, "startedAt"),
         recipientCount = (document.get("recipientIds") as? List<*>)?.size ?: 0,
-        message = document.getString("message")
+        message = document.getString("message"),
+        remindersSentAtMillis = (document.get("remindersSentAt") as? List<*>).orEmpty()
+            .mapNotNull { (it as? Timestamp)?.toDate()?.time },
+        unansweredAtMillis = millis(document, "unansweredAt")
     )
 
     private fun inboxAlertOf(document: DocumentSnapshot): InboxAlert {
@@ -131,7 +140,8 @@ class EmergencyLiveRepository(
             location = location,
             locationInvalid = rawLocation != null && location == null,
             status = document.getString("status"),
-            cancelledAtMillis = millis(document, "cancelledAt")
+            cancelledAtMillis = millis(document, "cancelledAt"),
+            remindedAtMillis = millis(document, "remindedAt")
         )
     }
 }

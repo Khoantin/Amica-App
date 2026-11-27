@@ -4,6 +4,8 @@ const logger = require("firebase-functions/logger");
 
 const RESPONSES = new Set(["seen", "calling", "on_my_way", "cant_help"]);
 const RATE_LIMIT = 30;
+// Someone is acting on the alert, so its reminders stop for good.
+const HELPING = new Set(["calling", "on_my_way"]);
 
 function validDocumentId(value) {
   return typeof value === "string" && value.length > 0 &&
@@ -13,7 +15,8 @@ function validDocumentId(value) {
 
 /**
  * A recipient tells the sender they've seen the alert or how they're
- * responding. Writes only emergencyEvents/{eventId}/recipients/{caller}.
+ * responding. Writes emergencyEvents/{eventId}/recipients/{caller}, and stops
+ * the alert's reminders if they're helping.
  * "seen" records seenAt once; other responses replace the previous one
  * (latest wins) and also record seenAt if it's missing.
  */
@@ -65,6 +68,10 @@ exports.respondToEmergencyAlert = onCall(
           throw new HttpsError("resource-exhausted", "Too many responses to this alert.");
         }
         transaction.set(limitRef, {count: count + 1});
+        // Here, not only in the sweep: the response may change before it runs.
+        if (HELPING.has(response) && event.get("nextReminderAt")) {
+          transaction.update(eventRef, {nextReminderAt: FieldValue.delete()});
+        }
 
         const now = FieldValue.serverTimestamp();
         const hasSeen = timeline.exists && timeline.get("seenAt") != null;

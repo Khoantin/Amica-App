@@ -2,7 +2,7 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
-const {validDocumentId, parseLocation, createAlert} = require("./emergencyEvents");
+const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead} = require("./emergencyEvents");
 const {pushToRecipients, pushToUser} = require("./emergencyPush");
 
 // Check-on-me timer: one per account, in checkInTimers/{uid}. Written only
@@ -19,7 +19,6 @@ const TEST_MINUTES = 2;
 const EXTENSIONS = new Set([15, 30, 60]);
 const NOTE_MAX = 200;
 const MAX_RECIPIENTS = 10;
-const MESSAGE_MAX = 1000;
 const DEFAULT_MESSAGE = "Please check on me. I need help.";
 // After a long outage, don't alert anyone about yesterday.
 const MAX_LATE = 12 * 60 * MINUTE;
@@ -172,11 +171,17 @@ exports.startCheckInTimer = onCall(options, async (request) => {
 });
 
 // Accepted until the alert has really gone out, even past the grace period.
+// duress: the user checked in during a duress unlock. An active timer fires at
+// once instead of ending; a fired one is left alone, and so is a real check-in.
 exports.confirmCheckIn = onCall(options, async (request) => {
-  const {uid, timerId} = parseInput(request, ["timerId"]);
+  const {uid, timerId, input} = parseInput(request, ["timerId", "duress"]);
+  if (input.duress !== undefined && input.duress !== true) {
+    throw new HttpsError("invalid-argument", "Invalid timer request.");
+  }
+  const duress = input.duress === true;
   const refs = refsFor(uid);
 
-  return run("check-in", () => getFirestore().runTransaction(async (transaction) => {
+  const outcome = await run("check-in", () => getFirestore().runTransaction(async (transaction) => {
     await requireActiveOwner(transaction, refs.owner);
     const now = Date.now();
     const current = await transaction.get(refs.timer);
@@ -184,10 +189,21 @@ exports.confirmCheckIn = onCall(options, async (request) => {
       throw new HttpsError("not-found", "This timer isn't running.");
     }
     const timer = current.data();
-    if (timer.state !== "active") return view(timer, now);
+    if (timer.state !== "active") return {reply: view(timer, now)};
+    if (duress) {
+      const fired = await fire(transaction, refs, uid, timer, now, {duress: true});
+      return {alert: fired.recipients ? fired : null,
+        reply: view({...timer, state: fired.state, eventId: fired.eventId}, now)};
+    }
     transaction.set(refs.timer, ended(timer, "checked_in", now));
-    return view({...timer, state: "checked_in"}, now);
+    return {reply: view({...timer, state: "checked_in"}, now)};
   }));
+  // After the commit, as the sweep does. If it's cut short, the sweep finishes the pushes.
+  if (outcome.alert) {
+    await pushAlert(refs, timerId, outcome.alert.eventId, outcome.alert.recipients).catch((error) =>
+      logger.error("Check-in timer push failed.", {code: String(error?.code || "unknown")}));
+  }
+  return outcome.reply;
 });
 
 exports.extendCheckInTimer = onCall(options, async (request) => {
@@ -233,23 +249,25 @@ exports.extendCheckInTimer = onCall(options, async (request) => {
 // -----------------------------------------------------------------
 
 /** The app builds the same text for SMS (CheckInTimerLogic.alertMessage). */
-function alertMessage(note, preset) {
-  const lead = "I set a check-in timer and didn't check in as planned." + (note ? ` Note: ${note}` : "");
+function alertMessage(note, preset, duress = false) {
+  const opening = duress ?
+    `I checked in on my timer using my duress code. ${DURESS_LEAD}` :
+    "I set a check-in timer and didn't check in as planned.";
   const saved = typeof preset === "string" && preset.trim() ? preset.trim() : DEFAULT_MESSAGE;
-  // Shortened by code points, so it never ends in half an emoji.
-  const body = Array.from(saved);
-  let length = lead.length + 1 + saved.length;
-  while (body.length > 0 && length > MESSAGE_MAX) length -= body.pop().length;
-  return `${lead}\n${body.join("")}`.trim();
+  return withLead(opening + (note ? ` Note: ${note}` : ""), saved);
 }
 
-/** Creates the alert and ends the timer, in the transaction that checked it's still due. */
-async function fire(transaction, refs, uid, timer, now) {
-  const end = (state, extra) => {
-    transaction.set(refs.timer, ended(timer, state, now, extra));
-    return null;
+/**
+ * Creates the alert and ends the timer, in the transaction that checked it's still due.
+ * {state, eventId}, plus the recipients to push when it created an alert.
+ */
+async function fire(transaction, refs, uid, timer, now, {duress = false} = {}) {
+  const end = (state, extra = {}) => {
+    transaction.set(refs.timer, ended(timer, state, now, {...extra, ...(duress ? {duress: true} : {})}));
+    return {state, eventId: extra.eventId ?? null};
   };
-  if (now - (timer.endsAt.toMillis() + GRACE) > MAX_LATE) return end("missed");
+  // A duress check-in is never late: it's happening now.
+  if (!duress && now - (timer.endsAt.toMillis() + GRACE) > MAX_LATE) return end("missed");
   const owner = await transaction.get(refs.owner);
   if (!owner.exists || owner.get("accountStatus") !== "active") return end("owner_inactive");
   const eventId = `${uid}_${timer.timerId}`;
@@ -262,9 +280,9 @@ async function fire(transaction, refs, uid, timer, now) {
   // Not limited by emergencyRateLimits: another alert a moment ago mustn't stop this one.
   const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contacts.keys(),
     contactIds: [...contacts.values()].sort(), trigger: "check_in_timer",
-    message: alertMessage(timer.note, preset.get("message")), customMessage: true, location: timer.location ?? null});
-  end("fired", {eventId, pushPending: true, nextActionAt: Timestamp.fromMillis(now + PUSH_RETRY)});
-  return {eventId, recipients};
+    message: alertMessage(timer.note, preset.get("message"), duress), customMessage: true,
+    location: timer.location ?? null});
+  return {...end("fired", {eventId, pushPending: true, nextActionAt: Timestamp.fromMillis(now + PUSH_RETRY)}), recipients};
 }
 
 async function pushAlert(refs, timerId, eventId, recipients) {
@@ -304,8 +322,8 @@ async function handleTimer(uid) {
     }
     const endsAt = timer.endsAt.toMillis();
     if (now >= endsAt + GRACE) {
-      const alert = await fire(transaction, refs, uid, timer, now);
-      return alert && {alert, timerId: timer.timerId};
+      const fired = await fire(transaction, refs, uid, timer, now);
+      return fired.recipients ? {alert: fired, timerId: timer.timerId} : null;
     }
     transaction.update(refs.timer, {nextActionAt: Timestamp.fromMillis(now >= endsAt ? endsAt + GRACE : endsAt)});
     return {reminder: true};

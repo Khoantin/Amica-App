@@ -62,6 +62,7 @@ import com.example.androidapp.data.PreparedAlert
 import com.example.androidapp.data.SentAlertSummary
 import com.example.androidapp.data.EmergencySmsSender
 import com.example.androidapp.data.EmergencySmsStore
+import com.example.androidapp.data.SmsAlertRecord
 import com.example.androidapp.data.SmsRecipient
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import android.content.Intent
@@ -123,6 +124,7 @@ fun EmergencySendScreen(
     var request by remember { mutableStateOf<EmergencyPendingRequest?>(null) }
     val requestChanges by EmergencyPendingStore.changes.collectAsState()
     val smsRecord by EmergencySmsStore.record.collectAsState()
+    val duressChanges by DuressSession.changes.collectAsState()
     var liveStatus by remember { mutableStateOf<String?>(null) }
 
     var cancelTarget by remember { mutableStateOf<String?>(null) }
@@ -277,7 +279,7 @@ fun EmergencySendScreen(
     LaunchedEffect(requestChanges) {
         val uid = activeUid ?: return@LaunchedEffect
         if (countdown != null) return@LaunchedEffect
-        runCatching { EmergencyPendingStore.load(context, uid) }.onSuccess { saved ->
+        runCatching { shownRequest(uid, EmergencyPendingStore.load(context, uid), request?.requestId) }.onSuccess { saved ->
             if (saved?.requestId != request?.requestId) liveStatus = null
             request = saved
         }
@@ -327,7 +329,7 @@ fun EmergencySendScreen(
 
             // A saved request (sent, or waiting for confirmation) takes over the screen.
             try {
-                request = EmergencyPendingStore.load(context, uid)
+                request = shownRequest(uid, EmergencyPendingStore.load(context, uid), shownId = null)
             } catch (_: Exception) {
                 clearRequestState()
                 loading = false
@@ -494,6 +496,13 @@ fun EmergencySendScreen(
     fun cancelAlert(eventId: String) {
         val uid = activeUid
         if (uid == null || auth.currentUser?.uid != uid || sending || cancelling) return
+        if (DuressSession.active) {
+            // Looks the same as a real cancel, and changes nothing here or on the server.
+            DuressSession.pretendCancel(eventId)
+            error = null
+            notice = "Alert cancelled. Recipients see it as Cancelled."
+            return
+        }
         val current = request?.takeIf { it.completed && it.eventId == eventId }
         // Save the intent for the current alert so reopening offers a safe retry.
         if (current != null) {
@@ -623,7 +632,10 @@ fun EmergencySendScreen(
                 EmergencySmsStore.markFallbackOpened(context, record.alertKey)
                 openMessagesApp(phones, text)
             }
-            SmsStatusSection(record.alertStatuses, record.okayStatuses)
+            val okayStatuses = remember(record, duressChanges) {
+                if (DuressSession.isPretendOkay(record.alertKey)) pretendOkay(record.alertStatuses) else record.okayStatuses
+            }
+            SmsStatusSection(record.alertStatuses, okayStatuses)
             val failed = EmergencySmsLogic.needsFallback(record.alertStatuses)
             if (failed.isNotEmpty()) {
                 OutlinedButton(
@@ -638,7 +650,7 @@ fun EmergencySendScreen(
                         failed.joinToString { it.name.ifBlank { "a contact" } } + ".",
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (offerOkay && record.okayStatuses.isEmpty()) {
+            if (offerOkay && okayStatuses.isEmpty()) {
                 Button(
                     onClick = { EmergencySmsSender.sendOkay(context, record.alertKey, record.alertStatuses) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -646,7 +658,7 @@ fun EmergencySendScreen(
                 Text("Sends \"${EmergencySmsLogic.OKAY_TEXT}\" to the same contacts.",
                     style = MaterialTheme.typography.bodySmall)
             }
-            val okayFailed = EmergencySmsLogic.needsFallback(record.okayStatuses)
+            val okayFailed = EmergencySmsLogic.needsFallback(okayStatuses)
             if (okayFailed.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { openMessagesApp(okayFailed.map { it.phone }, EmergencySmsLogic.OKAY_TEXT) },
@@ -764,6 +776,8 @@ fun EmergencySendScreen(
                     )
                 }
                 StartSavedTexts()
+                EscalationLogic.textOnlyCard(current, currentSms, rememberNow(), TEXT_ONLY_CARD_MILLIS)
+                    ?.let { EscalationCardView(it) }
                 SmsArea(offerOkay = true, okayLabel = "Text them that you're okay", heading = false)
                 Button(
                     onClick = onReturnToCover,
@@ -1042,3 +1056,13 @@ fun EmergencySendScreen(
         Spacer(Modifier.height(QuickExitClearance))
     }
 }
+
+/** During a duress session, the alert from before it stands in for one sent during it. */
+private fun shownRequest(uid: String, saved: EmergencyPendingRequest?, shownId: String?): EmergencyPendingRequest? =
+    if (DuressSession.showsSaved(saved, shownId)) saved
+    // Only a finished one: retrying an unfinished one would replace the duress alert and stop its retries.
+    else EmergencyPendingStore.fromSnapshot(uid, DuressSession.previousSnapshot)?.takeIf { it.completed }
+
+/** What a pretend "I'm okay" shows: sent to everyone the alert was texted to. */
+private fun pretendOkay(alertStatuses: List<SmsContactStatus>): List<SmsContactStatus> =
+    alertStatuses.map { it.copy(key = SmsAlertRecord.OKAY_PREFIX + it.contactId, state = SmsState.SENT, reason = null) }

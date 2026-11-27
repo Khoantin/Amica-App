@@ -663,7 +663,8 @@ fun ChangePasscodeDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = "Enter a new $PASSCODE_LENGTH-digit code. You'll use it to unlock Amica.",
+                text = "Enter a new $PASSCODE_LENGTH-digit code. You'll use it to unlock Amica. " +
+                    "If you set a duress passcode, it's turned off and you'll need to set it again.",
                 style = AmicaText.Subtitle
             )
 

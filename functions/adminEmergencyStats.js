@@ -30,7 +30,7 @@ exports.getAdminEmergencyStats = onCall(
       const count = async (query) => (await query.count().get()).data().count;
 
       const [activeNow, startedLast7Days, startedLast30Days, cancelledLast30Days,
-        emergencyButton, voiceDuress, coverGesture, checkInTimer] = await Promise.all([
+        emergencyButton, voiceDuress, coverGesture, checkInTimer, duressPasscode] = await Promise.all([
         count(events.where("status", "==", "active")),
         count(events.where("startedAt", ">=", Timestamp.fromMillis(now - 7 * DAY_MILLIS))),
         count(last30),
@@ -41,6 +41,7 @@ exports.getAdminEmergencyStats = onCall(
         count(last30.where("triggerType", "==", "voice_duress")),
         count(last30.where("triggerType", "==", "cover_gesture")),
         count(last30.where("triggerType", "==", "check_in_timer")),
+        count(last30.where("triggerType", "==", "duress_passcode")),
       ]);
 
       return {
@@ -49,7 +50,7 @@ exports.getAdminEmergencyStats = onCall(
         startedLast30Days,
         cancelledLast30Days,
         byTrigger: {emergency_button: emergencyButton, voice_duress: voiceDuress,
-          cover_gesture: coverGesture, check_in_timer: checkInTimer},
+          cover_gesture: coverGesture, check_in_timer: checkInTimer, duress_passcode: duressPasscode},
         generatedAtMillis: now,
       };
     } catch (error) {

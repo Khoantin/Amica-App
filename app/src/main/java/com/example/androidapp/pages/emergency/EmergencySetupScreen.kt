@@ -748,6 +748,11 @@ fun EmergencySetupScreen(
                     }
                 )
                 VoicePhraseCard(uid)
+                DuressPasscodeCard(
+                    readyContactCount = contacts.count {
+                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
+                    }
+                )
             }
 
             Text("${selectedIds.size} contact(s) selected")

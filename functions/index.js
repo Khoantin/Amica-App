@@ -191,3 +191,8 @@ exports.extendCheckInTimer =
 
 exports.sweepCheckInTimers =
   checkInTimer.sweepCheckInTimers;
+
+const emergencyReminders = require("./emergencyReminders");
+
+exports.sweepEmergencyReminders =
+  emergencyReminders.sweepEmergencyReminders;

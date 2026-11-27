@@ -188,6 +188,9 @@ private fun InboxAlertCard(uid: String?, alert: InboxAlert) {
                 alert.createdAtMillis?.let { dateTimeFormat.format(Date(it)) } ?: "Time unavailable",
                 style = MaterialTheme.typography.bodySmall
             )
+            alert.remindedAtMillis?.let {
+                Text("Reminder sent at ${dateTimeFormat.format(Date(it))}", style = MaterialTheme.typography.bodySmall)
+            }
             if (cancelled) {
                 Text("The sender cancelled this alert. This doesn't confirm that they're safe.")
                 alert.cancelledAtMillis?.let { Text("Cancelled: ${dateTimeFormat.format(Date(it))}") }

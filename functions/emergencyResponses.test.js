@@ -37,6 +37,7 @@ function fixture() {
           const data = records.get(reference.path);
           return {exists: data !== undefined, get: (field) => data?.[field]};
         },
+        update(reference, data) { pending.push([reference.path, data, true]); },
         set(reference, data, options) { pending.push([reference.path, data, options?.merge === true]); },
       });
       for (const [p, data, merge] of pending) {
@@ -50,7 +51,7 @@ function fixture() {
     if (name === "firebase-functions/v2/https") return {onCall: (_, handler) => handler, HttpsError};
     // Each server timestamp is distinct so "latest wins" and "set once" are visible.
     if (name === "firebase-admin/firestore") return {getFirestore: () => db,
-      FieldValue: {serverTimestamp: () => `t${++clock}`}};
+      FieldValue: {serverTimestamp: () => `t${++clock}`, delete: () => undefined}};
     if (name === "firebase-functions/logger") return {error() {}};
     throw new Error(name);
   }};
@@ -183,4 +184,20 @@ test("the limit is per recipient", async () => {
   const f = fixture();
   for (let i = 0; i < 30; i++) await f.respond("seen");
   assert.deepEqual(await f.respond("calling", "recipient2"), {cancelled: false});
+});
+
+// ---------------- reminders ----------------
+
+for (const [response, stops] of [["calling", true], ["on_my_way", true], ["seen", false], ["cant_help", false]]) {
+  test(`${response} ${stops ? "removes" : "keeps"} nextReminderAt`, async () => {
+    const f = fixture(); f.records.get(EVENT).nextReminderAt = "soon";
+    await f.respond(response);
+    assert.equal(f.records.get(EVENT).nextReminderAt, stops ? undefined : "soon");
+    assert.equal(f.records.get(EVENT).status, "active");
+  });
+}
+test("an alert without reminders isn't written to", async () => {
+  const f = fixture(); const before = JSON.stringify(f.records.get(EVENT));
+  await f.respond("calling"); assert.equal(JSON.stringify(f.records.get(EVENT)), before);
+  assert.equal(f.writes(), 2, "the rate limit and the recipient's own timeline");
 });

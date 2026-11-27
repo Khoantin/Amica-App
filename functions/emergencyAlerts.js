@@ -2,10 +2,11 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
-const {validDocumentId, parseLocation, createAlert} = require("./emergencyEvents");
+const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead} = require("./emergencyEvents");
 
 // How the sender started the alert. Absent means the Send screen's button.
-const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress"]);
+const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress", "duress_passcode"]);
+const DURESS = "duress_passcode";
 
 // All-or-nothing refusal that tells the sender's app which contact to fix.
 function ineligible(contactId, reason, message) {
@@ -21,7 +22,7 @@ exports.sendEmergencyInAppAlert = onCall(
     const uid = request.auth.uid;
     const input = request.data;
     if (!input || typeof input !== "object" || Array.isArray(input) ||
-        Object.keys(input).some((key) => !["requestId", "contactIds", "location", "message", "trigger"].includes(key))) {
+        Object.keys(input).some((key) => !["requestId", "contactIds", "location", "message", "trigger", "testReminders"].includes(key))) {
       throw new HttpsError("invalid-argument", "Invalid alert request.");
     }
     // Optional one-off message; the saved preset is used when absent.
@@ -35,6 +36,10 @@ exports.sendEmergencyInAppAlert = onCall(
     const trigger = input.trigger ?? "emergency_button";
     if (!TRIGGERS.has(trigger)) {
       throw new HttpsError("invalid-argument", "Invalid alert trigger.");
+    }
+    // The duress lead is added here, so the app can't send a duress alert without it.
+    if (trigger === DURESS && messageOverride !== null) {
+      throw new HttpsError("invalid-argument", "A duress alert uses the saved message.");
     }
     if (typeof input.requestId !== "string" ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) {
@@ -88,6 +93,7 @@ exports.sendEmergencyInAppAlert = onCall(
             throw new HttpsError("failed-precondition", "Save your emergency help message first.");
           }
           message = saved.trim();
+          if (trigger === DURESS) message = withLead(DURESS_LEAD, message);
         }
         const limit = await transaction.get(limitRef);
         const lastCreatedAt = limit.get("lastCreatedAt");
@@ -122,8 +128,12 @@ exports.sendEmergencyInAppAlert = onCall(
             throw ineligible(contactId, "recipient_not_receiving", "A selected recipient isn't receiving in-app alerts. No alert was created.");
           }
         }
+        // Debug builds ask for reminders at 1 and 2 minutes. Only accounts listed by
+        // hand get them, whatever the app says; anyone else's alert is normal.
+        const testReminders = input.testReminders === true &&
+          (await transaction.get(db.collection("emergencyTestAccounts").doc(uid))).exists;
         const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contactFor.keys(),
-          contactIds, trigger, message, customMessage: messageOverride !== null, location});
+          contactIds, trigger, message, customMessage: messageOverride !== null, location, testReminders});
         transaction.set(limitRef, {lastCreatedAt: FieldValue.serverTimestamp()});
         return {recipients,
           result: {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false}};

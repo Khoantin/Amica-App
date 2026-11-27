@@ -431,6 +431,7 @@ private fun EmergencyActivity(stats: AdminEmergencyStats) {
         TriggerRow("Voice duress", stats.byTrigger["voice_duress"] ?: 0L)
         TriggerRow("Hidden trigger", stats.byTrigger["cover_gesture"] ?: 0L)
         TriggerRow("Check-in timer", stats.byTrigger["check_in_timer"] ?: 0L)
+        TriggerRow("Duress passcode", stats.byTrigger["duress_passcode"] ?: 0L)
     }
 }
 
@@ -602,8 +603,8 @@ private val previewEmergency = AdminEmergencyStats(
     startedLast7Days = 5,
     startedLast30Days = 14,
     cancelledLast30Days = 4,
-    byTrigger = mapOf("emergency_button" to 9L, "voice_duress" to 3L, "cover_gesture" to 2L, "check_in_timer" to 1L),
-    generatedAtMillis = System.currentTimeMillis() - 5 * 60_000L
+    byTrigger = mapOf("emergency_button" to 9L, "voice_duress" to 3L, "cover_gesture" to 2L, "check_in_timer" to 1L, "duress_passcode" to 1L),
+    generatedAtMillis = 1_795_000_000_000L
 )
 
 @Preview(name = "01 Dashboard · loaded", showBackground = true, widthDp = 412, heightDp = 1700)
