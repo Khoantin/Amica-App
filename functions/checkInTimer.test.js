@@ -557,3 +557,70 @@ test("pushes hold only a type, and logs hold no note, uid or location", async ()
   const text = JSON.stringify(f.logs);
   for (const secret of ["secret note", "53.5461", "sender", "recipient"]) assert.ok(!text.includes(secret), secret);
 });
+
+// ---------------- duress check-in ----------------
+
+const DURESS_LEAD = "Sent with a duress code. They may be with someone. Don't reply or call in a way " +
+  "that could reveal this alert. Consider calling for help instead of calling them.";
+
+test("a duress check-in fires the alert at once instead of ending the timer", async () => {
+  const f = fixture(); await f.start({note: "walking home", location: location()}); f.clock.now = START + 5 * MINUTE;
+  const result = await f.checkIn({duress: true});
+  assert.equal(result.state, "fired"); assert.equal(result.eventId, `sender_${ID}`);
+  const event = plain(f.records.get(EVENT));
+  assert.equal(event.triggerType, "check_in_timer"); assert.equal(event.status, "active");
+  assert.equal(event.message,
+    `I checked in on my timer using my duress code. ${DURESS_LEAD} Note: walking home\nPlease check on me.`);
+  assert.deepEqual(event.location, location());
+  assert.equal(f.records.get(NOTICE).message, event.message);
+  assert.deepEqual(f.sent, [alertPush], "same disguised push");
+  const timer = f.timer();
+  assert.equal(timer.state, "fired"); assert.equal(timer.duress, true);
+  assert.equal("note" in timer, false); assert.equal("pushPending" in timer, false);
+});
+test("a duress check-in is answered like any fired timer, so retries change nothing", async () => {
+  const f = fixture(); await f.start(); await f.checkIn({duress: true}); const before = f.timer();
+  f.clock.now += MINUTE;
+  const again = await f.checkIn({duress: true});
+  assert.equal(again.state, "fired"); assert.deepEqual(f.timer(), before);
+  assert.equal(f.sent.length, 1);
+});
+test("a duress check-in leaves an already-fired alert active", async () => {
+  const f = fixture(); await f.start(); await sweepAt(f, 32); const before = f.timer();
+  const result = await f.checkIn({duress: true});
+  assert.equal(result.state, "fired"); assert.deepEqual(f.timer(), before);
+  assert.equal(f.records.get(EVENT).status, "active"); assert.equal(f.sent.length, 1);
+});
+test("a duress check-in can't turn an earlier real check-in into an alert", async () => {
+  const f = fixture(); await f.start(); await f.checkIn(); const before = f.timer();
+  assert.equal((await f.checkIn({duress: true})).state, "checked_in");
+  assert.deepEqual(f.timer(), before); assert.equal(f.records.has(EVENT), false);
+});
+test("a duress check-in ignores the 30-second limit", async () => {
+  const f = fixture(); await f.start();
+  f.records.set("emergencyRateLimits/sender", {lastCreatedAt: timestamp(START)});
+  assert.equal((await f.checkIn({duress: true})).state, "fired");
+});
+test("a duress check-in with nobody to alert ends the timer without an alert", async () => {
+  const f = fixture(); await f.start();
+  f.records.get("users/recipient/emergencySettings/preset").receiveInApp = false;
+  const result = await f.checkIn({duress: true});
+  assert.equal(result.state, "fired_no_recipients"); assert.equal(result.eventId, null);
+  assert.equal(f.records.has(EVENT), false); assert.equal(f.timer().duress, true);
+});
+test("an interrupted duress push is finished by the sweep", async () => {
+  const f = fixture(); await f.start(); f.hooks.push = () => { throw new Error("FCM down"); };
+  assert.equal((await f.checkIn({duress: true})).state, "fired");
+  f.hooks.push = null; await sweepAt(f, 3);
+  assert.equal(f.records.get(EVENT).status, "active");
+});
+test("duress must be true or left out", async () => {
+  const f = fixture(); await f.start();
+  for (const duress of [false, "true", 1, null]) await denied(f, "invalid-argument", f.checkIn({duress}));
+});
+test("a duress check-in still needs the owner's own running timer", async () => {
+  const f = fixture(); await f.start();
+  await denied(f, "not-found", f.checkIn({timerId: OTHER_ID, duress: true}));
+  f.records.set("users/sender", {role: "user", accountStatus: "suspended"});
+  await denied(f, "permission-denied", f.checkIn({duress: true}));
+});
