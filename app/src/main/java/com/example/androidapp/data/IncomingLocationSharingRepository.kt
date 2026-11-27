@@ -1,6 +1,7 @@
 package com.example.androidapp.data
 
 import android.os.SystemClock
+import com.example.androidapp.pages.locationsharing.TrailPoint
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -39,6 +40,13 @@ class IncomingLocationSharingRepository(
             fixAt = document.getTimestamp("fixAt"),
             updatedAt = document.getTimestamp("updatedAt"),
             expiresAt = document.getTimestamp("expiresAt"),
+            startedAt = document.getTimestamp("startedAt"),
+            trail = (document.get("trail") as? List<*>).orEmpty().mapNotNull { point ->
+                val map = point as? Map<*, *> ?: return@mapNotNull null
+                val pointLat = (map["lat"] as? Number)?.toDouble() ?: return@mapNotNull null
+                val pointLng = (map["lng"] as? Number)?.toDouble() ?: return@mapNotNull null
+                TrailPoint(pointLat, pointLng, (map["t"] as? Number)?.toLong() ?: 0L)
+            },
             batteryPct = document.getLong("batteryPct")?.toInt(),
             charging = document.getBoolean("charging") ?: false,
             batteryLow = document.getBoolean("batteryLow") ?: false,

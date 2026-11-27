@@ -1,5 +1,6 @@
 package com.example.androidapp.data
 
+import com.example.androidapp.pages.locationsharing.TrailPoint
 import com.google.firebase.Timestamp
 
 /** Someone's live location, as a recipient sees it. */
@@ -17,6 +18,9 @@ data class IncomingLocationShare(
     /** The server's time of the last update. */
     val updatedAt: Timestamp? = null,
     val expiresAt: Timestamp? = null,
+    val startedAt: Timestamp? = null,
+    /** This share's recent path, oldest first. Gone when the share ends. */
+    val trail: List<TrailPoint> = emptyList(),
     val batteryPct: Int? = null,
     val charging: Boolean = false,
     val batteryLow: Boolean = false,
