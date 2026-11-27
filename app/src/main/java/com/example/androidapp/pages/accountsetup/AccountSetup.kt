@@ -1831,7 +1831,7 @@ fun AccountSetupTextField(
                         ),
                     cursorBrush =
                         SolidColor(
-                            AmicaCoral
+                            AmicaTeal
                         ),
                     visualTransformation =
                         if (
