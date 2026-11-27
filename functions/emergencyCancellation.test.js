@@ -103,7 +103,7 @@ test("missing event denied without revealing existence", async () => denied(fixt
 test("arbitrary owner and recipients in payload rejected", async () => denied(fixture(), "invalid-argument", {data: {eventId: EVENT_ID, ownerId: "sender", recipientIds: ["stranger"]}}));
 test("path traversal rejected", async () => denied(fixture(), "invalid-argument", {data: {eventId: "a/b"}}));
 test("voice duress events written by older apps not modified", async () => { const f = fixture(); f.records.get(EVENT).triggerType = "voice_duress"; await denied(f, "failed-precondition"); });
-for (const trigger of ["cover_gesture", "voice_duress", "check_in_timer"]) {
+for (const trigger of ["cover_gesture", "voice_duress", "check_in_timer", "duress_passcode"]) {
   test(`function-created ${trigger} event is cancelled`, async () => {
     const f = fixture(); Object.assign(f.records.get(EVENT), {triggerType: trigger, selectedContactIds: ["contact1"]});
     assert.equal((await f.cancel()).state, "cancelled");

@@ -79,7 +79,19 @@ object EmergencyPendingStore {
     /** Throws when the saved request can't be read. */
     @Synchronized
     fun load(context: Context, uid: String): EmergencyPendingRequest? {
-        val data = JSONObject(prefs(context).getString(uid, null) ?: return null)
+        val request = parse(uid, prefs(context).getString(uid, null) ?: return null)
+        // Earlier versions could save one with no contacts after a refused retry, and then never read it back.
+        if (request == null) remove(context, uid)
+        return request
+    }
+
+    /** A [snapshot] as a request; null if there's none or it can't be read. */
+    fun fromSnapshot(uid: String, snapshot: String?): EmergencyPendingRequest? =
+        snapshot?.let { runCatching { parse(uid, it) }.getOrNull() }
+
+    /** Null for one with no contacts. Throws when it can't be read. */
+    private fun parse(uid: String, saved: String): EmergencyPendingRequest? {
+        val data = JSONObject(saved)
         val id = data.getString("requestId")
         check(UUID.fromString(id).version() == 4)
         fun idList(name: String): List<String> {
@@ -100,11 +112,7 @@ object EmergencyPendingStore {
             // Saved before this flag existed: assume they started, so they can't go twice.
             textsStarted = data.optBoolean("textsStarted", true) || claims.isClaimed(claimKey(uid, id))
         )
-        if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty()) {
-            // Earlier versions could save this after a refused retry, and then never read it back.
-            remove(context, uid)
-            return null
-        }
+        if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty()) return null
         check(request.isConsistent())
         if (!request.keepsContent) return request
         fun <T> content(needed: Boolean, read: () -> T): T? =

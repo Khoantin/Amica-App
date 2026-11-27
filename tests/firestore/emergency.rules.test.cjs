@@ -165,6 +165,36 @@ test("client cannot create a button alert", async () => {
   ));
 });
 
+test("client cannot create a duress passcode alert", async () => {
+  await assertFails(setDoc(
+    reference("sender", "emergencyEvents/forged-duress"),
+    {
+      ownerId: "sender",
+      recipientIds: ["recipient"],
+      triggerType: "duress_passcode",
+      status: "active",
+      startedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }
+  ));
+});
+
+test("sender cannot directly cancel a duress passcode alert, unlike a voice-duress one", async () => {
+  const duressPath = "emergencyEvents/duress-test";
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), duressPath), {
+      ownerId: "sender",
+      recipientIds: ["recipient"],
+      triggerType: "duress_passcode",
+      status: "active",
+      startedAt: Timestamp.fromMillis(1000),
+      updatedAt: Timestamp.fromMillis(1000),
+    });
+  });
+  await assertFails(cancel("sender", duressPath));
+  await assertSucceeds(cancel("sender", voicePath));
+});
+
 test("recipient can read their notification", async () => {
   await assertSucceeds(getDoc(reference("recipient", noticePath)));
 });

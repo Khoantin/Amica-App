@@ -112,7 +112,7 @@ test("valid no-location request creates an event and private notification", asyn
   assert.equal(Object.hasOwn(event, "location"), false); assert.equal(Object.hasOwn(notice, "location"), false);
 });
 const withTrigger = (trigger, extra = {}) => ({data: {requestId: REQUEST_ID, contactIds: ["contact1"], trigger, ...extra}});
-for (const trigger of ["emergency_button", "cover_gesture", "voice_duress"]) {
+for (const trigger of ["emergency_button", "cover_gesture", "voice_duress", "duress_passcode"]) {
   test(`trigger ${trigger} is stored on the event, and the inbox record keeps its type`, async () => {
     const f = fixture(); await f.send(withTrigger(trigger));
     assert.equal(f.records.get(EVENT_PATH).triggerType, trigger);
@@ -475,4 +475,49 @@ test("the first ineligible contact is named, and nothing is created", async () =
   const f = fixture(); addSecondRecipient(f);
   f.records.get("users/sender/trustedContacts/contact2").emergencyInAppOptIn = false;
   await expectReason(f, "contact2", "in_app_off", twoContacts);
+});
+
+// ---------------- duress passcode ----------------
+
+const DURESS_LEAD = "Sent with a duress code. They may be with someone. Don't reply or call in a way " +
+  "that could reveal this alert. Consider calling for help instead of calling them.";
+
+test("a duress alert puts the duress lead before the saved message, in the event and the inbox", async () => {
+  const f = fixture(); await f.send(withTrigger("duress_passcode"));
+  const expected = `${DURESS_LEAD}\nTEST: Please check on me.`;
+  assert.equal(f.records.get(EVENT_PATH).message, expected);
+  assert.equal(f.records.get(NOTIFICATION_PATH).message, expected);
+  assert.equal(f.records.get(EVENT_PATH).customMessage, false);
+});
+
+test("a duress message stays within 1000 characters without splitting an emoji", async () => {
+  const f = fixture();
+  f.records.get("users/sender/emergencySettings/preset").message = "x".repeat(990) + "\u{1F600}\u{1F600}";
+  await f.send(withTrigger("duress_passcode"));
+  const message = f.records.get(EVENT_PATH).message;
+  assert.ok(message.length <= 1000);
+  assert.ok(message.startsWith(`${DURESS_LEAD}\nxxx`));
+  assert.ok(!/[\uD800-\uDBFF]$/.test(message), "ends in half an emoji");
+});
+
+test("a duress alert can't carry a message override", async () =>
+  expectDenied(fixture(), "invalid-argument", withTrigger("duress_passcode", {message: "Call me"})));
+
+test("a duress retry is a duplicate", async () => {
+  const f = fixture(); await f.send(withTrigger("duress_passcode"));
+  assert.equal((await f.send(withTrigger("duress_passcode"))).duplicate, true);
+});
+
+test("a duress alert shares the 30-second limit", async () => {
+  const f = fixture(); await f.send(withTrigger("cover_gesture"));
+  await expectDenied(f, "resource-exhausted", {data: {requestId: "22345678-1234-4123-8123-123456789abc",
+    contactIds: ["contact1"], trigger: "duress_passcode"}});
+});
+
+test("a duress alert's push is the same type-only payload, with nothing about duress", async () => {
+  const f = fixture(); withDevices(f, {recipient: ["r1-a"]});
+  await f.send(withTrigger("duress_passcode"));
+  assert.equal(f.messaging.sent.length, 1);
+  assert.deepEqual(f.messaging.sent[0].data, {type: "emergency_alert"});
+  assert.ok(!JSON.stringify(f.messaging.sent[0]).toLowerCase().includes("duress"));
 });

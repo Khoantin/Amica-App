@@ -2,10 +2,11 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
-const {validDocumentId, parseLocation, createAlert} = require("./emergencyEvents");
+const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead} = require("./emergencyEvents");
 
 // How the sender started the alert. Absent means the Send screen's button.
-const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress"]);
+const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress", "duress_passcode"]);
+const DURESS = "duress_passcode";
 
 // All-or-nothing refusal that tells the sender's app which contact to fix.
 function ineligible(contactId, reason, message) {
@@ -35,6 +36,10 @@ exports.sendEmergencyInAppAlert = onCall(
     const trigger = input.trigger ?? "emergency_button";
     if (!TRIGGERS.has(trigger)) {
       throw new HttpsError("invalid-argument", "Invalid alert trigger.");
+    }
+    // The duress lead is added here, so the app can't send a duress alert without it.
+    if (trigger === DURESS && messageOverride !== null) {
+      throw new HttpsError("invalid-argument", "A duress alert uses the saved message.");
     }
     if (typeof input.requestId !== "string" ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) {
@@ -88,6 +93,7 @@ exports.sendEmergencyInAppAlert = onCall(
             throw new HttpsError("failed-precondition", "Save your emergency help message first.");
           }
           message = saved.trim();
+          if (trigger === DURESS) message = withLead(DURESS_LEAD, message);
         }
         const limit = await transaction.get(limitRef);
         const lastCreatedAt = limit.get("lastCreatedAt");

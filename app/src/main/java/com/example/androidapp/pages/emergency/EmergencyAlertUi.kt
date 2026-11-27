@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -214,9 +215,10 @@ fun SentAlertTimeline(eventId: String, nameFor: (String) -> String, onSummary: (
     var timelines by remember(eventId) { mutableStateOf<List<RecipientTimeline>>(emptyList()) }
     var error by remember(eventId) { mutableStateOf<String?>(null) }
 
+    val duressChanges by DuressSession.changes.collectAsState()
     DisposableEffect(eventId) {
         val eventListener = repository.listenSentAlert(eventId) { result ->
-            result.onSuccess { summary = it; onSummary(it) }
+            result.onSuccess { summary = it; onSummary(DuressSession.shown(it)) }
         }
         val timelineListener = repository.listenTimeline(eventId) { result ->
             result.onSuccess { timelines = it; error = null }
@@ -227,8 +229,11 @@ fun SentAlertTimeline(eventId: String, nameFor: (String) -> String, onSummary: (
             timelineListener.remove()
         }
     }
-    SentAlertTimelineContent(summary, timelines, nameFor, error,
-        escalation = EscalationLogic.inAppCard(summary, timelines, rememberNow()))
+    // A pretend cancel during a duress session shows here like a real one.
+    val shown = remember(summary, duressChanges) { DuressSession.shown(summary) }
+    LaunchedEffect(duressChanges) { if (shown != summary) onSummary(shown) }
+    SentAlertTimelineContent(shown, timelines, nameFor, error,
+        escalation = EscalationLogic.inAppCard(shown, timelines, rememberNow()))
 }
 
 // -----------------------------------------------------------------
@@ -265,7 +270,9 @@ fun SentAlertEscalation(eventId: String) {
             timelineListener.remove()
         }
     }
-    EscalationLogic.inAppCard(summary, timelines, rememberNow())?.let { EscalationCardView(it) }
+    val duressChanges by DuressSession.changes.collectAsState()
+    val shown = remember(summary, duressChanges) { DuressSession.shown(summary) }
+    EscalationLogic.inAppCard(shown, timelines, rememberNow())?.let { EscalationCardView(it) }
 }
 
 @Composable
@@ -415,7 +422,9 @@ fun RecentAlertsSection(uid: String, onOpen: (SentAlertSummary) -> Unit) {
         }
         onDispose { registration.remove() }
     }
-    RecentAlertsContent(alerts, error, onOpen)
+    // During a duress session, what was sent during it isn't listed.
+    val duressChanges by DuressSession.changes.collectAsState()
+    RecentAlertsContent(remember(alerts, duressChanges) { DuressSession.shown(alerts) }, error, onOpen)
 }
 
 // -----------------------------------------------------------------

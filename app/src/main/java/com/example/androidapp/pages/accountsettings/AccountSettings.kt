@@ -982,7 +982,8 @@ fun ChangePasscodeDialog(
 
                 Text(
                     text =
-                        "Enter a new passcode for the disguised application.",
+                        "Enter a new passcode for the disguised application. " +
+                                "If you set a duress passcode, it's turned off and you'll need to set it again.",
 
                     fontSize = 14.sp,
 
