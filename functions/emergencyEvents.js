@@ -33,6 +33,21 @@ function senderNameFrom(value) {
   return Array.from(value.trim()).slice(0, 80).join("").trim();
 }
 
+// Shown to recipients of an alert sent with the duress passcode. The app texts the same
+// lead (DuressLogic.LEAD); keep the two the same.
+const DURESS_LEAD = "Sent with a duress code. They may be with someone. Don't reply or call in a way " +
+  "that could reveal this alert. Consider calling for help instead of calling them.";
+const MESSAGE_MAX = 1000;
+
+/** lead + newline + body, the body shortened by code points so the whole fits in 1000 characters. */
+function withLead(lead, body) {
+  const kept = Array.from(body);
+  let length = lead.length + 1 + body.length;
+  while (kept.length > 0 && length > MESSAGE_MAX) length -= kept.pop().length;
+  return `${lead}
+${kept.join("")}`.trim();
+}
+
 /** Between an alert, its first reminder and its second (see emergencyReminders.js). */
 function reminderStepMillis(testReminders) {
   return (testReminders ? 1 : 5) * 60 * 1000;
@@ -75,4 +90,4 @@ function createAlert(transaction, {eventId, uid, owner, recipientUids, contactId
   return recipients;
 }
 
-module.exports = {validDocumentId, parseLocation, createAlert, reminderStepMillis};
+module.exports = {validDocumentId, parseLocation, createAlert, reminderStepMillis, DURESS_LEAD, withLead};
