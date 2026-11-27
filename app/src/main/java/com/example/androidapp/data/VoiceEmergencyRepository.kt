@@ -84,17 +84,12 @@ class VoiceEmergencyRepository(
                 )
             )
 
+            // Ending a share deletes it: the rules allow nothing else.
             if (
                 belongsToThisEvent &&
                 share.getBoolean("active") == true
             ) {
-                transaction.update(
-                    shareDocument,
-                    mapOf(
-                        "active" to false,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+                transaction.delete(shareDocument)
             }
 
             Unit
