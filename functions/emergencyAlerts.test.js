@@ -76,6 +76,7 @@ function fixture({push = {}} = {}) {
     const sandbox = {exports: {}, module: {}, Buffer, require(name) {
       if (name === "firebase-functions/v2/https") return {onCall: (_options, handler) => handler, HttpsError};
       if (name === "firebase-admin/firestore") return {getFirestore: () => db,
+        Timestamp: {fromMillis: (millis) => ({toMillis: () => millis})},
         FieldValue: {serverTimestamp: () => ({toMillis: () => Date.now()})}};
       if (name === "firebase-admin/messaging") return {getMessaging: () => messaging};
       if (name === "firebase-functions/logger") return {error() {},

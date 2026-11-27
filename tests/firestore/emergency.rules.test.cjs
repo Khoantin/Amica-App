@@ -602,3 +602,92 @@ test("recipient cannot change the sender name on a notification", async () => {
   await assertFails(updateDoc(reference("recipient", noticePath), {read: true, senderName: "X"}));
   await assertSucceeds(updateDoc(reference("recipient", noticePath), {read: true}));
 });
+
+// REMINDERS: nextReminderAt, remindersSentAt, unansweredAt, testReminders (on
+// the event) and remindedAt (on the inbox record) are written only by the backend.
+
+const reminderTime = Timestamp.fromMillis(2000);
+const reminderFields = {nextReminderAt: reminderTime, remindersSentAt: [reminderTime],
+  unansweredAt: reminderTime, testReminders: true};
+
+async function seedReminders() {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const path of [eventPath, voicePath]) await updateDoc(doc(db, path), reminderFields);
+    await updateDoc(doc(db, noticePath), {remindedAt: reminderTime});
+    await setDoc(doc(db, "locationShares/sender"), {ownerId: "sender", active: true, recipientIds: ["recipient"]});
+    await setDoc(doc(db, "users/admin"), {role: "admin", accountStatus: "active"});
+  });
+}
+
+test("sender and recipient can read an event with reminders, and the recipient their reminder time", async () => {
+  await seedReminders();
+  for (const uid of ["sender", "recipient"]) {
+    const event = await assertSucceeds(getDoc(reference(uid, eventPath)));
+    if (event.get("remindersSentAt").length !== 1) throw new Error("The reminder times weren't returned.");
+  }
+  const notice = await assertSucceeds(getDoc(reference("recipient", noticePath)));
+  if (!notice.get("remindedAt")) throw new Error("The reminder time wasn't returned.");
+  await assertFails(getDoc(reference("sender", noticePath)));
+  await assertFails(getDoc(reference("admin", eventPath)));
+});
+
+for (const [field, value] of Object.entries(reminderFields)) {
+  test(`no app can add, change or remove ${field}`, async () => {
+    for (const seeded of [false, true]) {
+      if (seeded) await seedReminders();
+      for (const uid of ["sender", "recipient", "stranger", "admin", null]) {
+        for (const path of [eventPath, voicePath]) {
+          const ref = reference(uid, path);
+          await assertFails(updateDoc(ref, {[field]: field === "testReminders" ? false : Timestamp.fromMillis(9000)}));
+          await assertFails(updateDoc(ref, {[field]: deleteField()}));
+          // Not together with the one change a sender may make, either.
+          await assertFails(updateDoc(ref, {status: "cancelled", updatedAt: serverTimestamp(), [field]: deleteField(),
+            ...(seeded ? {} : {[field]: value})}));
+        }
+      }
+    }
+  });
+}
+
+test("an app's own voice event can't include reminder fields", async () => {
+  await seedReminders();
+  const event = {ownerId: "sender", recipientIds: ["recipient"], triggerType: "voice_duress", status: "active",
+    startedAt: serverTimestamp(), updatedAt: serverTimestamp()};
+  for (const [field, value] of Object.entries(reminderFields)) {
+    await assertFails(setDoc(reference("sender", `emergencyEvents/with-${field}`), {...event, [field]: value}));
+  }
+  // Proves the fields are what's refused.
+  await assertSucceeds(setDoc(reference("sender", "emergencyEvents/without"), event));
+});
+
+test("a voice event with reminders can still be cancelled", async () => {
+  await seedReminders();
+  await assertSucceeds(cancel("sender", voicePath));
+});
+
+test("no app can write remindedAt", async () => {
+  for (const seeded of [false, true]) {
+    if (seeded) await seedReminders();
+    for (const uid of ["recipient", "sender", "stranger", null]) {
+      const ref = reference(uid, noticePath);
+      await assertFails(updateDoc(ref, {remindedAt: Timestamp.fromMillis(9000)}));
+      await assertFails(updateDoc(ref, {read: true, remindedAt: Timestamp.fromMillis(9000)}));
+      if (seeded) await assertFails(updateDoc(ref, {remindedAt: deleteField()}));
+    }
+  }
+  await assertSucceeds(updateDoc(reference("recipient", noticePath), {read: true}));
+});
+
+test("the list of test accounts is server-only", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "emergencyTestAccounts/sender"), {});
+    await setDoc(doc(context.firestore(), "users/admin"), {role: "admin", accountStatus: "active"});
+  });
+  for (const uid of ["sender", "stranger", "admin", null]) {
+    await assertFails(getDoc(reference(uid, "emergencyTestAccounts/sender")));
+    await assertFails(getDocs(collection(database(uid), "emergencyTestAccounts")));
+    await assertFails(setDoc(reference(uid, `emergencyTestAccounts/${uid ?? "x"}`), {}));
+    await assertFails(deleteDoc(reference(uid, "emergencyTestAccounts/sender")));
+  }
+});

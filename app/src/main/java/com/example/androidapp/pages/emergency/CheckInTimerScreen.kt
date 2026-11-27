@@ -448,6 +448,7 @@ private fun EndedCard(
         }
     }
     if (timer.state == CheckInState.FIRED && eventId != null && !cancelled) {
+        SentAlertEscalation(eventId)
         Button(
             onClick = { onCancelAlert(eventId) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) { Text("I'm safe: cancel the alert") }
