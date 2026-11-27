@@ -61,7 +61,6 @@ import com.example.androidapp.ui.components.AmicaIconBlock
 import com.example.androidapp.ui.components.AmicaShapes
 import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.theme.AmicaBurntOrange
-import com.example.androidapp.ui.theme.AmicaCoral
 import com.example.androidapp.ui.theme.AmicaInk
 import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaPeach
@@ -131,7 +130,7 @@ internal fun NotesSearchField(
             .semantics(mergeDescendants = true) {},
         singleLine = true,
         textStyle = AmicaText.Input,
-        cursorBrush = SolidColor(AmicaCoral),
+        cursorBrush = SolidColor(AmicaTeal),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(
             onSearch = {

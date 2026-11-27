@@ -52,7 +52,6 @@ import com.example.androidapp.ui.components.AmicaTextButton
 import com.example.androidapp.ui.components.AmicaTextField
 import com.example.androidapp.ui.components.AmicaTopBar
 import com.example.androidapp.ui.theme.AmicaBurntOrange
-import com.example.androidapp.ui.theme.AmicaCoralDark
 import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -281,7 +280,7 @@ fun NotesPage(
                         noteToDelete = null
                         destination = NotesDestination.LIST
                     },
-                    contentColor = AmicaCoralDark
+                    contentColor = AmicaBurntOrange
                 ) {
                     Text(
                         "Delete"
