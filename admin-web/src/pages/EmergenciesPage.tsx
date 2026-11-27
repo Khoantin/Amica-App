@@ -38,6 +38,7 @@ const TRIGGER_COLORS: Record<TriggerSlice["key"], { slice: string; tile: string;
   voice_duress: { slice: COLORS.peach, tile: "#FFF1EB", text: "#934B38" },
   cover_gesture: { slice: "#C2703D", tile: "#FBF0E6", text: "#8A4B20" },
   check_in_timer: { slice: "#6F9FB0", tile: "#EEF5F8", text: "#2F6175" },
+  duress_passcode: { slice: "#7D6A9E", tile: "#F3F0F8", text: "#57467A" },
   other: { slice: "#C9C2BD", tile: "#F5F2F0", text: COLORS.muted },
 };
 
