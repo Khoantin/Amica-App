@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.R
 import com.example.androidapp.data.TrustedContact
+import com.example.androidapp.pages.weather.PASSCODE_LENGTH
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
 import com.example.androidapp.security.PrivacyDialogFocus
@@ -2037,7 +2038,7 @@ fun AccountCreatedStep(
             ) {
 
                 Text(
-                    text = "Create your 4-digit private code",
+                    text = "Create your $PASSCODE_LENGTH-digit private code",
 
                     fontSize = 16.sp,
 
