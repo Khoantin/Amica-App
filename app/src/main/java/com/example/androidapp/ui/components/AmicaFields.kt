@@ -46,6 +46,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.androidapp.security.PrivacyDialogFocus
+import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.theme.AmicaCoral
 import com.example.androidapp.ui.theme.AmicaCoralDark
 import com.example.androidapp.ui.theme.AmicaInk
@@ -182,7 +184,12 @@ fun AmicaTextField(
     )
 }
 
-/** Field-shaped button that opens a menu. The caller supplies the menu items. */
+/**
+ * Field-shaped button that opens a menu. The caller supplies the menu items.
+ *
+ * The menu registers its window with the privacy focus guard and counts as
+ * user interaction, as the Resources and Documents pickers do.
+ */
 @Composable
 fun AmicaDropdown(
     label: String,
@@ -224,9 +231,12 @@ fun AmicaDropdown(
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { onExpandedChange(false) },
-                containerColor = AmicaSurface,
-                content = menuItems
-            )
+                modifier = Modifier.trackPrivacyInteraction(),
+                containerColor = AmicaSurface
+            ) {
+                PrivacyDialogFocus()
+                menuItems()
+            }
         }
     }
 }
