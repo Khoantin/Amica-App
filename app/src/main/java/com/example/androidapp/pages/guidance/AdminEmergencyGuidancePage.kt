@@ -81,6 +81,25 @@ private fun audienceLabel(audience: String): String = when (audience) {
     else -> "Everyone"
 }
 
+/**
+ * What the server's publish check would refuse, for display only: a summary,
+ * at least one step and a practice example, each non-blank after trimming.
+ */
+internal fun missingForPublish(content: EmergencyGuideContent): List<String> = buildList {
+    if (content.summary.isBlank()) add("a summary")
+    if (content.steps.none { it.isNotBlank() }) add("at least one step")
+    if (content.practiceScenario.isBlank()) add("a practice example")
+}
+
+/** "Add a summary and a practice example before publishing." */
+internal fun missingMessage(missing: List<String>): String {
+    val parts = when (missing.size) {
+        1 -> missing[0]
+        else -> missing.dropLast(1).joinToString(", ") + " and " + missing.last()
+    }
+    return "Add $parts before publishing."
+}
+
 /** The editor's fields, as typed. */
 private data class EditorFields(
     val title: String = "",
@@ -144,6 +163,8 @@ private fun AdminGuidanceContent(
     // pressed mid-save.
     var lastSavedGuideId by remember { mutableStateOf<String?>(null) }
     var backWhileSaving by remember { mutableStateOf(false) }
+    // Which guide the last Publish press was for, so a failure can offer "Edit draft".
+    var lastPublishGuideId by remember { mutableStateOf<String?>(null) }
 
     val busy = state.isLoading || state.isSaving
 
@@ -151,6 +172,7 @@ private fun AdminGuidanceContent(
     val dirty = original != null && fields != EditorFields.from(original)
 
     fun openEditor(guide: EmergencyGuide) {
+        lastPublishGuideId = null
         editor = guide
         fields = EditorFields.from(guide.content)
         confirmDiscard = false
@@ -197,9 +219,20 @@ private fun AdminGuidanceContent(
         ?.takeIf { state.success == SAVED_MESSAGE && !busy && editor == null && preview == null }
         ?.let { id -> state.guides.find { it.id == id } }
 
+    // "Edit draft" on a failed publish, only while that guide is still loaded.
+    val failedPublishGuide = lastPublishGuideId
+        ?.takeIf { state.error != null && !state.isSaving }
+        ?.let { id -> state.guides.find { it.id == id } }
+
     AdminGuidanceScaffold(
         state = state,
         backWhileSaving = backWhileSaving,
+        errorAction = failedPublishGuide?.let { guide ->
+            "Edit draft" to {
+                preview = null
+                openEditor(guide)
+            }
+        },
         backEnabled = true,
         showRefresh = editor == null && preview == null,
         onBack = handleBack,
@@ -220,7 +253,14 @@ private fun AdminGuidanceContent(
             currentPreview != null -> PublishPreview(
                 guide = currentPreview,
                 busy = busy,
-                onPublish = { viewModel.publish(currentPreview) },
+                onPublish = {
+                    lastPublishGuideId = currentPreview.id
+                    viewModel.publish(currentPreview)
+                },
+                onEditDraft = {
+                    preview = null
+                    openEditor(currentPreview)
+                },
                 onBackWithoutPublishing = { preview = null }
             )
 
@@ -235,6 +275,7 @@ private fun AdminGuidanceContent(
                     if (dirty) confirmDiscard = true else editor = null
                 },
                 onSave = {
+                    lastPublishGuideId = null
                     lastSavedGuideId = currentEditor.id
                     viewModel.save(
                         id = currentEditor.id,
@@ -258,10 +299,12 @@ private fun AdminGuidanceContent(
                 onRetry = { viewModel.refresh() },
                 onEdit = { openEditor(it) },
                 onPreview = {
+                    lastPublishGuideId = null
                     viewModel.clearMessages()
                     preview = it
                 },
                 onWithdraw = {
+                    lastPublishGuideId = null
                     viewModel.clearMessages()
                     withdrawal = it
                 }
@@ -298,6 +341,7 @@ private fun AdminGuidanceContent(
 private fun AdminGuidanceScaffold(
     state: EmergencyGuidanceState,
     backWhileSaving: Boolean,
+    errorAction: Pair<String, () -> Unit>? = null,
     backEnabled: Boolean,
     showRefresh: Boolean,
     onBack: () -> Unit,
@@ -337,7 +381,13 @@ private fun AdminGuidanceScaffold(
         }
 
         state.error?.takeIf { showErrorBanner }?.let {
-            GuideBanner(it, isError = true, onDismiss = onDismissMessages)
+            GuideBanner(
+                it,
+                isError = true,
+                onDismiss = onDismissMessages,
+                actionLabel = errorAction?.first,
+                onAction = errorAction?.second
+            )
         }
 
         state.success?.let {
@@ -433,6 +483,9 @@ private fun AdminGuideCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatusBadge(statusStyle(guide))
+            if (missingForPublish(guide.content).isNotEmpty()) {
+                GuideChip("Incomplete", fill = AmicaMutedInk.copy(alpha = 0.12f), ink = AmicaMutedInk)
+            }
             GuideChip(audienceLabel(guide.content.audience), fill = AmicaPeach)
         }
 
@@ -578,9 +631,11 @@ private fun PublishPreview(
     guide: EmergencyGuide,
     busy: Boolean,
     onPublish: () -> Unit,
+    onEditDraft: () -> Unit,
     onBackWithoutPublishing: () -> Unit,
     initiallyReviewed: Boolean = false
 ) {
+    val missing = missingForPublish(guide.content)
     // A fresh tick for each guide and revision shown.
     var reviewed by remember(guide.id, guide.revision) { mutableStateOf(initiallyReviewed) }
 
@@ -595,7 +650,14 @@ private fun PublishPreview(
             GuidancePreview(guide.content)
         }
 
-        Row(
+        if (missing.isNotEmpty()) {
+            GuideBanner(
+                text = missingMessage(missing),
+                isError = true,
+                actionLabel = if (busy) null else "Edit draft",
+                onAction = onEditDraft
+            )
+        } else Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = AmicaDimens.MinTouchTarget)
@@ -624,7 +686,7 @@ private fun PublishPreview(
         AmicaPrimaryButton(
             text = "Publish guide",
             onClick = onPublish,
-            enabled = !busy && reviewed,
+            enabled = !busy && reviewed && missing.isEmpty(),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -706,6 +768,7 @@ private val AdminPreviewGuides = listOf(
 private fun AdminPreview(
     state: EmergencyGuidanceState,
     backWhileSaving: Boolean = false,
+    errorAction: Pair<String, () -> Unit>? = null,
     successAction: Pair<String, () -> Unit>? = null,
     content: @Composable () -> Unit
 ) {
@@ -713,6 +776,7 @@ private fun AdminPreview(
         AdminGuidanceScaffold(
             state = state,
             backWhileSaving = backWhileSaving,
+            errorAction = errorAction,
             backEnabled = true,
             showRefresh = true,
             onBack = {},
@@ -816,8 +880,48 @@ private fun AdminPublishPreview() {
             guide = AdminPreviewGuides[0],
             busy = false,
             onPublish = {},
+            onEditDraft = {},
             onBackWithoutPublishing = {},
             initiallyReviewed = true
         )
     }
+}
+
+@Preview(name = "08 Admin · preview with missing parts", showBackground = true, widthDp = 412, heightDp = 1300)
+@Composable
+private fun AdminPublishMissingPreview() {
+    AdminPreview(EmergencyGuidanceState(guides = AdminPreviewGuides)) {
+        PublishPreview(
+            guide = AdminPreviewGuides[2],
+            busy = false,
+            onPublish = {},
+            onEditDraft = {},
+            onBackWithoutPublishing = {}
+        )
+    }
+}
+
+@Preview(name = "09 Admin · publish error with Edit draft", showBackground = true, widthDp = 412, heightDp = 1500)
+@Composable
+private fun AdminPublishErrorPreview() {
+    val state = EmergencyGuidanceState(
+        guides = AdminPreviewGuides,
+        error = "Add at least one step before publishing."
+    )
+    AdminPreview(state, errorAction = "Edit draft" to {}) {
+        PublishPreview(
+            guide = AdminPreviewGuides[0],
+            busy = false,
+            onPublish = {},
+            onEditDraft = {},
+            onBackWithoutPublishing = {}
+        )
+    }
+}
+
+@Preview(name = "10 Admin · library card marked Incomplete", showBackground = true, widthDp = 412, heightDp = 600)
+@Composable
+private fun AdminIncompletePreview() {
+    val state = EmergencyGuidanceState(guides = listOf(AdminPreviewGuides[2]))
+    AdminPreview(state) { LibraryFor(state) }
 }
