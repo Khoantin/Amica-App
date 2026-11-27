@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 // ---------------------------------------------------------
 // DATA MODELS
 // ---------------------------------------------------------
@@ -91,14 +94,30 @@ class NotesViewModel(
         val context = appContext ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val file = File(context.filesDir, "notes_cache.json")
-                val json = notes.joinToString(prefix = "[", postfix = "]") { entry ->
-                    val atts = entry.attachments.joinToString(prefix = "[", postfix = "]") { a ->
-                        "{\"uri\":\"${a.uri.replace("\"", "\\\"")}\",\"name\":\"${a.name.replace("\"", "\\\"")}\",\"onlineUrl\":\"${a.onlineUrl ?: ""}\"}"
+                val jsonArray = JSONArray()
+                notes.forEach { entry ->
+                    val obj = JSONObject().apply {
+                        put("id", entry.id)
+                        put("title", entry.title)
+                        put("content", entry.content)
+                        put("createdAt", entry.createdAt)
+                        put("updatedAt", entry.updatedAt)
+
+                        val attsArray = JSONArray()
+                        entry.attachments.forEach { a ->
+                            val attObj = JSONObject().apply {
+                                put("uri", a.uri)
+                                put("name", a.name)
+                                put("onlineUrl", a.onlineUrl ?: "")
+                            }
+                            attsArray.put(attObj)
+                        }
+                        put("attachments", attsArray)
                     }
-                    "{\"id\":${entry.id},\"title\":\"${entry.title.replace("\"", "\\\"")}\",\"content\":\"${entry.content.replace("\"", "\\\"")}\",\"createdAt\":${entry.createdAt},\"updatedAt\":${entry.updatedAt},\"attachments\":$atts}"
+                    jsonArray.put(obj)
                 }
-                file.writeText(json)
+                val file = File(context.filesDir, "notes_cache.json")
+                file.writeText(jsonArray.toString())
             } catch (_: Exception) {}
         }
     }
@@ -109,7 +128,49 @@ class NotesViewModel(
             try {
                 val file = File(context.filesDir, "notes_cache.json")
                 if (file.exists() && file.length() > 0) {
-                    // Local cache loaded
+                    val text = file.readText()
+                    val jsonArray = JSONArray(text)
+                    val loadedNotes = mutableListOf<NoteEntry>()
+                    var maxId = 0L
+
+                    for (i in 0 until jsonArray.length()) {
+                        val obj = jsonArray.getJSONObject(i)
+                        val id = obj.getLong("id")
+                        val title = obj.optString("title", "")
+                        val content = obj.optString("content", "")
+                        val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+
+                        val atts = mutableListOf<NoteAttachment>()
+                        if (obj.has("attachments")) {
+                            val attsArray = obj.getJSONArray("attachments")
+                            for (j in 0 until attsArray.length()) {
+                                val attObj = attsArray.getJSONObject(j)
+                                val uri = attObj.optString("uri", "")
+                                val name = attObj.optString("name", "")
+                                val rawUrl = attObj.optString("onlineUrl", "")
+                                val onlineUrl = if (rawUrl.isNotBlank()) rawUrl else null
+                                atts.add(NoteAttachment(uri = uri, name = name, onlineUrl = onlineUrl))
+                            }
+                        }
+
+                        loadedNotes.add(
+                            NoteEntry(
+                                id = id,
+                                title = title,
+                                content = content,
+                                createdAt = createdAt,
+                                updatedAt = updatedAt,
+                                attachments = atts
+                            )
+                        )
+                        if (id > maxId) maxId = id
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        notes = loadedNotes.sortedByDescending { it.updatedAt }
+                        nextId = maxId + 1
+                    }
                 }
             } catch (_: Exception) {}
         }
@@ -304,11 +365,12 @@ STEP 4: SAFETY IN YOUR DAILY ENVIRONMENT
                     }
                 }
 
+                val targetId = editingId ?: nextId
                 val existing = editingId?.let(::findNote)
                 val now = NoteTimestamp.now()
 
                 val entry = NoteEntry(
-                    id = existing?.id ?: nextId++,
+                    id = targetId,
                     title = draftTitle.trim(),
                     content = draftContent.trim(),
                     createdAt = NoteTimestamp.creationTime(
@@ -322,12 +384,22 @@ STEP 4: SAFETY IN YOUR DAILY ENVIRONMENT
                 notes = (notes.filterNot { it.id == entry.id } + entry)
                     .sortedByDescending { it.updatedAt }
 
+                if (editingId == null) {
+                    nextId = maxOf(nextId, targetId + 1)
+                }
+
                 // Save copy to local storage cache
                 saveLocalNotes()
 
-                // Sync note content to Firebase Storage cloud storage (notes bucket)
-                val json = "{\"id\":${entry.id},\"title\":\"${entry.title.replace("\"", "\\\"")}\",\"content\":\"${entry.content.replace("\"", "\\\"")}\",\"createdAt\":${entry.createdAt},\"updatedAt\":${entry.updatedAt}}"
-                val syncResult = storageRepo.uploadNoteContent(uid, entry.id, json)
+                // Sync note content to Firebase Storage (deterministic note_$targetId.json path)
+                val jsonObj = JSONObject().apply {
+                    put("id", entry.id)
+                    put("title", entry.title)
+                    put("content", entry.content)
+                    put("createdAt", entry.createdAt)
+                    put("updatedAt", entry.updatedAt)
+                }
+                val syncResult = storageRepo.uploadNoteContent(uid, entry.id, jsonObj.toString())
                 syncResult.onFailure {
                     editorError = "Note saved locally, but online sync failed: ${it.localizedMessage}"
                     isSaving = false
@@ -351,9 +423,34 @@ STEP 4: SAFETY IN YOUR DAILY ENVIRONMENT
     // -----------------------------------------------------
 
     fun deleteNote(id: Long) {
+        val noteToDelete = findNote(id)
         notes = notes.filterNot { it.id == id }
         saveLocalNotes()
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val uid = authRepo.currentUser?.uid ?: return@launch
+            storageRepo.deleteNoteContent(uid, id)
+            noteToDelete?.attachments?.forEach { att ->
+                att.onlineUrl?.let { url ->
+                    if (url.isNotBlank()) {
+                        storageRepo.deleteFileByUrl(url)
+                    }
+                }
+            }
+        }
+
         if (editingId == id) clearDraft()
+    }
+
+    companion object {
+        fun clearLocalNotesCache(context: Context) {
+            try {
+                val file = File(context.filesDir, "notes_cache.json")
+                if (file.exists()) {
+                    file.delete()
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     // -----------------------------------------------------

@@ -319,6 +319,70 @@ class MessagingRepository(
         )
     }
 
+    // ---------------------------------------------------------
+    // ARCHIVE / DELETE FOR ME (private to the signed-in account)
+    // users/{uid}/messagingPrefs/{conversationId}: archived, clearedAt, updatedAt
+    // ---------------------------------------------------------
+
+    private fun prefsCollection(uid: String) =
+        db.collection("users").document(uid).collection("messagingPrefs")
+
+    fun listenToPrefs(
+        uid: String,
+        onResult: (Result<Map<String, ConversationPrefs>>) -> Unit
+    ): ListenerRegistration =
+        prefsCollection(uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                onResult(Result.failure(error))
+                return@addSnapshotListener
+            }
+            val prefs = snapshot?.documents?.associate { d ->
+                d.id to ConversationPrefs(
+                    archived = d.getBoolean("archived") ?: false,
+                    clearedAtMillis = d.getTimestamp("clearedAt", ServerTimestampBehavior.ESTIMATE)
+                        ?.toDate()?.time
+                )
+            }.orEmpty()
+            onResult(Result.success(prefs))
+        }
+
+    fun setArchived(
+        uid: String,
+        conversationId: String,
+        archived: Boolean,
+        onResult: (Result<Unit>) -> Unit
+    ) = writePrefs(uid, conversationId, hashMapOf("archived" to archived), onResult)
+
+    // Hides every message so far on my side only and takes the chat off my list
+    // until a new message arrives. Also un-archives it.
+    fun clearForMe(
+        uid: String,
+        conversationId: String,
+        onResult: (Result<Unit>) -> Unit
+    ) = writePrefs(
+        uid,
+        conversationId,
+        hashMapOf("archived" to false, "clearedAt" to FieldValue.serverTimestamp()),
+        onResult
+    )
+
+    private fun writePrefs(
+        uid: String,
+        conversationId: String,
+        fields: HashMap<String, Any>,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        if (auth.currentUser?.uid != uid) {
+            onResult(Result.failure(IllegalStateException("Please sign in again.")))
+            return
+        }
+        fields["updatedAt"] = FieldValue.serverTimestamp()
+        prefsCollection(uid).document(conversationId)
+            .set(fields, SetOptions.merge())
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     private fun DocumentSnapshot.toAttachment(): ChatAttachment? {
         val map = get("attachment") as? Map<*, *> ?: return null
         val name = map["name"] as? String ?: return null

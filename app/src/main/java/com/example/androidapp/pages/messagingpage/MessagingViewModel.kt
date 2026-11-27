@@ -8,6 +8,7 @@ import com.example.androidapp.data.ChatAttachment
 import com.example.androidapp.data.ChatConversation
 import com.example.androidapp.data.ChatMessage
 import com.example.androidapp.data.ConversationDoc
+import com.example.androidapp.data.ConversationPrefs
 import com.example.androidapp.data.MessagingRepository
 import com.example.androidapp.data.PendingAttachment
 import com.example.androidapp.data.SupportLink
@@ -26,7 +27,11 @@ data class InboxUiState(
     val isLoading: Boolean = true,
     val conversations: List<ChatConversation> = emptyList(),
     val isOffline: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    // My private archive / delete-for-me state, keyed by conversation id.
+    val prefs: Map<String, ConversationPrefs> = emptyMap(),
+    // A failed archive / delete. Doesn't block the inbox.
+    val actionError: String? = null
 )
 
 data class ThreadUiState(
@@ -64,6 +69,8 @@ class MessagingViewModel(
     private var userLinks: List<SupportLink> = emptyList()
     private var supportLinks: List<SupportLink> = emptyList()
     private var docs: List<ConversationDoc> = emptyList()
+    private var prefs: Map<String, ConversationPrefs> = emptyMap()
+    private var actionError: String? = null
 
     private var userLinksLoaded = false
     private var supportLinksLoaded = false
@@ -121,6 +128,8 @@ class MessagingViewModel(
         userLinks = emptyList()
         supportLinks = emptyList()
         docs = emptyList()
+        prefs = emptyMap()
+        actionError = null
         userLinksLoaded = false
         supportLinksLoaded = false
         docsLoaded = false
@@ -191,6 +200,54 @@ class MessagingViewModel(
                 refreshInbox()
             }
         }
+
+        // Archive / delete state is optional: if it can't load, the inbox still works
+        // and every conversation simply shows as not archived.
+        listeners += repository.listenToPrefs(uid) { result ->
+            if (isCurrentSession(uid, session)) {
+                result.onSuccess { prefs = it }
+                refreshInbox()
+            }
+        }
+    }
+
+    fun archiveConversation(id: String) = updatePrefs(id, "archive") { uid, done ->
+        repository.setArchived(uid, id, true, done)
+    }
+
+    fun unarchiveConversation(id: String) = updatePrefs(id, "unarchive") { uid, done ->
+        repository.setArchived(uid, id, false, done)
+    }
+
+    fun deleteConversationForMe(id: String) {
+        if (openConversationId == id) closeConversation()
+        updatePrefs(id, "delete") { uid, done -> repository.clearForMe(uid, id, done) }
+    }
+
+    fun clearActionError() {
+        actionError = null
+        refreshInbox()
+    }
+
+    private fun updatePrefs(
+        id: String,
+        action: String,
+        write: (String, (Result<Unit>) -> Unit) -> Unit
+    ) {
+        val uid = myUid ?: return
+        val session = sessionVersion
+        if (!isCurrentSession(uid, session) || linkFor(id) == null) return
+        actionError = null
+        refreshInbox()
+        write(uid) { result ->
+            if (isCurrentSession(uid, session)) {
+                result.onFailure {
+                    actionError = "Couldn't $action this conversation. " +
+                            it.toFriendlyFirestoreMessage()
+                    refreshInbox()
+                }
+            }
+        }
     }
 
     private fun refreshInbox() {
@@ -202,7 +259,9 @@ class MessagingViewModel(
                     error == null,
             conversations = buildInbox(uid, userLinks + supportLinks, docs),
             isOffline = docsLoaded && docsFromCache,
-            errorMessage = error
+            errorMessage = error,
+            prefs = prefs,
+            actionError = actionError
         )
 
         val id = openConversationId

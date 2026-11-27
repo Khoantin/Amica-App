@@ -132,6 +132,7 @@ import androidx.compose.material3.Button
  */
 private suspend fun safeSignOut(appContext: Context) {
     try {
+        com.example.androidapp.pages.notes.NotesViewModel.clearLocalNotesCache(appContext)
         LocalPasswordRepository(appContext).clearPassword()
         appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,13 +58,24 @@ import com.example.androidapp.data.canSend
 import com.example.androidapp.data.formatFileSize
 import com.example.androidapp.data.formatMessageTime
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import com.example.androidapp.utils.pendingAttachmentFromSavedDocument
 import com.example.androidapp.utils.readPendingAttachment
 import java.io.File
+
+// A document saved on the Documents page that can be attached to a message.
+data class SharedDocument(
+    val id: String,
+    val name: String,
+    val category: String,
+    val uploadedDate: String,
+    val storagePath: String
+)
 
 @Composable
 fun MessageThreadScreen(
     contactName: String,
     state: ThreadUiState,
+    documents: List<SharedDocument>,
     onBack: () -> Unit,
     onQuickExit: () -> Unit,
     onSend: (String, PendingAttachment?, () -> Unit) -> Unit,
@@ -73,6 +88,8 @@ fun MessageThreadScreen(
     var draft by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<PendingAttachment?>(null) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var attachMenuOpen by remember { mutableStateOf(false) }
+    var showDocumentPicker by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(state.messages.size) {
@@ -253,11 +270,32 @@ fun MessageThreadScreen(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                enabled = !state.isUploading,
-                onClick = { launchPicker() }
-            ) {
-                Icon(Icons.Default.AttachFile, contentDescription = "Attach a file")
+            Box {
+                IconButton(
+                    enabled = !state.isUploading,
+                    onClick = { attachMenuOpen = true }
+                ) {
+                    Icon(Icons.Default.AttachFile, contentDescription = "Attach a file")
+                }
+                DropdownMenu(
+                    expanded = attachMenuOpen,
+                    onDismissRequest = { attachMenuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("From My Documents") },
+                        onClick = {
+                            attachMenuOpen = false
+                            showDocumentPicker = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("From this device") },
+                        onClick = {
+                            attachMenuOpen = false
+                            launchPicker()
+                        }
+                    )
+                }
             }
             OutlinedTextField(
                 value = draft,
@@ -279,6 +317,64 @@ fun MessageThreadScreen(
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
             }
         }
+    }
+
+    if (showDocumentPicker) {
+        AlertDialog(
+            onDismissRequest = { showDocumentPicker = false },
+            title = { Text("Share a document") },
+            text = {
+                Column {
+                    Text(
+                        "Only share with people you trust. Documents may contain " +
+                                "sensitive information. $contactName will be able to open it.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (documents.isEmpty()) {
+                        Text(
+                            "You haven't saved any documents yet. Add them on the Documents page.",
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                            items(documents, key = { it.id }) { document ->
+                                TextButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        showDocumentPicker = false
+                                        val picked = pendingAttachmentFromSavedDocument(
+                                            context, document.name, document.storagePath
+                                        )
+                                        val problem = picked?.let { attachmentError(it) }
+                                            ?: if (picked == null) {
+                                                "That document is no longer on this device."
+                                            } else null
+                                        if (problem != null) {
+                                            localError = problem
+                                        } else {
+                                            localError = null
+                                            pending = picked
+                                        }
+                                    }
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Text(document.name, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "${document.category} · ${document.uploadedDate}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDocumentPicker = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
