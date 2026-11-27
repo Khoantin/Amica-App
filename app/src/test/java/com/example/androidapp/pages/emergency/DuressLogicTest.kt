@@ -108,6 +108,15 @@ class DuressLogicTest {
     }
 
     @Test
+    fun practiceSaysWhichCodeWasTypedAndThatNothingWasSent() {
+        assertTrue(practiceResult(UnlockResult.REAL, 2).startsWith("That's your normal passcode."))
+        assertEquals("That's your duress code. The app would open as usual and alert 2 contacts. Practice only: nothing was sent.",
+            practiceResult(UnlockResult.DURESS, 2))
+        assertTrue(practiceResult(UnlockResult.DURESS, 1).contains("alert 1 contact."))
+        assertTrue(practiceResult(UnlockResult.WRONG, 2).startsWith("That's neither code."))
+    }
+
+    @Test
     fun theDuressTriggerCantBeStoppedByTheSpokenCancelPhrase() {
         assertFalse(AlertTrigger.isHidden(AlertTrigger.DURESS_PASSCODE))
     }
