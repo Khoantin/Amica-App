@@ -326,7 +326,7 @@ private fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit) {
         }
     ) {
         Text(
-            "This also clears your passcode and app settings on this device. " +
+            "This also clears your private code and app settings on this device. " +
                 "You'll need to sign in again to return." +
                 timerWarning?.let { "\n\n$it" }.orEmpty(),
             style = AmicaText.Body
