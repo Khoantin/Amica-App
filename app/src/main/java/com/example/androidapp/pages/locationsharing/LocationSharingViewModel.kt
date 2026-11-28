@@ -6,27 +6,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.androidapp.data.AddressLookup
 import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.data.DeviceLocationRepository
 import com.example.androidapp.data.LocationSharingRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.toFriendlyFirestoreMessage
+import com.example.androidapp.pages.incominglocationsharing.LiveMapLogic
+import com.example.androidapp.pages.incominglocationsharing.Point
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 data class LocationSharingUiState(
+    /** Trusted contacts who were given access and linked their app account: the only ones a share can go to. */
     val contacts: List<TrustedContact> = emptyList(),
     val selectedContactIds: Set<String> = emptySet(),
     val isLoading: Boolean = true,
-    val isSaving: Boolean = false,
     val message: String? = null,
     val errorMessage: String? = null,
     val isGettingLocation: Boolean = false,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
+    /** Where this phone is: a one-off fix, or the share's own position while sharing. */
     val firstFix: LiveFix? = null,
+    val address: String? = null,
     val locationError: String? = null,
     val isStartingShare: Boolean = false,
     val isStoppingShare: Boolean = false,
@@ -34,7 +39,10 @@ data class LocationSharingUiState(
     val sharingActive: Boolean = false,
     /** Null means until stopped. */
     val durationMinutes: Int? = 60,
-    val expiresAtMillis: Long? = null
+    val startedAtMillis: Long? = null,
+    val expiresAtMillis: Long? = null,
+    /** Who the running share goes to, by name. */
+    val sharingWith: List<String> = emptyList()
 )
 
 /**
@@ -47,6 +55,13 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
     private val trustedContactRepository = TrustedContactRepository()
     private val locationSharingRepository = LocationSharingRepository()
     private val deviceLocationRepository = DeviceLocationRepository(app)
+    private val addressLookup = AddressLookup(app)
+    private var shareListener: ListenerRegistration? = null
+    private var lookedUp: Pair<Point, Long>? = null
+    private var recipientIds: List<String> = emptyList()
+
+    val myUid: String get() = authRepository.currentUser?.uid.orEmpty()
+    val myName: String get() = authRepository.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "You"
 
     var uiState by mutableStateOf(LocationSharingUiState())
         private set
@@ -56,12 +71,7 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
             uiState = uiState.copy(message = "Sharing stopped when the app was closed or the phone restarted. Share again to continue.")
         }
         loadContacts()
-        viewModelScope.launch {
-            LocationShareService.running.collect { running ->
-                if (running != null) uiState = uiState.copy(sharingActive = true, expiresAtMillis = running.expiresAtMillis)
-                else if (uiState.sharingActive && !uiState.isStoppingShare) loadSharingStatus()
-            }
-        }
+        listenToShare()
     }
 
     private fun loadContacts() {
@@ -72,14 +82,16 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
         }
         trustedContactRepository.getContacts(uid) { contactsResult ->
             contactsResult.onSuccess { contacts ->
-                val eligible = contacts.filter { it.accessGiven }
+                val eligible = contacts.filter { it.accessGiven && !it.linkedUserId.isNullOrBlank() }
                 locationSharingRepository.getSelectedContacts(uid) { selectionResult ->
-                    selectionResult.onSuccess { selected ->
-                        uiState = uiState.copy(contacts = eligible, selectedContactIds = selected.toSet(), isLoading = false, errorMessage = null)
-                        loadSharingStatus()
-                    }.onFailure { e ->
-                        uiState = uiState.copy(contacts = eligible, isLoading = false, errorMessage = e.toFriendlyFirestoreMessage())
-                    }
+                    // The last selection is only a starting point; a missing one isn't an error.
+                    val selected = selectionResult.getOrNull().orEmpty().toSet()
+                    uiState = uiState.copy(
+                        contacts = eligible,
+                        selectedContactIds = selected.intersect(eligible.map { it.id }.toSet()),
+                        isLoading = false
+                    )
+                    updateSharingWith()
                 }
             }.onFailure { e ->
                 uiState = uiState.copy(isLoading = false, errorMessage = e.toFriendlyFirestoreMessage())
@@ -87,21 +99,50 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    /** Whether this account is sharing, as the server has it; a share from another phone counts too. */
-    private fun loadSharingStatus() {
+    /** The share as the server has it: whether it runs, its times, who it goes to, and its latest position. */
+    private fun listenToShare() {
         val uid = authRepository.currentUser?.uid ?: return
-        if (LocationShareService.running.value != null) return
-        viewModelScope.launch {
-            try {
-                val snapshot = locationSharingRepository.shareDocument(uid).get().await()
-                if (LocationShareService.running.value != null) return@launch
-                uiState = uiState.copy(
-                    sharingActive = snapshot.exists(),
-                    expiresAtMillis = snapshot.getTimestamp("expiresAt")?.toDate()?.time
-                )
-            } catch (e: Exception) {
-                uiState = uiState.copy(errorMessage = e.toFriendlyFirestoreMessage())
+        shareListener = locationSharingRepository.shareDocument(uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                uiState = uiState.copy(errorMessage = error.toFriendlyFirestoreMessage())
+                return@addSnapshotListener
             }
+            if (snapshot == null || !snapshot.exists()) {
+                recipientIds = emptyList()
+                uiState = uiState.copy(sharingActive = false, startedAtMillis = null, expiresAtMillis = null, sharingWith = emptyList())
+                return@addSnapshotListener
+            }
+            recipientIds = (snapshot.get("recipientIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            uiState = uiState.copy(
+                sharingActive = true,
+                startedAtMillis = snapshot.getTimestamp("startedAt")?.toDate()?.time,
+                expiresAtMillis = snapshot.getTimestamp("expiresAt")?.toDate()?.time,
+                firstFix = snapshot.toFix() ?: uiState.firstFix
+            )
+            updateSharingWith()
+            uiState.firstFix?.let(::refreshAddress)
+        }
+    }
+
+    private fun DocumentSnapshot.toFix(): LiveFix? {
+        val lat = getDouble("lat") ?: return null
+        val lng = getDouble("lng") ?: return null
+        return LiveFix(lat, lng, getDouble("accuracyM")?.toFloat() ?: 0f, getDouble("speedMps")?.toFloat(),
+            getDouble("bearingDeg")?.toFloat(), getTimestamp("fixAt")?.toDate()?.time ?: 0L)
+    }
+
+    private fun updateSharingWith() {
+        val byUid = uiState.contacts.associate { it.linkedUserId to it.name }
+        uiState = uiState.copy(sharingWith = recipientIds.map { byUid[it] ?: "a contact" })
+    }
+
+    private fun refreshAddress(fix: LiveFix) {
+        val at = Point(fix.lat, fix.lng)
+        val now = System.currentTimeMillis()
+        if (!LiveMapLogic.geocodeDue(lookedUp?.first, lookedUp?.second, at, now)) return
+        lookedUp = at to now
+        viewModelScope.launch {
+            runCatching { addressLookup.addressAt(at.lat, at.lng) }.getOrNull()?.let { uiState = uiState.copy(address = it) }
         }
     }
 
@@ -116,35 +157,21 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
         if (!uiState.sharingActive) uiState = uiState.copy(durationMinutes = minutes)
     }
 
-    fun saveSelection() {
-        val uid = authRepository.currentUser?.uid ?: return
-        uiState = uiState.copy(isSaving = true, message = null, errorMessage = null)
-        locationSharingRepository.saveSelectedContacts(uid, uiState.selectedContactIds.toList()) { result ->
-            uiState = result.fold(
-                { uiState.copy(isSaving = false, message = "Location sharing contacts saved.") },
-                { uiState.copy(isSaving = false, errorMessage = it.toFriendlyFirestoreMessage()) }
-            )
-        }
-    }
-
+    /** Call only once location is allowed. */
     fun getCurrentLocation() {
-        uiState = uiState.copy(isGettingLocation = true, locationError = null, message = null)
+        uiState = uiState.copy(isGettingLocation = true, locationError = null)
         deviceLocationRepository.getCurrentLocation { result ->
             result.onSuccess { location ->
-                uiState = uiState.copy(
-                    isGettingLocation = false, latitude = location.latitude, longitude = location.longitude,
-                    firstFix = LiveFix(location.latitude, location.longitude, location.accuracyM, location.speedMps,
-                        location.bearingDeg, location.fixAtMillis),
-                    locationError = null
-                )
+                val fix = LiveFix(location.latitude, location.longitude, location.accuracyM, location.speedMps,
+                    location.bearingDeg, location.fixAtMillis)
+                // While sharing, the share's own position is the one shown.
+                uiState = uiState.copy(isGettingLocation = false, locationError = null,
+                    firstFix = if (uiState.sharingActive) uiState.firstFix ?: fix else fix)
+                refreshAddress(uiState.firstFix ?: fix)
             }.onFailure { e ->
-                uiState = uiState.copy(isGettingLocation = false, locationError = e.message ?: "Unable to get current location.")
+                uiState = uiState.copy(isGettingLocation = false, locationError = e.message ?: "Unable to get your location.")
             }
         }
-    }
-
-    fun locationPermissionDenied() {
-        uiState = uiState.copy(isGettingLocation = false, locationError = "Location permission is required to share your location.")
     }
 
     /** Starts on the server (which picks the recipients), then the service. Call while this screen is visible. */
@@ -154,19 +181,21 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
             uiState = uiState.copy(errorMessage = "You must be signed in.")
             return
         }
-        val linked = uiState.contacts.filter { it.id in uiState.selectedContactIds && !it.linkedUserId.isNullOrBlank() }
-        if (linked.isEmpty()) {
-            uiState = uiState.copy(errorMessage = "Select at least one contact who has linked their app account.")
+        val chosen = uiState.contacts.filter { it.id in uiState.selectedContactIds }
+        if (chosen.isEmpty()) {
+            uiState = uiState.copy(errorMessage = "Choose at least one contact.")
             return
         }
         uiState = uiState.copy(isStartingShare = true, message = null, errorMessage = null, locationError = null)
+        // Remembered as next time's starting choice; not needed for this share.
+        locationSharingRepository.saveSelectedContacts(uid, chosen.map { it.id }) {}
         viewModelScope.launch {
             try {
-                val started = locationSharingRepository.start(uid, linked.map { it.id }, uiState.durationMinutes, uiState.firstFix)
+                val started = locationSharingRepository.start(uid, chosen.map { it.id }, uiState.durationMinutes, uiState.firstFix)
                 LiveShareStore.save(app, LiveShare(uid, started.shareId, started.startedAtMillis, started.expiresAtMillis))
                 LocationShareService.start(app)
-                uiState = uiState.copy(isStartingShare = false, sharingActive = true, expiresAtMillis = started.expiresAtMillis,
-                    message = "Sharing your live location with ${linked.joinToString { it.name }}.")
+                uiState = uiState.copy(isStartingShare = false, sharingActive = true,
+                    startedAtMillis = started.startedAtMillis, expiresAtMillis = started.expiresAtMillis)
             } catch (e: Exception) {
                 uiState = uiState.copy(isStartingShare = false, errorMessage = e.toStartMessage())
             }
@@ -208,6 +237,11 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
                 uiState = uiState.copy(isStoppingShare = false, errorMessage = e.toFriendlyFirestoreMessage())
             }
         }
+    }
+
+    override fun onCleared() {
+        shareListener?.remove()
+        shareListener = null
     }
 
     private fun Exception.toStartMessage(): String = when ((this as? FirebaseFunctionsException)?.details.let { it as? Map<*, *> }?.get("reason")) {
