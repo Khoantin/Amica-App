@@ -14,7 +14,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,6 +85,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -114,6 +121,7 @@ import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -397,29 +405,57 @@ private fun LiveSheet(heightPx: Float, onVisibleHeight: (Float) -> Unit, content
     val anchors = remember(heightPx) {
         mapOf(SheetStop.PEEK to heightPx - peek, SheetStop.HALF to heightPx * 0.5f, SheetStop.FULL to heightPx * 0.12f)
     }
-    val offset = remember { Animatable(heightPx * 0.5f) }
+    val full = anchors.getValue(SheetStop.FULL)
+    // A plain state, so drags move the sheet in the same frame.
+    var offset by remember { mutableFloatStateOf(heightPx * 0.5f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(heightPx) {
-        snapshotFlow { offset.value }.collect { onVisibleHeight((heightPx - it).coerceAtLeast(0f)) }
+        snapshotFlow { offset }.collect { onVisibleHeight((heightPx - it).coerceAtLeast(0f)) }
     }
-    val dragState = rememberDraggableState { delta ->
-        scope.launch {
-            offset.snapTo((offset.value + delta).coerceIn(anchors.getValue(SheetStop.FULL), anchors.getValue(SheetStop.PEEK)))
+    /** Moves the sheet by [delta], within its stops; returns how much it moved. */
+    fun move(delta: Float): Float {
+        settling?.cancel()
+        val before = offset
+        offset = (offset + delta).coerceIn(full, anchors.getValue(SheetStop.PEEK))
+        return offset - before
+    }
+    fun settle(velocity: Float) {
+        val target = anchors.getValue(LiveMapLogic.settle(offset, velocity, anchors))
+        settling = scope.launch {
+            animate(offset, target, velocity, spring(stiffness = 400f)) { value, _ -> offset = value }
         }
     }
+    // The content scrolls only once the sheet is at full: dragging up grows the sheet first,
+    // and dragging down with the content at its top shrinks it, like Google Maps.
+    val nested = remember(anchors) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (available.y < 0 && source == NestedScrollSource.UserInput) Offset(0f, move(available.y)) else Offset.Zero
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                if (available.y > 0 && source == NestedScrollSource.UserInput) Offset(0f, move(available.y)) else Offset.Zero
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (offset <= full + 0.5f) return Velocity.Zero
+                settle(available.y)
+                return available
+            }
+        }
+    }
+    val dragState = rememberDraggableState { move(it) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(with(density) { (heightPx - anchors.getValue(SheetStop.FULL)).toDp() })
-            .offset { IntOffset(0, offset.value.roundToInt()) }
+            .height(with(density) { (heightPx - full).toDp() })
+            .offset { IntOffset(0, offset.roundToInt()) }
             .shadow(16.dp, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-            .draggable(dragState, Orientation.Vertical, onDragStopped = { velocity ->
-                val stop = LiveMapLogic.settle(offset.value, velocity, anchors)
-                offset.animateTo(anchors.getValue(stop), spring(stiffness = 400f))
-            }),
+            .nestedScroll(nested)
+            .draggable(dragState, Orientation.Vertical, onDragStopped = { settle(it) }),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        // Scrolls at full, so the last actions always reach above Quick Exit on small phones.
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp)
                     .size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
