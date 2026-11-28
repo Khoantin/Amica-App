@@ -2,7 +2,6 @@ package com.example.androidapp.pages.locationsharing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,12 +41,5 @@ class SenderShareLogicTest {
         assertEquals("Sharing for 12 min", SenderShareLogic.elapsedText(12 * 60_000L + 30_000L))
         assertEquals("Sharing for 1 h 05 min", SenderShareLogic.elapsedText(65 * 60_000L))
         assertEquals("Sharing for 4 h 00 min", SenderShareLogic.elapsedText(240 * 60_000L))
-    }
-
-    @Test
-    fun accuracy() {
-        assertEquals("Accurate to 12 m", SenderShareLogic.accuracyText(12.4f))
-        assertNull(SenderShareLogic.accuracyText(0f))
-        assertNull(SenderShareLogic.accuracyText(null))
     }
 }

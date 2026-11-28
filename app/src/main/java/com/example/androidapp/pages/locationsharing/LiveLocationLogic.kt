@@ -103,9 +103,43 @@ object LiveLocationLogic {
         return (if (still >= STILL_FIXES) MotionMode.STILL else mode) to still
     }
 
+    // Still stays on high accuracy, just once a minute: balanced power falls back to wifi
+    // and cell fixes, often kilometres off indoors and on the emulator.
     fun specFor(mode: MotionMode): UpdateSpec = when (mode) {
         MotionMode.MOVING -> UpdateSpec(highAccuracy = true, intervalMillis = 10_000L, minIntervalMillis = 5_000L, minDistanceM = 10f)
-        MotionMode.STILL -> UpdateSpec(highAccuracy = false, intervalMillis = 60_000L, minIntervalMillis = 30_000L, minDistanceM = 25f)
+        MotionMode.STILL -> UpdateSpec(highAccuracy = true, intervalMillis = 60_000L, minIntervalMillis = 30_000L, minDistanceM = 25f)
+    }
+
+    // ---------------- fix quality ----------------
+
+    /** A fix at least this accurate is "good". */
+    const val GOOD_ACCURACY_M = 100f
+    /** A good fix younger than this isn't replaced by a coarse one. */
+    const val GOOD_FIX_FRESH_MILLIS = 5 * 60_000L
+    /** Worse than this, a position is only "approximate": no accuracy circle, and not used to fit the map. */
+    const val APPROXIMATE_M = 1_000.0
+
+    /**
+     * Whether [fix] replaces the shared position. A coarse fix (worse than 100 m)
+     * is skipped while [lastGood] is under 5 minutes old; the heartbeat then keeps
+     * the share live at the good position. Both times are the fixes' own clock.
+     */
+    fun acceptFix(fix: LiveFix, lastGood: LiveFix?): Boolean =
+        fix.accuracyM <= GOOD_ACCURACY_M || lastGood == null ||
+                fix.fixAtMillis - lastGood.fixAtMillis >= GOOD_FIX_FRESH_MILLIS
+
+    fun isGood(fix: LiveFix): Boolean = fix.accuracyM <= GOOD_ACCURACY_M
+
+    fun isApproximate(accuracyM: Double?): Boolean = accuracyM != null && accuracyM > APPROXIMATE_M
+
+    /** The accuracy circle's radius, or null: none without an accuracy, or when it's only approximate. */
+    fun accuracyCircleM(accuracyM: Double?): Double? = accuracyM?.takeIf { it > 0 && !isApproximate(it) }
+
+    /** "Accurate to 12 m", "Approximate location", or null without an accuracy. */
+    fun accuracyText(accuracyM: Double?): String? = when {
+        accuracyM == null || accuracyM <= 0 -> null
+        isApproximate(accuracyM) -> "Approximate location"
+        else -> "Accurate to ${accuracyM.roundToInt()} m"
     }
 
     /** Whether a new fix is written now: never more often than every 5 seconds. */

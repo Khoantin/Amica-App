@@ -325,7 +325,7 @@ private fun MyPositionCard(state: LocationSharingUiState, uid: String, name: Str
                 Column(Modifier.weight(1f)) {
                     Text(state.address ?: if (fix == null) "Your location" else "Finding the address…",
                         style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-                    SenderShareLogic.accuracyText(fix?.accuracyM)?.let {
+                    LiveLocationLogic.accuracyText(fix?.accuracyM?.toDouble())?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

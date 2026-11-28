@@ -50,8 +50,4 @@ object SenderShareLogic {
             else -> "Sharing for ${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
         }
     }
-
-    /** "Accurate to 12 m", or null without a usable accuracy. */
-    fun accuracyText(accuracyM: Float?): String? =
-        accuracyM?.takeIf { it > 0f }?.let { "Accurate to ${Math.round(it)} m" }
 }

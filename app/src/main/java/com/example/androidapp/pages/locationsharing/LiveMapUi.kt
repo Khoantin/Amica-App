@@ -118,7 +118,8 @@ fun LiveMarker(
             Polyline(points = listOf(LatLng(a.lat, a.lng), LatLng(b.lat, b.lng)), color = LiveBlue.copy(alpha = alphas[i]),
                 width = 12f, zIndex = 1f)
         }
-        accuracyM?.takeIf { it > 0 }?.let {
+        // Hidden when only approximate: a circle many km wide hides the map.
+        LiveLocationLogic.accuracyCircleM(accuracyM)?.let {
             Circle(center = position, radius = it, fillColor = LiveBlue.copy(alpha = 0.12f),
                 strokeColor = LiveBlue.copy(alpha = 0.35f), strokeWidth = 2f, zIndex = 2f)
         }

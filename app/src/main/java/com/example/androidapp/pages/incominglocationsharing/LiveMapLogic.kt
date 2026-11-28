@@ -66,6 +66,13 @@ object LiveMapLogic {
     }
 
     /** Both of you on screen, with some room around; a minimum size so two close points aren't zoomed in to the street. */
+    /**
+     * The points "Show both of us" fits: positions only (never accuracy circles),
+     * and this phone's own fix only when it's better than 1 km.
+     */
+    fun fitPoints(them: List<Point>, me: Point?, myAccuracyM: Double?): List<Point> =
+        if (me == null || LiveLocationLogic.isApproximate(myAccuracyM)) them else them + me
+
     fun boundsFor(points: List<Point>, minSpanM: Double = 200.0): Box? {
         if (points.isEmpty()) return null
         var south = points.minOf { it.lat }

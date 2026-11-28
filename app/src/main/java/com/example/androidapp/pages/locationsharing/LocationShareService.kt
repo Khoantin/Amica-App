@@ -93,6 +93,7 @@ class LocationShareService : Service() {
     private var mode = MotionMode.MOVING
     private var stillCount = 0
     private var lastFix: LiveFix? = null
+    private var lastGood: LiveFix? = null
     private var lastWriteElapsed: Long? = null
     private var trail = emptyList<TrailPoint>()
     private var lowBatterySent = false
@@ -163,6 +164,7 @@ class LocationShareService : Service() {
         mode = MotionMode.MOVING
         stillCount = 0
         lastFix = null
+        lastGood = null
         lastWriteElapsed = null
         trail = emptyList()
         lowBatterySent = false
@@ -202,6 +204,10 @@ class LocationShareService : Service() {
             bearingDeg = location.bearing.takeIf { location.hasBearing() },
             fixAtMillis = location.time
         )
+        // A coarse fix (wifi or cell, often km off) doesn't replace a recent good one;
+        // the heartbeat keeps the share live at the good position, with fresh battery.
+        if (!LiveLocationLogic.acceptFix(fix, lastGood)) return
+        if (LiveLocationLogic.isGood(fix)) lastGood = fix
         val (nextMode, nextStill) = LiveLocationLogic.nextMode(mode, stillCount, fix, lastFix)
         stillCount = nextStill
         lastFix = fix

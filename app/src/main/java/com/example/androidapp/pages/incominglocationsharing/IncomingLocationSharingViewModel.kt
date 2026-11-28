@@ -15,6 +15,7 @@ import com.example.androidapp.data.DeviceLocationRepository
 import com.example.androidapp.data.IncomingLocationShare
 import com.example.androidapp.data.IncomingLocationSharingRepository
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.pages.locationsharing.LiveLocationLogic
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.launch
 
@@ -27,8 +28,12 @@ data class IncomingLocationSharingUiState(
     /** Phone numbers by sharer, from this account's own trusted contacts. */
     val phones: Map<String, String> = emptyMap(),
     /** Where this phone is, only if location is allowed. */
-    val myLocation: Point? = null
-)
+    val myLocation: Point? = null,
+    val myAccuracyM: Double? = null
+) {
+    /** This phone's position, unless it's only approximate (worse than 1 km). */
+    val usableMe: Point? get() = myLocation?.takeUnless { LiveLocationLogic.isApproximate(myAccuracyM) }
+}
 
 class IncomingLocationSharingViewModel(application: Application) : AndroidViewModel(application) {
     private val authRepository = AuthRepository()
@@ -102,7 +107,9 @@ class IncomingLocationSharingViewModel(application: Application) : AndroidViewMo
     /** This phone's position, for the distance and "Show both of us". Call only once location is allowed. */
     fun locateMe() {
         deviceLocation.getCurrentLocation { result ->
-            result.onSuccess { uiState = uiState.copy(myLocation = Point(it.latitude, it.longitude)) }
+            result.onSuccess {
+                uiState = uiState.copy(myLocation = Point(it.latitude, it.longitude), myAccuracyM = it.accuracyM.toDouble())
+            }
         }
     }
 

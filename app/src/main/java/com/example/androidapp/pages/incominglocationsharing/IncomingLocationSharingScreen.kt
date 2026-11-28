@@ -249,7 +249,11 @@ private fun LiveMapScreen(
         if (!showBothPending) return@LaunchedEffect
         showBothPending = false
         val them = if (selectedId == EVERYONE) withPosition else listOfNotNull(selected?.takeIf { it.hasPosition && !it.ended })
-        fit(them.map { Point(it.latitude, it.longitude) } + me)
+        val points = LiveMapLogic.fitPoints(them.map { Point(it.latitude, it.longitude) }, me, state.myAccuracyM)
+        if (points.size == them.size) {
+            Toast.makeText(context, "Your location is only approximate, so only theirs is shown.", Toast.LENGTH_SHORT).show()
+        }
+        fit(points)
     }
 
     // Google Maps or the dialer: the privacy guard waits until we're back.
@@ -274,7 +278,7 @@ private fun LiveMapScreen(
             properties = MapProperties(
                 mapType = if (satellite) MapType.HYBRID else MapType.NORMAL,
                 mapStyleOptions = if (satellite) null else if (dark) DarkMapStyle else LightMapStyle,
-                isMyLocationEnabled = state.myLocation != null && viewModel.hasLocationPermission()
+                isMyLocationEnabled = state.usableMe != null && viewModel.hasLocationPermission()
             ),
             uiSettings = MapUiSettings(compassEnabled = true, myLocationButtonEnabled = false, zoomControlsEnabled = false,
                 mapToolbarEnabled = false, indoorLevelPickerEnabled = false),
@@ -504,8 +508,8 @@ private fun ShareSheet(share: IncomingLocationShare, state: IncomingLocationShar
     )
     val details = listOfNotNull(
         LiveMapLogic.batteryText(share.batteryPct, share.charging, share.batteryLow),
-        state.myLocation?.let { LiveMapLogic.distanceText(LiveLocationLogic.distanceM(it.lat, it.lng, share.latitude, share.longitude)) },
-        share.accuracyM?.let { "Accurate to ${it.roundToInt()} m" }
+        state.usableMe?.let { LiveMapLogic.distanceText(LiveLocationLogic.distanceM(it.lat, it.lng, share.latitude, share.longitude)) },
+        LiveLocationLogic.accuracyText(share.accuracyM)
     )
     if (details.isNotEmpty()) {
         Text(details.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,

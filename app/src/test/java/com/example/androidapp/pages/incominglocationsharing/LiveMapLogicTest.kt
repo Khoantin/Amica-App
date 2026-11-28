@@ -133,4 +133,23 @@ class LiveMapLogicTest {
         assertEquals("Battery 4% · very low", LiveMapLogic.batteryText(4, charging = false, low = true))
         assertNull(LiveMapLogic.batteryText(null, charging = false, low = false))
     }
+
+    @Test
+    fun showBothSkipsMyOwnFixWhenItsOnlyApproximate() {
+        val me = Point(53.5470, -113.4930)
+        assertEquals(listOf(home, me), LiveMapLogic.fitPoints(listOf(home), me, myAccuracyM = 30.0))
+        assertEquals("no accuracy given", listOf(home, me), LiveMapLogic.fitPoints(listOf(home), me, myAccuracyM = null))
+        assertEquals("worse than 1 km", listOf(home), LiveMapLogic.fitPoints(listOf(home), Point(51.0, -114.0), myAccuracyM = 15_000.0))
+        assertEquals(listOf(home), LiveMapLogic.fitPoints(listOf(home), null, myAccuracyM = null))
+    }
+
+    @Test
+    fun theBoundsAreFromPositionsOnlyNeverTheAccuracyCircle() {
+        // A coarse own fix is dropped, so the box is the sharer's 200 m minimum, not all of Alberta.
+        val points = LiveMapLogic.fitPoints(listOf(home), Point(51.0, -114.0), myAccuracyM = 15_000.0)
+        val box = LiveMapLogic.boundsFor(points)!!
+        val height = LiveLocationLogic.distanceM(box.south, home.lng, box.north, home.lng)
+        assertEquals(200.0, height, 1.0)
+        assertTrue(box.south < home.lat && box.north > home.lat)
+    }
 }

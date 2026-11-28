@@ -93,7 +93,7 @@ class LiveLocationLogicTest {
         assertTrue(moving.highAccuracy)
         assertEquals(10_000L, moving.intervalMillis)
         assertEquals(5_000L, moving.minIntervalMillis)
-        assertFalse(still.highAccuracy)
+        assertTrue("still stays precise, just less often", still.highAccuracy)
         assertEquals(60_000L, still.intervalMillis)
         assertTrue(still.minDistanceM > moving.minDistanceM)
     }
@@ -160,5 +160,33 @@ class LiveLocationLogicTest {
     fun distanceIsRoughlyRight() {
         // 0.001° of latitude is about 111 m.
         assertEquals(111.2, LiveLocationLogic.distanceM(53.5, -113.5, 53.501, -113.5), 0.5)
+    }
+
+    // ---------------- fix quality ----------------
+
+    private fun fix(accuracyM: Float, atMillis: Long) = LiveFix(53.5, -113.5, accuracyM, null, null, atMillis)
+
+    @Test
+    fun aCoarseFixDoesntReplaceARecentGoodOne() {
+        val good = fix(15f, atMillis = 0L)
+        assertTrue("good fixes are always taken", LiveLocationLogic.acceptFix(fix(40f, 10_000L), good))
+        assertTrue("exactly 100 m is still good", LiveLocationLogic.acceptFix(fix(100f, 10_000L), good))
+        assertFalse("coarse, with a good fix 4 min old", LiveLocationLogic.acceptFix(fix(4_500f, 4 * 60_000L), good))
+        assertTrue("coarse, once the good fix is 5 min old", LiveLocationLogic.acceptFix(fix(4_500f, 5 * 60_000L), good))
+        assertTrue("coarse is better than nothing", LiveLocationLogic.acceptFix(fix(4_500f, 0L), null))
+        assertTrue(LiveLocationLogic.isGood(fix(100f, 0L)))
+        assertFalse(LiveLocationLogic.isGood(fix(101f, 0L)))
+    }
+
+    @Test
+    fun aKilometreWideFixIsOnlyApproximate() {
+        assertEquals("Accurate to 12 m", LiveLocationLogic.accuracyText(12.4))
+        assertEquals("Accurate to 1000 m", LiveLocationLogic.accuracyText(1_000.0))
+        assertEquals("Approximate location", LiveLocationLogic.accuracyText(1_001.0))
+        assertNull(LiveLocationLogic.accuracyText(0.0))
+        assertNull(LiveLocationLogic.accuracyText(null))
+        assertEquals(800.0, LiveLocationLogic.accuracyCircleM(800.0)!!, 0.0)
+        assertNull("no circle over 1 km", LiveLocationLogic.accuracyCircleM(25_000.0))
+        assertNull(LiveLocationLogic.accuracyCircleM(null))
     }
 }
