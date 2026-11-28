@@ -14,7 +14,7 @@ private val AmicaLightColorScheme = lightColorScheme(
     onPrimaryContainer = AmicaInk,
 
     secondary = AmicaCoral,
-    onSecondary = Color.White,
+    onSecondary = AmicaInk,
 
     secondaryContainer = Color(0xFFFFDAD0),
     onSecondaryContainer = Color(0xFF3C0A00),
