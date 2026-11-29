@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
 import com.example.androidapp.pages.locationsharing.LiveShares
+import com.example.androidapp.connectivity.Connectivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -51,6 +52,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleNotificationTap(intent)
         // A live share cut off by the process dying or a restart mustn't stay LIVE.
         lifecycleScope.launch { LiveShares.reconcile(applicationContext) }
+        // App-wide internet, cell service and SMS permission, for any screen to read.
+        Connectivity.start(this)
 
         enableEdgeToEdge()
 
@@ -92,6 +95,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The SMS permission can change in Settings while the app is away.
+        Connectivity.refresh(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val monitor = screenshotMonitor
