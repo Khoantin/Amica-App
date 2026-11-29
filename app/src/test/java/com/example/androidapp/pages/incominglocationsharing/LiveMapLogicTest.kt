@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.incominglocationsharing
 
 import com.example.androidapp.pages.locationsharing.LiveLocationLogic
+import com.example.androidapp.pages.locationsharing.ShareStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -94,6 +95,44 @@ class LiveMapLogicTest {
         assertEquals("MU", LiveMapLogic.initials("mum"))
         assertEquals("AC", LiveMapLogic.initials("  Ana  de la Cruz "))
         assertEquals("?", LiveMapLogic.initials("   "))
+    }
+
+    @Test
+    fun yourNameIsTheProfileNameThenTheAccountNameThenTheEmail() {
+        assertEquals("rahil", LiveMapLogic.nameFor(" rahil ", "Rahil M", "r@x.com"))
+        assertEquals("Rahil M", LiveMapLogic.nameFor("  ", "Rahil M", "r@x.com"))
+        assertEquals("rahil.m", LiveMapLogic.nameFor(null, null, "rahil.m@example.com"))
+        // Nothing usable: no name, so the avatar shows a person icon and never "YO".
+        assertNull(LiveMapLogic.nameFor(null, "", null))
+        assertNull(LiveMapLogic.nameFor("", " ", "@example.com"))
+    }
+
+    @Test
+    fun aLiveMarkerIsColouredWithARingTealForYourOwn() {
+        assertEquals(MarkerStyle(MarkerLook.PERSON, ring = true), LiveMapLogic.markerStyle(ShareStatus.LIVE, isMe = false))
+        assertEquals(MarkerStyle(MarkerLook.OWN, ring = true), LiveMapLogic.markerStyle(ShareStatus.LIVE, isMe = true))
+    }
+
+    @Test
+    fun lastSeenIsDimmedWithNoRingAndEndedHasNoMarker() {
+        assertEquals(MarkerStyle(MarkerLook.DIMMED, ring = false), LiveMapLogic.markerStyle(ShareStatus.LAST_SEEN, isMe = false))
+        assertNull(LiveMapLogic.markerStyle(ShareStatus.ENDED, isMe = false))
+        assertNull(LiveMapLogic.markerStyle(ShareStatus.ENDED, isMe = true))
+        // Before a share starts, your own marker is still your colour, just without the ring.
+        assertEquals(MarkerStyle(MarkerLook.OWN, ring = false), LiveMapLogic.OWN_PREVIEW)
+    }
+
+    @Test
+    fun noAvatarColourIsGreySoOnlyLastSeenLooksGrey() {
+        LiveMapLogic.AVATAR_COLORS.forEach { argb ->
+            val channels = listOf((argb shr 16) and 0xFF, (argb shr 8) and 0xFF, argb and 0xFF)
+            assertTrue("0x${argb.toString(16)} is grey", channels.max() - channels.min() >= 0x40)
+        }
+        // Every key gets a colour from the list, the same one each time.
+        listOf("", "uid-a", "uid-b", "x".repeat(200)).forEach {
+            assertEquals(LiveMapLogic.avatarColorIndex(it), LiveMapLogic.avatarColorIndex(it))
+            assertTrue(LiveMapLogic.avatarColorIndex(it) in LiveMapLogic.AVATAR_COLORS.indices)
+        }
     }
 
     @Test

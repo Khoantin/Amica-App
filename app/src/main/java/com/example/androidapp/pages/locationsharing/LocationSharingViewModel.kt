@@ -12,6 +12,7 @@ import com.example.androidapp.data.DeviceLocationRepository
 import com.example.androidapp.data.LocationSharingRepository
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.toFriendlyFirestoreMessage
 import com.example.androidapp.pages.incominglocationsharing.LiveMapLogic
 import com.example.androidapp.pages.incominglocationsharing.Point
@@ -61,12 +62,22 @@ class LocationSharingViewModel(application: Application) : AndroidViewModel(appl
     private var recipientIds: List<String> = emptyList()
 
     val myUid: String get() = authRepository.currentUser?.uid.orEmpty()
-    val myName: String get() = authRepository.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "You"
+    /** Null shows a person icon. The profile's name replaces the account's once it loads. */
+    var myName by mutableStateOf(nameFor(profileName = null))
+        private set
 
     var uiState by mutableStateOf(LocationSharingUiState())
         private set
 
+    private fun nameFor(profileName: String?): String? {
+        val user = authRepository.currentUser
+        return LiveMapLogic.nameFor(profileName, user?.displayName, user?.email)
+    }
+
     init {
+        authRepository.currentUser?.uid?.let { uid ->
+            UserRepository().getProfile(uid) { result -> result.onSuccess { myName = nameFor(it?.displayName) } }
+        }
         if (LiveShareStore.consumeCutOff(app)) {
             uiState = uiState.copy(message = "Sharing stopped when the app was closed or the phone restarted. Share again to continue.")
         }

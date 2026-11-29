@@ -1,6 +1,7 @@
 package com.example.androidapp.pages.incominglocationsharing
 
 import com.example.androidapp.pages.locationsharing.LiveLocationLogic
+import com.example.androidapp.pages.locationsharing.ShareStatus
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -17,6 +18,11 @@ data class Box(val south: Double, val west: Double, val north: Double, val east:
 
 /** Where the sheet rests: just the name, half the screen, or most of it. */
 enum class SheetStop { PEEK, HALF, FULL }
+
+/** OWN is Amica teal, PERSON their avatar colour, DIMMED grey. */
+enum class MarkerLook { OWN, PERSON, DIMMED }
+
+data class MarkerStyle(val look: MarkerLook, val ring: Boolean)
 
 /** The recipient map's rules, kept apart from Compose and the Maps SDK. */
 object LiveMapLogic {
@@ -101,6 +107,37 @@ object LiveMapLogic {
         else List(segments) { i -> if (segments == 1) 1f else minAlpha + (1f - minAlpha) * i / (segments - 1) }
 
     // ---------------- the avatar ----------------
+
+    /**
+     * Your own name, as recipients see it: the profile's display name (the
+     * username from sign-up), then the account's display name, then the email
+     * before the @. Null when there's none: the avatar shows a person icon.
+     */
+    fun nameFor(profileName: String?, accountName: String?, email: String?): String? =
+        listOf(profileName, accountName, email?.substringBefore('@'))
+            .firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotEmpty) }
+
+    /** Per-person avatar colours, as ARGB. None is grey: grey means "Last seen". */
+    val AVATAR_COLORS: List<Long> = listOf(
+        0xFF1A73E8, 0xFF188038, 0xFFC5221F, 0xFFE37400, 0xFF9334E6, 0xFF007B83, 0xFFB80672
+    )
+
+    /** The same colour for the same person, every time. */
+    fun avatarColorIndex(key: String): Int = Math.floorMod(key.hashCode(), AVATAR_COLORS.size)
+
+    /**
+     * How a share's marker looks: coloured with a pulsing ring while LIVE
+     * (Amica teal for your own), dimmed with no ring at "Last seen", and no
+     * marker once it has ended.
+     */
+    fun markerStyle(status: ShareStatus, isMe: Boolean): MarkerStyle? = when (status) {
+        ShareStatus.LIVE -> MarkerStyle(if (isMe) MarkerLook.OWN else MarkerLook.PERSON, ring = true)
+        ShareStatus.LAST_SEEN -> MarkerStyle(MarkerLook.DIMMED, ring = false)
+        ShareStatus.ENDED -> null
+    }
+
+    /** Your own position before a share starts: your colour, no ring. */
+    val OWN_PREVIEW = MarkerStyle(MarkerLook.OWN, ring = false)
 
     fun initials(name: String): String {
         val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }

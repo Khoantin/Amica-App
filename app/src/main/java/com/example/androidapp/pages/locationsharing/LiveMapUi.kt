@@ -28,7 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
 import com.example.androidapp.pages.incominglocationsharing.LiveMapLogic
+import com.example.androidapp.pages.incominglocationsharing.MarkerLook
+import com.example.androidapp.pages.incominglocationsharing.MarkerStyle
+import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.pages.incominglocationsharing.Point
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
@@ -44,31 +50,41 @@ import kotlin.math.pow
 val LiveBlue = Color(0xFF1A73E8)
 val LiveGreen = Color(0xFF1E8E3E)
 
-private val avatarColors = listOf(
-    Color(0xFF1A73E8), Color(0xFF188038), Color(0xFFC5221F), Color(0xFFE37400),
-    Color(0xFF9334E6), Color(0xFF007B83), Color(0xFFB80672), Color(0xFF5F6368)
-)
+private val DimmedGrey = Color(0xFF9AA0A6)
 
 /** The same colour for the same person, every time. */
-fun avatarColor(key: String): Color = avatarColors[Math.floorMod(key.hashCode(), avatarColors.size)]
+fun avatarColor(key: String): Color = Color(LiveMapLogic.AVATAR_COLORS[LiveMapLogic.avatarColorIndex(key)])
 
-/** A round avatar with initials and a white border, like Google Maps' shared-location pins. */
+private fun colorFor(look: MarkerLook, key: String): Color = when (look) {
+    MarkerLook.OWN -> AmicaTeal
+    MarkerLook.PERSON -> avatarColor(key)
+    MarkerLook.DIMMED -> DimmedGrey
+}
+
+/**
+ * A round avatar with initials and a white border, like Google Maps' shared-location
+ * pins. Without a [name], a person icon, never initials of a placeholder.
+ */
 @Composable
-fun LiveAvatar(name: String, key: String, size: Dp = 44.dp, dimmed: Boolean = false) {
+fun LiveAvatar(name: String?, key: String, size: Dp = 44.dp, look: MarkerLook = MarkerLook.PERSON) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (dimmed) Color(0xFF9AA0A6) else avatarColor(key))
+            .background(colorFor(look, key))
             .border(3.dp, Color.White, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = LiveMapLogic.initials(name),
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.36f).sp
-        )
+        if (name.isNullOrBlank()) {
+            Icon(Icons.Filled.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+        } else {
+            Text(
+                text = LiveMapLogic.initials(name),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.36f).sp
+            )
+        }
     }
 }
 
@@ -79,17 +95,17 @@ fun metersPerPixel(lat: Double, zoom: Float, density: Float): Double =
 /**
  * A sharer on the map: the avatar, moved smoothly over a second to each new
  * position, with (when [detailed]) the accuracy circle, a heading cone, the
- * fading trail and, while [live], a soft pulsing ring.
+ * fading trail and, when [style] has one, a soft pulsing ring.
  */
 @Composable
 fun LiveMarker(
     key: String,
-    name: String,
+    name: String?,
     target: Point,
     bearingDeg: Float?,
     accuracyM: Double?,
     trail: List<TrailPoint>,
-    live: Boolean,
+    style: MarkerStyle,
     detailed: Boolean,
     zoom: Float,
     density: Float,
@@ -130,7 +146,7 @@ fun LiveMarker(
                 strokeColor = Color.Transparent, strokeWidth = 0f, zIndex = 3f)
         }
     }
-    if (live) {
+    if (style.ring) {
         // Sized in screen pixels, so it looks the same at every zoom.
         val pulse = rememberInfiniteTransition(label = "ring").animateFloat(
             initialValue = 0f, targetValue = 1f,
@@ -143,9 +159,10 @@ fun LiveMarker(
     }
     val markerState = rememberMarkerState(key = key, position = position)
     markerState.position = position
-    MarkerComposable(key, name, live, state = markerState, anchor = Offset(0.5f, 0.5f), zIndex = 5f,
+    // The keys re-render the marker's bitmap when the name or style changes.
+    MarkerComposable(key, name.orEmpty(), style, state = markerState, anchor = Offset(0.5f, 0.5f), zIndex = 5f,
         onClick = { onClick(); true }) {
-        LiveAvatar(name = name, key = key, dimmed = !live)
+        LiveAvatar(name = name, key = key, look = style.look)
     }
 }
 

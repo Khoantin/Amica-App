@@ -289,6 +289,8 @@ private fun LiveMapScreen(
         ) {
             val zoom = camera.position.zoom
             withPosition.forEach { share ->
+                // No marker once a share has ended, even if its last position is still here.
+                val style = LiveMapLogic.markerStyle(statusOf(share), isMe = false) ?: return@forEach
                 LiveMarker(
                     key = share.ownerId,
                     name = share.ownerDisplayName,
@@ -297,7 +299,7 @@ private fun LiveMapScreen(
                     bearingDeg = share.bearingDeg?.toFloat()?.takeIf { (share.speedMps ?: 0.0) > 0.5 },
                     accuracyM = share.accuracyM,
                     trail = share.trail,
-                    live = statusOf(share) == ShareStatus.LIVE,
+                    style = style,
                     detailed = share.ownerId == selectedId,
                     zoom = zoom,
                     density = density.density,
@@ -336,7 +338,7 @@ private fun LiveMapScreen(
                     }
                     items(state.shares, key = { it.ownerId }) { share ->
                         AvatarChoice(selectedId == share.ownerId, share.ownerDisplayName, {
-                            LiveAvatar(share.ownerDisplayName, share.ownerId, size = 44.dp, dimmed = statusOf(share) != ShareStatus.LIVE)
+                            LiveAvatar(share.ownerDisplayName, share.ownerId, size = 44.dp, look = lookOf(statusOf(share)))
                         }) {
                             selectedId = share.ownerId
                             if (share.hasPosition && !share.ended) {
@@ -384,6 +386,10 @@ private fun statusOf(share: IncomingLocationShare): ShareStatus {
     val (now, elapsed) = rememberTicker()
     return LiveLocationLogic.status(share.updatedAt?.toDate()?.time, now, elapsed - share.receivedAtElapsed, share.ended)
 }
+
+/** Avatars in the picker and the sheet: their colour while LIVE, grey otherwise. */
+private fun lookOf(status: ShareStatus): MarkerLook =
+    if (status == ShareStatus.LIVE) MarkerLook.PERSON else MarkerLook.DIMMED
 
 /** This phone's clock (wall and elapsed), ticking every second so ages stay current. */
 @Composable
@@ -484,7 +490,7 @@ private fun ShareSheet(share: IncomingLocationShare, state: IncomingLocationShar
     val address = state.addresses[share.ownerId]
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        LiveAvatar(share.ownerDisplayName, share.ownerId, size = 48.dp, dimmed = status != ShareStatus.LIVE)
+        LiveAvatar(share.ownerDisplayName, share.ownerId, size = 48.dp, look = lookOf(status))
         Spacer(Modifier.width(12.dp))
         Text(share.ownerDisplayName, style = AmicaText.DialogTitle,
             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -560,7 +566,7 @@ private fun EveryoneSheet(shares: List<IncomingLocationShare>, onSelect: (String
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onSelect(share.ownerId) },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LiveAvatar(share.ownerDisplayName, share.ownerId, size = 40.dp, dimmed = statusOf(share) != ShareStatus.LIVE)
+            LiveAvatar(share.ownerDisplayName, share.ownerId, size = 40.dp, look = lookOf(statusOf(share)))
             Spacer(Modifier.width(12.dp))
             Text(share.ownerDisplayName, style = AmicaText.Body, modifier = Modifier.weight(1f), maxLines = 1,
                 overflow = TextOverflow.Ellipsis)

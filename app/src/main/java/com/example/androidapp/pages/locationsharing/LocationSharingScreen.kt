@@ -60,6 +60,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.androidapp.pages.incominglocationsharing.MarkerLook
+import com.example.androidapp.pages.incominglocationsharing.MarkerStyle
 import com.example.androidapp.pages.incominglocationsharing.Point
 import com.example.androidapp.ui.components.AmicaCard
 import com.example.androidapp.ui.components.AmicaCardSurface
@@ -266,7 +268,7 @@ fun LocationSharingScreen(
 
 /** A small map with you on it, in the same marker as recipients see, plus the address and accuracy. */
 @Composable
-private fun MyPositionCard(state: LocationSharingUiState, uid: String, name: String, onRefresh: () -> Unit) {
+private fun MyPositionCard(state: LocationSharingUiState, uid: String, name: String?, onRefresh: () -> Unit) {
     val fix = state.firstFix
     val density = LocalDensity.current
     AmicaCardSurface {
@@ -299,7 +301,8 @@ private fun MyPositionCard(state: LocationSharingUiState, uid: String, name: Str
                         bearingDeg = fix.bearingDeg?.takeIf { (fix.speedMps ?: 0f) > 0.5f },
                         accuracyM = fix.accuracyM.toDouble(),
                         trail = emptyList(),
-                        live = state.sharingActive,
+                        // Your colour always; the pulsing ring only while sharing.
+                        style = MarkerStyle(MarkerLook.OWN, ring = state.sharingActive),
                         detailed = true,
                         zoom = camera.position.zoom,
                         density = density.density
