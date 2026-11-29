@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.update
  * // In a composable
  * val connectivity by Connectivity.state.collectAsState()
  * when (connectivity.reach) {
+ *     Reach.UNKNOWN -> { /* just started: show no banner */ }
  *     Reach.ONLINE -> { /* normal */ }
  *     Reach.OFFLINE_WITH_SIGNAL -> { /* offer texts and calls; if !connectivity.canSendSms, the person texts from Messages */ }
  *     Reach.NO_SERVICE -> { /* only 911: show the call button and offline content */ }
@@ -44,6 +45,9 @@ import kotlinx.coroutines.flow.update
  *   (already declared), and service-state updates need no permission. The
  *   location fields that Android strips from them without location access
  *   aren't used.
+ * - It starts as [Reach.UNKNOWN] and settles within moments: internet is read
+ *   straight away, and cell service arrives with the first callback. Treat
+ *   UNKNOWN as "say nothing yet", never as offline.
  * - Cell service is for the default SIM. "Emergency only" is reported only by
  *   some Android versions; most say no service instead. Both mean 911 only.
  * - The SMS permission is re-checked on every resume, because it can change in
@@ -102,9 +106,13 @@ object Connectivity {
     }
 
     private fun watchCellService(context: Context) {
-        // No phone radio (most tablets): cell stays NO_SERVICE.
-        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return
-        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return
+        // No phone radio (most tablets): no service, known straight away.
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+            ?.takeIf { context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) }
+        if (telephony == null) {
+            _state.update { it.copy(cell = CellService.NO_SERVICE) }
+            return
+        }
         try {
             // Both deliver the current state straight away, then every change.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -113,7 +121,9 @@ object Connectivity {
                 listenLegacy(telephony)
             }
         } catch (e: RuntimeException) {
+            // Without updates, say no service rather than stay UNKNOWN for good.
             Log.w(TAG, "Couldn't watch cell service", e)
+            _state.update { it.copy(cell = CellService.NO_SERVICE) }
         }
     }
 

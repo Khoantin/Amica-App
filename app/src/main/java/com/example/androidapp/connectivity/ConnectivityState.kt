@@ -16,6 +16,12 @@ enum class CellService {
 
 /** What can reach the outside world right now. */
 enum class Reach {
+    /**
+     * Not read yet, just after the app starts. Show no banner and assume
+     * nothing: it changes within moments.
+     */
+    UNKNOWN,
+
     /** Validated internet: Firebase, maps and push all work. */
     ONLINE,
 
@@ -30,13 +36,14 @@ enum class Reach {
  * A snapshot of connectivity. Read it from [Connectivity.state].
  *
  * @property internet a default network that Android has validated (it really reaches
- *   the internet, so a captive portal or a dead Wi-Fi doesn't count).
- * @property cell cell service from the phone's service state.
+ *   the internet, so a captive portal or a dead Wi-Fi doesn't count). Null until read.
+ * @property cell cell service from the phone's service state. Null until the first
+ *   reading arrives.
  * @property smsPermission SEND_SMS is granted, so the app can send texts itself.
  */
 data class ConnectivityState(
-    val internet: Boolean = false,
-    val cell: CellService = CellService.NO_SERVICE,
+    val internet: Boolean? = null,
+    val cell: CellService? = null,
     val smsPermission: Boolean = false
 ) {
     /** The combined value most screens need. */
@@ -53,8 +60,10 @@ data class ConnectivityState(
 /** Pure rules, so they can be unit tested without a phone. */
 object ConnectivityLogic {
 
-    fun reach(internet: Boolean, cell: CellService): Reach = when {
-        internet -> Reach.ONLINE
+    /** Null means not read yet. Validated internet is enough for ONLINE on its own. */
+    fun reach(internet: Boolean?, cell: CellService?): Reach = when {
+        internet == true -> Reach.ONLINE
+        internet == null || cell == null -> Reach.UNKNOWN
         cell == CellService.IN_SERVICE -> Reach.OFFLINE_WITH_SIGNAL
         else -> Reach.NO_SERVICE
     }

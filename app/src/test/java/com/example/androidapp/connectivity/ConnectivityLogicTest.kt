@@ -50,9 +50,21 @@ class ConnectivityLogicTest {
     }
 
     @Test
-    fun theStartingStateIsOfflineUntilTheFirstReading() {
+    fun theStartingStateIsUnknownNotOffline() {
         val start = ConnectivityState()
-        assertEquals(Reach.NO_SERVICE, start.reach)
+        assertEquals(Reach.UNKNOWN, start.reach)
         assertFalse(start.canSendSms)
+    }
+
+    @Test
+    fun itStaysUnknownUntilBothReadingsAreInUnlessThereIsInternet() {
+        // Cell not read yet.
+        assertEquals(Reach.UNKNOWN, ConnectivityLogic.reach(internet = false, cell = null))
+        // Internet not read yet, whatever the cell says.
+        CellService.entries.forEach { assertEquals(Reach.UNKNOWN, ConnectivityLogic.reach(internet = null, cell = it)) }
+        // Validated internet doesn't need to wait for the cell reading.
+        assertEquals(Reach.ONLINE, ConnectivityLogic.reach(internet = true, cell = null))
+        // Once both are in, it settles.
+        assertEquals(Reach.NO_SERVICE, ConnectivityLogic.reach(internet = false, cell = CellService.NO_SERVICE))
     }
 }
