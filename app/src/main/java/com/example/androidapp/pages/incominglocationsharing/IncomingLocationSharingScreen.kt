@@ -26,7 +26,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,7 +41,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -53,7 +51,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Directions
@@ -62,14 +59,11 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,21 +90,35 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.androidapp.data.IncomingLocationShare
-import com.example.androidapp.pages.locationsharing.DarkMapStyle
 import com.example.androidapp.pages.locationsharing.LightMapStyle
 import com.example.androidapp.pages.locationsharing.LiveAvatar
 import com.example.androidapp.pages.locationsharing.LiveLocationLogic
 import com.example.androidapp.pages.locationsharing.LiveMarker
+import com.example.androidapp.pages.locationsharing.LocationChip
+import com.example.androidapp.pages.locationsharing.LocationStateCard
+import com.example.androidapp.pages.locationsharing.clockTime
 import com.example.androidapp.pages.locationsharing.ShareStatus
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import com.example.androidapp.ui.components.AmicaBackButton
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaLoading
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTheme
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.theme.AmicaBurntOrange
+import com.example.androidapp.ui.theme.AmicaCoralDark
+import com.example.androidapp.ui.theme.AmicaCream
+import com.example.androidapp.ui.theme.AmicaMutedInk
+import com.example.androidapp.ui.theme.AmicaPeach
+import com.example.androidapp.ui.theme.AmicaTeal
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -124,7 +132,6 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.DateFormat
 import kotlin.math.roundToInt
 
 /**
@@ -139,25 +146,21 @@ fun IncomingLocationSharingScreen(
     BackHandler(onBack = onBackClick)
     val state = viewModel.uiState
 
-    when {
-        state.isLoading -> CenteredMessage(onBackClick) { CircularProgressIndicator() }
-        state.shares.isEmpty() -> CenteredMessage(onBackClick) {
-            Text("Nobody is sharing their location with you", style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(6.dp))
-            Text(state.errorMessage ?: "When a contact shares their live location with you, it appears here on a map.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (state.isLoading || state.shares.isEmpty()) {
+        AmicaScreen {
+            AmicaTopBar(title = "Locations shared with me", onBack = onBackClick)
+            Spacer(Modifier.height(AmicaDimens.SectionSpacing))
+            if (state.isLoading) AmicaLoading()
+            else LocationStateCard(
+                icon = Icons.Outlined.LocationOff,
+                title = if (state.errorMessage != null) "Couldn't load shared locations" else "Nobody is sharing their location with you",
+                message = state.errorMessage ?: "When a contact shares their live location with you, it appears here on a map.",
+                isError = state.errorMessage != null
+            )
         }
-        else -> LiveMapScreen(state, viewModel, onBackClick)
-    }
-}
-
-@Composable
-private fun CenteredMessage(onBackClick: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
-        TextButton(onClick = onBackClick, modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
-        Spacer(Modifier.height(24.dp))
-        content()
+    } else {
+        // Scoped like AmicaScreen, so the sheet's text and buttons pick up Amica type and shapes.
+        AmicaTheme { LiveMapScreen(state, viewModel, onBackClick) }
     }
 }
 
@@ -174,7 +177,6 @@ private fun LiveMapScreen(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val external = LocalPrivacyExternalInteraction.current
-    val dark = isSystemInDarkTheme()
     val withPosition = state.shares.filter { it.hasPosition && !it.ended }
 
     var selectedId by remember { mutableStateOf(state.shares.first().ownerId) }
@@ -277,7 +279,7 @@ private fun LiveMapScreen(
             cameraPositionState = camera,
             properties = MapProperties(
                 mapType = if (satellite) MapType.HYBRID else MapType.NORMAL,
-                mapStyleOptions = if (satellite) null else if (dark) DarkMapStyle else LightMapStyle,
+                mapStyleOptions = if (satellite) null else LightMapStyle,
                 isMyLocationEnabled = state.usableMe != null && viewModel.hasLocationPermission()
             ),
             uiSettings = MapUiSettings(compassEnabled = true, myLocationButtonEnabled = false, zoomControlsEnabled = false,
@@ -311,13 +313,15 @@ private fun LiveMapScreen(
         // ---------------- top: back, and who's sharing ----------------
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MapButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBackClick)
+                Surface(shape = CircleShape, shadowElevation = 4.dp, color = AmicaCream) {
+                    AmicaBackButton(onClick = onBackClick)
+                }
                 Spacer(Modifier.width(10.dp))
-                Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
+                Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 4.dp, color = AmicaCream) {
                     Text(
                         text = if (selectedId == EVERYONE) "Everyone sharing with you" else "${selected?.ownerDisplayName ?: ""}'s location",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        style = AmicaText.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -456,14 +460,14 @@ private fun LiveSheet(heightPx: Float, onVisibleHeight: (Float) -> Unit, content
             .nestedScroll(nested)
             .draggable(dragState, Orientation.Vertical, onDragStopped = { settle(it) }),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = AmicaCream
     ) {
         // Scrolls at full, so the last actions always reach above Quick Exit on small phones.
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = AmicaDimens.ScreenGutter)) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp)
                     .size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.outlineVariant)
+                    .background(AmicaTeal.copy(alpha = 0.15f))
                     .semantics { contentDescription = "Drag to show more or less" }
             )
             content()
@@ -482,7 +486,7 @@ private fun ShareSheet(share: IncomingLocationShare, state: IncomingLocationShar
     Row(verticalAlignment = Alignment.CenterVertically) {
         LiveAvatar(share.ownerDisplayName, share.ownerId, size = 48.dp, dimmed = status != ShareStatus.LIVE)
         Spacer(Modifier.width(12.dp))
-        Text(share.ownerDisplayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+        Text(share.ownerDisplayName, style = AmicaText.DialogTitle,
             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         StatusChip(share)
     }
@@ -492,19 +496,19 @@ private fun ShareSheet(share: IncomingLocationShare, state: IncomingLocationShar
         Text(
             if (share.ended) "They stopped sharing, or it ended. Their location is no longer available."
             else "Waiting for their first location…",
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = AmicaText.Subtitle
         )
-        Spacer(Modifier.height(96.dp))
+        Spacer(Modifier.height(AmicaDimens.QuickExitClearance))
         return
     }
 
-    Text(address ?: "Finding the address…", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(address ?: "Finding the address…", style = AmicaText.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(4.dp))
     val updatedAge = share.updatedAt?.toDate()?.time?.let { now - it }
     Text(
         listOfNotNull(updatedAge?.let { LiveMapLogic.updatedText(it) }, LiveLocationLogic.activityLabel(share.speedMps?.toFloat()))
             .joinToString(" · "),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        style = AmicaText.Caption
     )
     val details = listOfNotNull(
         LiveMapLogic.batteryText(share.batteryPct, share.charging, share.batteryLow),
@@ -512,13 +516,12 @@ private fun ShareSheet(share: IncomingLocationShare, state: IncomingLocationShar
         LiveLocationLogic.accuracyText(share.accuracyM)
     )
     if (details.isNotEmpty()) {
-        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
-            color = if (share.batteryLow && !share.charging) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(details.joinToString(" · "), style = AmicaText.Caption,
+            color = if (share.batteryLow && !share.charging) AmicaCoralDark else AmicaMutedInk)
     }
     Text(
-        share.expiresAt?.let { "Sharing until ${DateFormat.getTimeInstance(DateFormat.SHORT).format(it.toDate())}" }
-            ?: "Sharing until they stop",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        share.expiresAt?.let { "Sharing until ${clockTime(it.toDate().time)}" } ?: "Sharing until they stop",
+        style = AmicaText.Caption
     )
     Spacer(Modifier.height(16.dp))
 
@@ -545,12 +548,12 @@ private fun ShareSheet(share: IncomingLocationShare, state: IncomingLocationShar
         }
     }
     // Room for Quick Exit at the bottom.
-    Spacer(Modifier.height(96.dp))
+    Spacer(Modifier.height(AmicaDimens.QuickExitClearance))
 }
 
 @Composable
 private fun EveryoneSheet(shares: List<IncomingLocationShare>, onSelect: (String) -> Unit) {
-    Text("Sharing with you", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text("Sharing with you", style = AmicaText.DialogTitle)
     Spacer(Modifier.height(8.dp))
     shares.forEach { share ->
         Row(
@@ -559,11 +562,12 @@ private fun EveryoneSheet(shares: List<IncomingLocationShare>, onSelect: (String
         ) {
             LiveAvatar(share.ownerDisplayName, share.ownerId, size = 40.dp, dimmed = statusOf(share) != ShareStatus.LIVE)
             Spacer(Modifier.width(12.dp))
-            Text(share.ownerDisplayName, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(share.ownerDisplayName, style = AmicaText.Body, modifier = Modifier.weight(1f), maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
             StatusChip(share)
         }
     }
-    Spacer(Modifier.height(96.dp))
+    Spacer(Modifier.height(AmicaDimens.QuickExitClearance))
 }
 
 // ---------------------------------------------------------------
@@ -576,41 +580,32 @@ private fun StatusChip(share: IncomingLocationShare) {
     val (now, elapsed) = rememberTicker()
     val status = statusOf(share)
     val age = maxOf(share.updatedAt?.toDate()?.time?.let { now - it } ?: 0L, elapsed - share.receivedAtElapsed)
-    val (label, background, foreground) = when (status) {
-        ShareStatus.LIVE -> Triple("LIVE", Color(0xFFE6F4EA), Color(0xFF137333))
-        ShareStatus.LAST_SEEN -> Triple(LiveLocationLogic.lastSeenText(age), Color(0xFFFEF7E0), Color(0xFF8A5A00))
-        ShareStatus.ENDED -> Triple("Sharing ended", Color(0xFFF1F3F4), Color(0xFF5F6368))
+    val (label, color) = when (status) {
+        ShareStatus.LIVE -> "LIVE" to AmicaTeal
+        ShareStatus.LAST_SEEN -> LiveLocationLogic.lastSeenText(age) to AmicaBurntOrange
+        ShareStatus.ENDED -> "Sharing ended" to AmicaMutedInk
     }
     val pulse = rememberInfiniteTransition(label = "live").animateFloat(
         initialValue = 1f, targetValue = 0.3f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse"
     )
-    Surface(shape = RoundedCornerShape(50.dp), color = background) {
-        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).alpha(if (status == ShareStatus.LIVE) pulse.value else 1f).clip(CircleShape).background(foreground))
-            Spacer(Modifier.width(6.dp))
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = foreground)
-        }
-    }
+    LocationChip(label, fill = color.copy(alpha = 0.12f), contentColor = color, showDot = true,
+        dotAlpha = if (status == ShareStatus.LIVE) pulse.value else 1f)
 }
 
 @Composable
 private fun MapButton(icon: ImageVector, label: String, highlighted: Boolean = false, onClick: () -> Unit) {
     SmallFloatingActionButton(
         onClick = onClick,
-        containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(48.dp)
+        containerColor = if (highlighted) AmicaPeach else AmicaCream,
+        contentColor = AmicaTeal,
+        modifier = Modifier.size(AmicaDimens.MinTouchTarget)
     ) { Icon(icon, contentDescription = label) }
 }
 
 @Composable
 private fun ActionButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
-    }
+    AmicaSecondaryButton(text = label, onClick = onClick, modifier = Modifier, icon = icon)
 }
 
 @Composable
@@ -622,11 +617,12 @@ private fun AvatarChoice(selected: Boolean, label: String, avatar: @Composable (
     ) {
         Box(
             Modifier.clip(CircleShape)
-                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                .background(if (selected) AmicaTeal else Color.Transparent)
                 .padding(3.dp)
         ) { avatar() }
-        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)) {
-            Text(label.substringBefore(' '), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Surface(shape = RoundedCornerShape(8.dp), color = AmicaCream.copy(alpha = 0.9f)) {
+            Text(label.substringBefore(' '), style = AmicaText.Caption, color = AmicaTeal, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
@@ -634,9 +630,9 @@ private fun AvatarChoice(selected: Boolean, label: String, avatar: @Composable (
 
 @Composable
 private fun EveryoneIcon() {
-    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+    Box(Modifier.size(44.dp).clip(CircleShape).background(AmicaPeach),
         contentAlignment = Alignment.Center) {
-        Icon(Icons.Filled.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Icon(Icons.Filled.Groups, contentDescription = null, tint = AmicaTeal)
     }
 }
 

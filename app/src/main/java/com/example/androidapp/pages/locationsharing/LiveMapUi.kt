@@ -157,21 +157,3 @@ val LightMapStyle = MapStyleOptions(
   {"featureType":"transit","elementType":"labels.icon","stylers":[{"visibility":"off"}]}
 ]"""
 )
-
-/** A dark style matching the app's dark theme. */
-val DarkMapStyle = MapStyleOptions(
-    """[
-  {"elementType":"geometry","stylers":[{"color":"#1f2124"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#9aa0a6"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#1f2124"}]},
-  {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#3c4043"}]},
-  {"featureType":"poi","stylers":[{"visibility":"off"}]},
-  {"featureType":"park","elementType":"geometry","stylers":[{"color":"#1e2a22"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#35383c"}]},
-  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#1f2124"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#4a4e53"}]},
-  {"featureType":"transit","stylers":[{"visibility":"off"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1626"}]},
-  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#5f6c80"}]}
-]"""
-)

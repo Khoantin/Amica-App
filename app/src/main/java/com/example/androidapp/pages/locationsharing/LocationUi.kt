@@ -18,26 +18,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.androidapp.ui.components.AmicaDimens
 import com.example.androidapp.ui.components.AmicaIconBlock
 import com.example.androidapp.ui.components.AmicaShapes
@@ -45,7 +41,6 @@ import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.theme.AmicaBurntOrange
 import com.example.androidapp.ui.theme.AmicaInk
 import com.example.androidapp.ui.theme.AmicaMutedInk
-import com.example.androidapp.ui.theme.AmicaPeach
 import com.example.androidapp.ui.theme.AmicaSurface
 import com.example.androidapp.ui.theme.AmicaTeal
 
@@ -78,38 +73,14 @@ internal fun LocationCard(
     }
 }
 
-/** Card heading with a small numbered circle: "1  Who can see it". */
-@Composable
-internal fun NumberedHeading(number: Int, title: String) {
-    Row(
-        modifier = Modifier.semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .background(AmicaTeal, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = number.toString(),
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(title, style = AmicaText.CardTitle)
-    }
-}
-
 /** Small non-interactive pill. */
 @Composable
 internal fun LocationChip(
     text: String,
     fill: Color = AmicaTeal.copy(alpha = 0.12f),
     contentColor: Color = AmicaTeal,
-    showDot: Boolean = false
+    showDot: Boolean = false,
+    dotAlpha: Float = 1f
 ) {
     Surface(shape = CircleShape, color = fill, contentColor = contentColor) {
         Row(
@@ -120,6 +91,7 @@ internal fun LocationChip(
                 Box(
                     Modifier
                         .size(8.dp)
+                        .alpha(dotAlpha)
                         .background(contentColor, CircleShape)
                 )
                 Spacer(Modifier.width(6.dp))
@@ -165,30 +137,6 @@ internal fun LocationBanner(text: String, isError: Boolean, modifier: Modifier =
     }
 }
 
-/** Peach box for explanations. */
-@Composable
-internal fun LocationInfoBox(text: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = AmicaShapes.Field,
-        color = AmicaPeach,
-        contentColor = AmicaInk
-    ) {
-        Row(modifier = Modifier.padding(12.dp)) {
-            Icon(
-                Icons.Outlined.Info,
-                contentDescription = null,
-                tint = AmicaTeal,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(18.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(text, style = AmicaText.CardBody, color = AmicaInk)
-        }
-    }
-}
-
 /** Centred empty or error state inside a card. */
 @Composable
 internal fun LocationStateCard(
@@ -220,58 +168,6 @@ internal fun LocationStateCard(
         }
     }
     if (outlined) LocationCard(content = body) else Column(content = body)
-}
-
-/** Peach circle with initials. Decorative: the name is always shown next to it. */
-@Composable
-internal fun InitialsAvatar(name: String, size: Dp = 44.dp, fontSize: TextUnit = 16.sp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .background(AmicaPeach, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initialsOf(name),
-            color = AmicaTeal,
-            fontSize = fontSize,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-internal fun initialsOf(name: String): String =
-    name.trim()
-        .split(Regex("\\s+"))
-        .filter { it.isNotEmpty() }
-        .take(2)
-        .joinToString("") { it.first().uppercase() }
-        .ifEmpty { "?" }
-
-/** Big filled burnt-orange pill, for Stop sharing. */
-@Composable
-internal fun LocationStopButton(
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp),
-        shape = AmicaShapes.Button,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = AmicaBurntOrange,
-            contentColor = Color.White,
-            disabledContainerColor = AmicaBurntOrange.copy(alpha = 0.45f),
-            disabledContentColor = Color.White
-        )
-    ) {
-        Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-    }
 }
 
 /** Grey helper line. */
