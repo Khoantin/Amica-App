@@ -16,6 +16,7 @@ import com.example.androidapp.data.IncomingLocationShare
 import com.example.androidapp.data.IncomingLocationSharingRepository
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.pages.locationsharing.LiveLocationLogic
+import com.example.androidapp.data.toFriendlyFirestoreMessage
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.launch
 
@@ -73,7 +74,7 @@ class IncomingLocationSharingViewModel(application: Application) : AndroidViewMo
                 lookedUp.keys.retainAll(live)
                 merged.filter { it.hasPosition && !it.ended }.forEach(::refreshAddress)
             }.onFailure { e ->
-                uiState = uiState.copy(isLoading = false, errorMessage = e.message ?: "Unable to load incoming location shares.")
+                uiState = uiState.copy(isLoading = false, errorMessage = e.toFriendlyFirestoreMessage())
             }
         }
     }

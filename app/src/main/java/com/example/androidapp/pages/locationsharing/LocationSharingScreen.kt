@@ -85,8 +85,6 @@ import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * Sharing your live location: where you are on a map, who to share with and
@@ -459,4 +457,3 @@ private fun durationLabel(minutes: Int?): String = when {
     else -> "${minutes / 60} h"
 }
 
-private fun clockTime(millis: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(millis))

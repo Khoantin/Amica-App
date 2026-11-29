@@ -30,6 +30,8 @@ import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.data.EmailVerificationLogic
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.delay
+import com.example.androidapp.ui.components.AmicaTheme
+import com.example.androidapp.ui.theme.AndroidAppTheme
 
 // Last send per account for this app process, so leaving and reopening a
 // screen doesn't reset the cooldown.
@@ -38,7 +40,10 @@ private object VerificationSendTracker {
 }
 
 /**
- * "Verify your email" card. Shows while the signed-in user's email isn't
+ * "Verify your email" card. Built from Material components on purpose: inside an
+ * AmicaScreen it takes the Amica style, and on the emergency setup screen it
+ * keeps that screen's own look.
+ * Shows while the signed-in user's email isn't
  * verified, or while [forceShow] is true (the link function still saw an
  * unverified token). [onVerified] runs once the refreshed token is verified.
  */
@@ -194,28 +199,40 @@ fun VerifyEmailCardContent(
 @Preview(showBackground = true, name = "Verify email: ready")
 @Composable
 private fun VerifyEmailCardPreview() {
-    VerifyEmailCardContent(
-        email = "sam@example.com", cooldownSeconds = 0, busy = false,
-        message = null, isError = false, onSend = {}, onCheck = {}
-    )
+    AndroidAppTheme {
+        AmicaTheme {
+            VerifyEmailCardContent(
+                email = "sam@example.com", cooldownSeconds = 0, busy = false,
+                message = null, isError = false, onSend = {}, onCheck = {}
+            )
+        }
+    }
 }
 
 @Preview(showBackground = true, name = "Verify email: sent, cooling down")
 @Composable
 private fun VerifyEmailCardSentPreview() {
-    VerifyEmailCardContent(
-        email = "sam@example.com", cooldownSeconds = 42, busy = false,
-        message = EmailVerificationLogic.sentMessage("sam@example.com"),
-        isError = false, onSend = {}, onCheck = {}
-    )
+    AndroidAppTheme {
+        AmicaTheme {
+            VerifyEmailCardContent(
+                email = "sam@example.com", cooldownSeconds = 42, busy = false,
+                message = EmailVerificationLogic.sentMessage("sam@example.com"),
+                isError = false, onSend = {}, onCheck = {}
+            )
+        }
+    }
 }
 
 @Preview(showBackground = true, name = "Verify email: too many requests")
 @Composable
 private fun VerifyEmailCardErrorPreview() {
-    VerifyEmailCardContent(
-        email = "sam@example.com", cooldownSeconds = 60, busy = false,
-        message = "Too many requests. Wait a few minutes before sending another email.",
-        isError = true, onSend = {}, onCheck = {}
-    )
+    AndroidAppTheme {
+        AmicaTheme {
+            VerifyEmailCardContent(
+                email = "sam@example.com", cooldownSeconds = 60, busy = false,
+                message = "Too many requests. Wait a few minutes before sending another email.",
+                isError = true, onSend = {}, onCheck = {}
+            )
+        }
+    }
 }

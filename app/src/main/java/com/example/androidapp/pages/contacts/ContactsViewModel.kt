@@ -54,6 +54,9 @@ class ContactsViewModel : ViewModel() {
         private set
     var linkNotice by mutableStateOf<String?>(null)
         private set
+    /** True when [operationError] came from loading the list, not a delete or link. */
+    var loadFailed by mutableStateOf(false)
+        private set
     /** The link function saw an unverified email; keep the verify card up. */
     var needsEmailVerification by mutableStateOf(false)
         private set
@@ -95,6 +98,7 @@ class ContactsViewModel : ViewModel() {
             savedContacts = emptyList()
             saving = false
             operationError = null
+            loadFailed = false
             linkNotice = null
             needsEmailVerification = false
             searchQuery = ""
@@ -116,6 +120,7 @@ class ContactsViewModel : ViewModel() {
         loading = false
         saving = false
         operationError = null
+        loadFailed = false
         linkNotice = null
         clearDraft()
     }
@@ -136,6 +141,7 @@ class ContactsViewModel : ViewModel() {
         val version = generation
         loading = uid != null
         operationError = if (uid == null) "Please sign in to view contacts." else null
+        loadFailed = uid == null
         if (uid == null) return
 
         contactRepository.getContactsFromServer(uid) { result ->
@@ -150,6 +156,7 @@ class ContactsViewModel : ViewModel() {
                     contacts = emptyList()
                     savedContacts = emptyList()
                     operationError = it.toFriendlyFirestoreMessage()
+                    loadFailed = true
                 }
             }
         }
@@ -343,6 +350,12 @@ class ContactsViewModel : ViewModel() {
     }
 
     fun emailVerified() { needsEmailVerification = false }
+
+    /** Closes a delete or link error banner. */
+    fun dismissError() { if (!loadFailed) operationError = null }
+
+    /** Called when leaving a contact's details, so the message doesn't follow. */
+    fun clearLinkNotice() { linkNotice = null }
 
     fun discardDraft() { if (!saving) clearDraft() }
     private fun markChanged() {

@@ -3,19 +3,24 @@ package com.example.androidapp.pages.messagingpage
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,13 +30,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,8 +54,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -157,61 +169,71 @@ fun MessageThreadScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Amica.Background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .padding(bottom = 96.dp)
+            .padding(bottom = 8.dp)
     ) {
+        // Header: back, avatar, name
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onBack) {
                 Text(
                     text = "←",
-                    fontSize = 30.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = Amica.Teal
                 )
             }
+            ContactAvatar(contactName)
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = contactName,
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = Amica.Teal,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-
         }
+        HorizontalDivider(color = Amica.CardBorder)
 
         if (state.isOffline) {
-            Box(Modifier.padding(horizontal = 24.dp)) { OfflineBanner() }
+            Box(Modifier.padding(horizontal = 24.dp, vertical = 6.dp)) { OfflineBanner() }
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                state.isLoading -> CircularProgressIndicator(
+                    color = Amica.Teal,
+                    modifier = Modifier.align(Alignment.Center)
+                )
 
                 state.errorMessage != null -> Text(
                     text = state.errorMessage,
-                    color = MaterialTheme.colorScheme.error,
+                    color = Amica.Error,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
                 )
 
-                state.messages.isEmpty() -> Text(
-                    text = "No messages yet. Say hello to $contactName.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                state.messages.isEmpty() -> Box(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
-                )
+                ) {
+                    InfoCard(
+                        title = "No messages yet",
+                        body = "Say hello to $contactName."
+                    )
+                }
 
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
                     items(state.messages, key = { it.id }) { message ->
                         MessageBubble(
@@ -230,50 +252,69 @@ fun MessageThreadScreen(
 
         shownError?.let { error ->
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = error,
-                    color = MaterialTheme.colorScheme.error,
+                    color = Amica.Error,
                     fontSize = 14.sp,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = {
                     localError = null
                     onDismissSendError()
-                }) { Text("Dismiss") }
+                }) { Text("Dismiss", color = Amica.Teal) }
             }
         }
 
         // The file waiting to be sent.
         pending?.let { file ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Amica.Card,
+                border = BorderStroke(1.dp, Amica.Orange),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
-                Text(
-                    text = if (state.isUploading) "Uploading ${file.name}…"
-                    else "📎 ${file.name} (${formatFileSize(file.sizeBytes)})",
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    enabled = !state.isUploading,
-                    onClick = { pending = null }
-                ) { Text("Remove") }
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (state.isUploading) "Uploading ${file.name}…"
+                        else "📎 ${file.name} (${formatFileSize(file.sizeBytes)})",
+                        fontSize = 14.sp,
+                        color = Amica.TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        enabled = !state.isUploading,
+                        onClick = { pending = null }
+                    ) { Text("Remove", color = Amica.Orange) }
+                }
             }
         }
 
+        // Message bar
         Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box {
                 IconButton(
                     enabled = !state.isUploading,
-                    onClick = { attachMenuOpen = true }
+                    onClick = { attachMenuOpen = true },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Amica.Peach,
+                        contentColor = Amica.Orange
+                    )
                 ) {
                     Icon(Icons.Default.AttachFile, contentDescription = "Attach a file")
                 }
@@ -300,9 +341,18 @@ fun MessageThreadScreen(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it.take(MAX_MESSAGE_LENGTH) },
-                placeholder = { Text("Message") },
+                placeholder = { Text("Message", color = Amica.TextSoft) },
                 shape = RoundedCornerShape(24.dp),
                 maxLines = 4,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Amica.Card,
+                    unfocusedContainerColor = Amica.Card,
+                    focusedBorderColor = Amica.Orange,
+                    unfocusedBorderColor = Amica.Orange.copy(alpha = 0.6f),
+                    focusedTextColor = Amica.TextMain,
+                    unfocusedTextColor = Amica.TextMain,
+                    cursorColor = Amica.Orange
+                ),
                 modifier = Modifier.weight(1f)
             )
             IconButton(
@@ -312,7 +362,14 @@ fun MessageThreadScreen(
                         draft = ""
                         pending = null
                     }
-                }
+                },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Amica.Teal,
+                    contentColor = Color.White,
+                    disabledContainerColor = Amica.Teal.copy(alpha = 0.35f),
+                    disabledContentColor = Color.White
+                ),
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
             }
@@ -322,46 +379,61 @@ fun MessageThreadScreen(
     if (showDocumentPicker) {
         AlertDialog(
             onDismissRequest = { showDocumentPicker = false },
-            title = { Text("Share a document") },
+            containerColor = Amica.Background,
+            title = {
+                Text("Share a document", color = Amica.Teal, fontWeight = FontWeight.Bold)
+            },
             text = {
-                Column {
-                    Text(
-                        "Only share with people you trust. Documents may contain " +
-                                "sensitive information. $contactName will be able to open it.",
-                        style = MaterialTheme.typography.bodySmall
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard(
+                        title = "Only share with people you trust",
+                        body = "Documents may contain sensitive information. " +
+                                "$contactName will be able to open it."
                     )
                     if (documents.isEmpty()) {
                         Text(
                             "You haven't saved any documents yet. Add them on the Documents page.",
-                            modifier = Modifier.padding(top = 12.dp)
+                            color = Amica.TextSoft
                         )
                     } else {
-                        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             items(documents, key = { it.id }) { document ->
-                                TextButton(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        showDocumentPicker = false
-                                        val picked = pendingAttachmentFromSavedDocument(
-                                            context, document.name, document.storagePath
-                                        )
-                                        val problem = picked?.let { attachmentError(it) }
-                                            ?: if (picked == null) {
-                                                "That document is no longer on this device."
-                                            } else null
-                                        if (problem != null) {
-                                            localError = problem
-                                        } else {
-                                            localError = null
-                                            pending = picked
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Amica.Card),
+                                    border = BorderStroke(1.dp, Amica.CardBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showDocumentPicker = false
+                                            val picked = pendingAttachmentFromSavedDocument(
+                                                context, document.name, document.storagePath
+                                            )
+                                            val problem = picked?.let { attachmentError(it) }
+                                                ?: if (picked == null) {
+                                                    "That document is no longer on this device."
+                                                } else null
+                                            if (problem != null) {
+                                                localError = problem
+                                            } else {
+                                                localError = null
+                                                pending = picked
+                                            }
                                         }
-                                    }
                                 ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        Text(document.name, fontWeight = FontWeight.SemiBold)
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            "📄 ${document.name}",
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Amica.TextMain
+                                        )
                                         Text(
                                             "${document.category} · ${document.uploadedDate}",
-                                            style = MaterialTheme.typography.labelSmall
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Amica.TextSoft
                                         )
                                     }
                                 }
@@ -372,7 +444,9 @@ fun MessageThreadScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showDocumentPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showDocumentPicker = false }) {
+                    Text("Cancel", color = Amica.Teal)
+                }
             }
         )
     }
@@ -385,52 +459,68 @@ fun MessageBubble(
     isOpening: Boolean = false,
     onOpenAttachment: (ChatAttachment) -> Unit = {}
 ) {
+    val mine = message.isMine
+    val textColor = if (mine) Color.White else Amica.TextMain
+    val softColor = if (mine) Color.White.copy(alpha = 0.75f) else Amica.TextSoft
+
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = if (message.isMine) Arrangement.End else Arrangement.Start
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = if (message.isMine) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.widthIn(max = 300.dp)
+            shape = RoundedCornerShape(
+                topStart = 18.dp, topEnd = 18.dp,
+                bottomStart = if (mine) 18.dp else 4.dp,
+                bottomEnd = if (mine) 4.dp else 18.dp
+            ),
+            color = if (mine) Amica.Teal else Amica.Card,
+            border = if (mine) null else BorderStroke(1.dp, Amica.CardBorder),
+            modifier = Modifier.widthIn(max = 290.dp)
         ) {
-            val textColor = if (message.isMine) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurfaceVariant
-
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = if (message.isMine) "You" else otherName,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor
-                )
-
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 if (message.text.isNotBlank()) {
                     Text(text = message.text, color = textColor)
                 }
 
                 message.attachment?.let { attachment ->
-                    Text(
-                        text = "📎 ${attachment.name}",
-                        fontWeight = FontWeight.SemiBold,
-                        color = textColor
-                    )
-                    Text(
-                        text = formatFileSize(attachment.sizeBytes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = textColor
-                    )
-                    // A file that is still being written can't be opened by the other side yet.
-                    if (!message.isPending) {
-                        TextButton(
-                            enabled = !isOpening,
-                            onClick = { onOpenAttachment(attachment) }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (mine) Color.White.copy(alpha = 0.15f) else Amica.Peach
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (isOpening) "Opening…" else "Open",
-                                color = textColor
-                            )
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = "📎 ${attachment.name}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = formatFileSize(attachment.sizeBytes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = softColor
+                                )
+                            }
+                            // A file that is still being written can't be opened by the other side yet.
+                            if (!message.isPending) {
+                                TextButton(
+                                    enabled = !isOpening,
+                                    onClick = { onOpenAttachment(attachment) }
+                                ) {
+                                    Text(
+                                        text = if (isOpening) "Opening…" else "Open",
+                                        color = if (mine) Color.White else Amica.Orange,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -439,7 +529,8 @@ fun MessageBubble(
                     text = if (message.isPending) "Sending…"
                     else formatMessageTime(message.createdAtMillis),
                     style = MaterialTheme.typography.labelSmall,
-                    color = textColor
+                    color = softColor,
+                    modifier = Modifier.align(Alignment.End)
                 )
             }
         }

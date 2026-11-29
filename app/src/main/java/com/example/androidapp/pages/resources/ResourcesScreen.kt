@@ -3,21 +3,54 @@ package com.example.androidapp.pages.resources
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.ui.platform.LocalContext
-import java.net.URI
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.security.trackPrivacyInteraction
+import com.example.androidapp.ui.components.AmicaBackButton
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaLoading
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaSubtitle
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextButton
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaTitle
+import com.example.androidapp.ui.theme.AmicaBurntOrange
+import com.example.androidapp.ui.theme.AmicaCream
+import com.example.androidapp.ui.theme.AmicaTeal
+import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
+import java.net.URI
 
 private const val ALL = "All"
 
@@ -153,11 +186,16 @@ fun ResourcesScreen(
         }
     }
 
+    // Kept above the key below, so choosing a region doesn't collapse the card.
+    var hotlinesExpanded by rememberSaveable(uid) { mutableStateOf(false) }
+
     // Changing accounts or regions disposes the previous region's state.
     key(uid, regionId) {
         RegionResourcesContent(
             uid = uid,
             regionId = regionId,
+            hotlinesExpanded = hotlinesExpanded,
+            onHotlinesExpandedChange = { hotlinesExpanded = it },
             onRegionSelected = { regionId = it },
             onBack = onBack,
             onGuidanceClick = onGuidanceClick,
@@ -173,6 +211,8 @@ fun ResourcesScreen(
 private fun RegionResourcesContent(
     uid: String?,
     regionId: String?,
+    hotlinesExpanded: Boolean,
+    onHotlinesExpandedChange: (Boolean) -> Unit,
     onRegionSelected: (String) -> Unit,
     onBack: () -> Unit,
     onQuickExit: () -> Unit,
@@ -217,9 +257,12 @@ private fun RegionResourcesContent(
                                     resources = emptyList()
                                     selectedId = null
                                     loading = false
+                                    Log.w(
+                                        "Resources",
+                                        "Listing load failed: ${exception.code.name}"
+                                    )
                                     error =
-                                        "Could not load resources " +
-                                                "(${exception.code.name}). " +
+                                        "Could not load resources. " +
                                                 "Check your connection and access, " +
                                                 "then retry."
                                 }
@@ -297,292 +340,303 @@ private fun RegionResourcesContent(
 
     BackHandler(onBack = handleBack)
 
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .trackPrivacyInteraction()
-                .safeDrawingPadding()
-                .imePadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(onClick = handleBack) {
-                    Text(
-                        if (selectedResource == null) {
-                            "Back"
-                        } else {
-                            "Back to results"
-                        }
-                    )
-                }
+    AmicaScreen(
+        modifier = Modifier.trackPrivacyInteraction(),
+        scrollable = false,
+        bottomClearance = 0.dp
+    ) {
+        Spacer(Modifier.height(6.dp))
 
-
-            }
-
-            if (selectedResource != null) {
-                key(selectedResource.id) {
-                    ResourceDetails(
-                        resource = selectedResource,
-                        regionName = regions[regionId].orEmpty(),
-                        onQuickExit = onQuickExit,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+        AmicaBackButton(
+            onClick = handleBack,
+            contentDescription = if (selectedResource == null) {
+                "Back"
             } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        "Resources",
-                        style = MaterialTheme.typography.headlineMedium
+                "Back to results"
+            }
+        )
+
+        if (selectedResource != null) {
+            key(selectedResource.id) {
+                ResourceDetails(
+                    resource = selectedResource,
+                    regionName = regions[regionId].orEmpty(),
+                    onQuickExit = onQuickExit,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column {
+                    AmicaTitle("Resources")
+                    Spacer(Modifier.height(4.dp))
+                    AmicaSubtitle(
+                        "Find support near you, or keep your own hotlines close."
                     )
-                    OutlinedButton(
-                        onClick = onGuidanceClick,
-                        enabled = uid != null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Emergency response guidance")
-                    }
+                }
 
-                    Text(
-                        "Help that fits right now",
-                        style = MaterialTheme.typography.titleLarge
+                GuidanceCard(
+                    enabled = uid != null,
+                    onClick = onGuidanceClick
+                )
+
+                if (uid == null) {
+                    SignedOutState()
+                } else {
+                    MySupportHotlinesSection(
+                        uid = uid,
+                        expanded = hotlinesExpanded,
+                        onExpandedChange = onHotlinesExpandedChange,
+                        onQuickExit = onQuickExit
                     )
 
-                    Text(
-                        "Choose your region, then browse resources " +
-                                "or narrow them by your needs."
+                    AmicaSectionTitle("Find support")
+
+                    RegionPicker(
+                        selected = regionId,
+                        regions = regions,
+                        onSelected = onRegionSelected
                     )
 
-                    if (uid == null) {
-                        Text("Sign in to browse regional resources.")
-                    } else {
-                        MySupportHotlinesSection(
-                            uid = uid,
-                            onQuickExit = onQuickExit
-                        )
+                    when {
+                        regionId == null -> {
+                            ChooseRegionState()
+                        }
 
-                        ResourceDropdown(
-                            label = "Choose your region",
-                            selected = regionId.orEmpty(),
-                            options = regions,
-                            placeholder = "Select a region",
-                            onSelected = onRegionSelected
-                        )
+                        error != null -> {
+                            ListingsErrorState(
+                                message = error.orEmpty(),
+                                onRetry = { retry++ }
+                            )
+                        }
 
-                        when {
-                            regionId == null -> {
-                                Text("Select a region to begin.")
+                        loading -> {
+                            ListingsLoadingState(onRetry = { retry++ })
+                        }
+
+                        else -> {
+                            if (skippedRecords > 0) {
+                                SkippedListingsState()
                             }
 
-                            error != null -> {
-                                Text(error.orEmpty())
-
-                                TextButton(onClick = { retry++ }) {
-                                    Text("Retry")
-                                }
-                            }
-
-                            loading -> {
-                                CircularProgressIndicator()
-
-                                Text(
-                                    "Waiting for current resources. " +
-                                            "An internet connection is required."
-                                )
-
-                                TextButton(onClick = { retry++ }) {
-                                    Text("Retry")
-                                }
-                            }
-
-                            else -> {
-                                if (skippedRecords > 0) {
-                                    Text(
-                                        "Some listings could not be " +
-                                                "displayed because their " +
-                                                "information is incomplete."
-                                    )
-                                }
-
-                                if (resources.isEmpty()) {
-                                    Text(
-                                        "No resource listings are available " +
-                                                "here yet. This does not mean " +
-                                                "support is unavailable in " +
-                                                "your region."
-                                    )
-                                } else {
-                                    if (resources.any { it.isDemo }) {
-                                        Text(
-                                            "Listings marked DEMO are " +
-                                                    "fictional, not real services.",
-                                            style = MaterialTheme.typography
-                                                .labelLarge
-                                        )
-                                    }
-
-                                    ResourceDropdown(
-                                        label = "What do you need?",
+                            if (resources.isEmpty()) {
+                                NoListingsState()
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterMenuChip(
+                                        label = "Need",
+                                        value = if (selectedNeed == ALL) {
+                                            "All"
+                                        } else {
+                                            needs[selectedNeed].orEmpty()
+                                        },
+                                        active = selectedNeed != ALL,
                                         selected = selectedNeed,
                                         options = needs,
-                                        onSelected = { selectedNeed = it }
+                                        onSelected = { selectedNeed = it },
+                                        modifier = Modifier.weight(1f)
                                     )
 
-                                    ResourceDropdown(
-                                        label = "How would you like to contact them?",
+                                    FilterMenuChip(
+                                        label = "Contact",
+                                        value = if (selectedMethod == ALL) {
+                                            "Any"
+                                        } else {
+                                            methods[selectedMethod].orEmpty()
+                                        },
+                                        active = selectedMethod != ALL,
                                         selected = selectedMethod,
                                         options = methods,
-                                        onSelected = { selectedMethod = it }
+                                        onSelected = { selectedMethod = it },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = AmicaDimens.MinTouchTarget),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AmicaSectionTitle(
+                                        text = resultCount(filteredResources.size),
+                                        modifier = Modifier.weight(1f)
                                     )
 
-                                    TextButton(onClick = resetFilters) {
-                                        Text("Reset filters / Browse all")
-                                    }
-
-                                    Text(
-                                        "${filteredResources.size} result(s)",
-                                        style = MaterialTheme.typography
-                                            .titleMedium
-                                    )
-
-                                    if (filteredResources.isEmpty()) {
-                                        Text(
-                                            "No listings match these filters. " +
-                                                    "Try another contact method " +
-                                                    "or browse all resources."
-                                        )
-                                    }
-
-                                    filteredResources.forEach { resource ->
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(16.dp),
-                                                verticalArrangement =
-                                                    Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                if (resource.isDemo) {
-                                                    Text("DEMO — fictional resource")
-                                                }
-
-                                                Text(
-                                                    resource.name,
-                                                    style = MaterialTheme.typography
-                                                        .titleMedium
-                                                )
-
-                                                Text(
-                                                    needs[resource.need].orEmpty()
-                                                )
-
-                                                Text(resource.summary)
-
-                                                Text(
-                                                    "Contact options: " +
-                                                            resource.contactMethods
-                                                                .joinToString {
-                                                                    methods[it].orEmpty()
-                                                                }
-                                                )
-
-                                                Text(
-                                                    "Why this matches",
-                                                    style = MaterialTheme.typography
-                                                        .labelLarge
-                                                )
-
-                                                Text(
-                                                    buildString {
-                                                        append(
-                                                            "Listed for " +
-                                                                    regions[regionId] + "."
-                                                        )
-                                                        if (selectedNeed != ALL) {
-                                                            append(
-                                                                " Matches your need."
-                                                            )
-                                                        }
-                                                        if (selectedMethod != ALL) {
-                                                            append(
-                                                                " Lists your selected " +
-                                                                        "contact method."
-                                                            )
-                                                        }
-                                                    }
-                                                )
-
-                                                TextButton(
-                                                    onClick = {
-                                                        selectedId = resource.id
-                                                    }
-                                                ) {
-                                                    Text("View details")
-                                                }
-                                            }
+                                    if (selectedNeed != ALL || selectedMethod != ALL) {
+                                        AmicaTextButton(onClick = resetFilters) {
+                                            Text("Reset")
                                         }
                                     }
                                 }
+
+                                if (resources.any { it.isDemo }) {
+                                    Text(
+                                        "Listings marked DEMO are " +
+                                                "fictional, not real services.",
+                                        style = AmicaText.Label
+                                    )
+                                }
+
+                                if (filteredResources.isEmpty()) {
+                                    NoMatchesState()
+                                }
+
+                                filteredResources.forEach { resource ->
+                                    ResourceResultCard(
+                                        resource = resource,
+                                        onClick = { selectedId = resource.id }
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                Spacer(Modifier.height(AmicaDimens.QuickExitClearance))
             }
         }
     }
 }
 
 @Composable
-private fun ResourceDropdown(
-    label: String,
-    selected: String,
-    options: Map<String, String>,
-    placeholder: String = "Select",
-    onSelected: (String) -> Unit
+private fun SignedOutState() {
+    ResourceState(
+        icon = Icons.Outlined.Lock,
+        text = "Sign in to browse regional resources."
+    )
+}
+
+@Composable
+private fun ChooseRegionState() {
+    ResourceState(
+        icon = Icons.Outlined.Place,
+        text = "Select a region to begin."
+    )
+}
+
+@Composable
+private fun ListingsErrorState(
+    message: String,
+    onRetry: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(options[selected] ?: placeholder)
-            }
-
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                options.forEach { (id, name) ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (id == selected) "✓ $name" else name
-                            )
-                        },
-                        onClick = {
-                            expanded = false
-                            onSelected(id)
-                        }
-                    )
-                }
+    ResourceState(
+        icon = Icons.Outlined.ErrorOutline,
+        text = message,
+        isError = true,
+        action = {
+            AmicaTextButton(onClick = onRetry) {
+                Text("Retry")
             }
         }
+    )
+}
+
+@Composable
+private fun ListingsLoadingState(onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        AmicaLoading()
+
+        Text(
+            text = "Waiting for current resources. " +
+                    "An internet connection is required.",
+            style = AmicaText.Subtitle,
+            textAlign = TextAlign.Center
+        )
+
+        AmicaTextButton(onClick = onRetry) {
+            Text("Retry")
+        }
+    }
+}
+
+@Composable
+private fun SkippedListingsState() {
+    ResourceState(
+        icon = Icons.Outlined.Info,
+        text = "Some listings could not be " +
+                "displayed because their " +
+                "information is incomplete."
+    )
+}
+
+@Composable
+private fun NoListingsState() {
+    ResourceState(
+        icon = Icons.Outlined.SearchOff,
+        text = "No resource listings are available " +
+                "here yet. This does not mean " +
+                "support is unavailable in " +
+                "your region."
+    )
+}
+
+@Composable
+private fun NoMatchesState() {
+    ResourceState(
+        icon = Icons.Outlined.SearchOff,
+        text = "No listings match these filters. " +
+                "Try another contact method " +
+                "or browse all resources."
+    )
+}
+
+private fun resultCount(count: Int): String =
+    if (count == 1) "1 result" else "$count results"
+
+@Composable
+private fun ResourceResultCard(
+    resource: SupportResource,
+    onClick: () -> Unit
+) {
+    ResourceCard(
+        onClick = onClick,
+        modifier = Modifier.semantics {
+            onClick(label = "View details", action = null)
+        }
+    ) {
+        if (resource.isDemo) {
+            DemoChip()
+            Text("Demo · fictional resource", style = AmicaText.Label)
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = resource.name,
+                style = AmicaText.CardTitle,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AmicaTeal
+            )
+        }
+
+        ResourceChip(needs[resource.need].orEmpty())
+
+        Text(
+            text = resource.summary,
+            style = AmicaText.Subtitle,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        ContactMethodIcons(
+            contactMethods = resource.contactMethods,
+            methods = methods
+        )
     }
 }
 
@@ -617,49 +671,73 @@ private fun ResourceDetails(
         mutableStateOf(initialMessage)
     }
 
+    var prepareExpanded by remember(resource.id) {
+        mutableStateOf(false)
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            resource.name,
-            style = MaterialTheme.typography.headlineSmall
-        )
+        AmicaTitle(resource.name)
 
         if (resource.isDemo) {
+            DemoChip()
             Text(
-                "FICTIONAL DEMO — not a real service.",
-                style = MaterialTheme.typography.labelLarge
+                "Demo · not a real service",
+                style = AmicaText.Label
             )
         }
 
-        Text("$regionName · ${needs[resource.need]}")
-        Text(resource.summary)
+        ChipRow(listOf(regionName, needs[resource.need].orEmpty()))
 
-        Text(
-            "Listed contact options: " +
-                    resource.contactMethods.joinToString {
-                        methods[it].orEmpty()
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Listed contact options", style = AmicaText.Label)
+            ChipRow(resource.contactMethods.map { methods[it].orEmpty() })
+        }
+
+        ResourceCard {
+            AmicaSectionTitle("About")
+            Text(resource.summary, style = AmicaText.Body)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (resource.isDemo) {
+                    "What happens next? · Example only"
+                } else {
+                    "What happens next?"
+                },
+                style = AmicaText.CardTitle
+            )
+            Text(resource.exampleProcess, style = AmicaText.Body)
+        }
+
+        if (
+            !resource.isDemo &&
+            (resource.hoursNote != null || resource.lastReviewed != null)
+        ) {
+            ResourceCard {
+                Row {
+                    Icon(
+                        imageVector = Icons.Outlined.Schedule,
+                        contentDescription = null,
+                        tint = AmicaTeal
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        resource.hoursNote?.let {
+                            Text("Service hours: $it", style = AmicaText.Body)
+                        }
+                        resource.lastReviewed?.let {
+                            Text(
+                                text = "Listing checked: $it. Details can change; confirm with the provider.",
+                                style = AmicaText.Subtitle
+                            )
+                        }
                     }
-        )
-
-        Text(
-            if (resource.isDemo) {
-                "What happens next? — example only"
-            } else {
-                "What happens next?"
-            },
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        Text(resource.exampleProcess)
-
-        if (!resource.isDemo) {
-            resource.hoursNote?.let { Text("Service hours: $it") }
-            resource.lastReviewed?.let {
-                Text("Listing checked: $it. Details can change; confirm with the provider.")
+                }
             }
         }
 
@@ -674,57 +752,61 @@ private fun ResourceDetails(
             )
         }
 
-        Text(
-            "Questions you could ask",
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        Text(
-            "• What support do you offer?\n" +
-                    "• Who can use your service?\n" +
-                    "• Is an appointment required?\n" +
-                    "• Are there any costs?"
-        )
-
-        Text(
-            "Help me take the first step",
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        Text(
-            "Prepare what you would like to say. This page does not " +
-                    "send or save your message. Edits clear when you " +
-                    "leave these details."
-        )
-
-        OutlinedTextField(
-            value = contactMessage,
-            onValueChange = {
-                if (it.length <= 1000) {
-                    contactMessage = it
-                }
-            },
-            label = { Text("Your opening message") },
-            supportingText = {
-                Text("${contactMessage.length}/1000 characters")
-            },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 4,
-            maxLines = 8
-        )
-
-        TextButton(
-            onClick = {
-                contactMessage = initialMessage
-            }
+        CollapsibleCard(
+            title = "Prepare to reach out",
+            icon = Icons.Outlined.ChatBubbleOutline,
+            expanded = prepareExpanded,
+            onExpandedChange = { prepareExpanded = it }
         ) {
-            Text("Reset message")
+            Text("Questions you could ask", style = AmicaText.CardTitle)
+
+            BulletList(
+                listOf(
+                    "What support do you offer?",
+                    "Who can use your service?",
+                    "Is an appointment required?",
+                    "Are there any costs?"
+                )
+            )
+
+            Text("Help me take the first step", style = AmicaText.CardTitle)
+
+            Text(
+                text = "Prepare what you would like to say. This page does not " +
+                        "send or save your message. Edits clear when you " +
+                        "leave these details.",
+                style = AmicaText.Subtitle
+            )
+
+            AmicaTextField(
+                value = contactMessage,
+                onValueChange = {
+                    if (it.length <= 1000) {
+                        contactMessage = it
+                    }
+                },
+                label = "Your opening message",
+                supportingText = "${contactMessage.length}/1000 characters",
+                minLines = 4,
+                maxLines = 8,
+                singleLine = false
+            )
+
+            AmicaTextButton(
+                onClick = {
+                    contactMessage = initialMessage
+                }
+            ) {
+                Text("Reset message")
+            }
+
+            Text(
+                "Your opening message stays on this page. It is not passed to the website or dialler.",
+                style = AmicaText.Caption
+            )
         }
 
-        Text(
-            "Your opening message stays on this page. It is not passed to the website or dialler.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        Spacer(Modifier.height(AmicaDimens.QuickExitClearance))
     }
 }
 
@@ -743,30 +825,33 @@ private fun ResourceContactActions(
     var pendingAction by remember { mutableStateOf<String?>(null) }
     var launchError by remember { mutableStateOf<String?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Contact this service", style = MaterialTheme.typography.titleMedium)
+    ResourceCard {
+        AmicaSectionTitle("Contact")
 
         if (website == null && phone == null) {
             Text("No usable website or phone number has been added to this listing yet.")
         }
 
         website?.let { url ->
-            Text(url)
-            OutlinedButton(onClick = {
-                pendingAction = "website"
-                launchError = null
-            }) {
-                Text("Open website")
-            }
+            ContactButton(
+                text = "Open website",
+                detail = url,
+                onClick = {
+                    pendingAction = "website"
+                    launchError = null
+                }
+            )
         }
 
         phone?.let { number ->
-            OutlinedButton(onClick = {
-                pendingAction = "phone"
-                launchError = null
-            }) {
-                Text("Call $number — open dialler")
-            }
+            ContactButton(
+                text = "Open dialler",
+                detail = number,
+                onClick = {
+                    pendingAction = "phone"
+                    launchError = null
+                }
+            )
         }
 
         val action = pendingAction
@@ -774,30 +859,36 @@ private fun ResourceContactActions(
             val isWebsite = action == "website"
             val target = if (isWebsite) website else phone
             if (target != null) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                ResourceCard(
+                    fill = AmicaCream,
+                    modifier = Modifier.scrollIntoViewOnOpen(action)
+                ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            if (isWebsite) "Open this website?" else "Open the phone dialler?",
-                            style = MaterialTheme.typography.titleMedium
+                            text = if (isWebsite) "Open this website?" else "Open the phone dialler?",
+                            style = AmicaText.CardTitle,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(target)
-                        Text(
-                            "This opens another app. D.E.A.L.S. will return to WeatherNow " +
-                                    "and clear your draft message. Its privacy protections " +
-                                    "do not cover the other app."
-                        )
-                        Text(
-                            if (isWebsite) {
-                                "The website may appear in browser history."
-                            } else {
-                                "No call is placed automatically. If you place a call, " +
-                                        "it may appear in call history or phone records."
-                            }
-                        )
-                        Button(onClick = {
+                        InfoBox {
+                            Text(
+                                "This opens another app. Amica will close to your cover screen " +
+                                        "and clear your draft message. Its privacy protections " +
+                                        "do not cover the other app."
+                            )
+                            Text(
+                                if (isWebsite) {
+                                    "The website may appear in browser history."
+                                } else {
+                                    "No call is placed automatically. If you place a call, " +
+                                            "it may appear in call history or phone records."
+                                }
+                            )
+                        }
+                        AmicaPrimaryButton(modifier = Modifier.fillMaxWidth(), onClick = {
                             // Revalidate at launch, and never pass the user's draft.
                             val destination = if (isWebsite) validWebsite(target) else validPhone(target)
                             if (destination == null) {
@@ -827,7 +918,7 @@ private fun ResourceContactActions(
                         }) {
                             Text(if (isWebsite) "Continue to website" else "Continue to dialler")
                         }
-                        TextButton(onClick = { pendingAction = null }) {
+                        AmicaTextButton(onClick = { pendingAction = null }) {
                             Text("Stay here")
                         }
                     }
@@ -835,6 +926,153 @@ private fun ResourceContactActions(
             }
         }
 
-        launchError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        launchError?.let { Text(it, style = AmicaText.Subtitle, color = AmicaBurntOrange) }
     }
 }
+
+private val previewResource = SupportResource(
+    id = "preview",
+    name = "Example community service",
+    need = "GENERAL",
+    summary = "Helps people find local support, and explains how to reach it.",
+    contactMethods = listOf("PHONE", "TEXT", "IN_PERSON", "WEBSITE"),
+    exampleProcess = "Call and describe what you need.",
+    isDemo = true,
+    websiteUrl = null,
+    phoneNumber = null,
+    hoursNote = null,
+    lastReviewed = null
+)
+
+@Preview(name = "Resource details", showBackground = true, widthDp = 412, heightDp = 1300)
+@Composable
+private fun ResourceDetailsPreview() {
+    AndroidAppTheme {
+        AmicaScreen(scrollable = false, bottomClearance = 0.dp) {
+            AmicaBackButton(onClick = {}, contentDescription = "Back to results")
+            ResourceDetails(
+                resource = previewResource,
+                regionName = "Alberta",
+                onQuickExit = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Resource results", showBackground = true, widthDp = 412, heightDp = 1000)
+@Composable
+private fun ResourceResultsPreview() {
+    AndroidAppTheme {
+        AmicaScreen(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AmicaBackButton(onClick = {})
+            AmicaTitle("Resources")
+            GuidanceCard(enabled = true, onClick = {})
+            AmicaSectionTitle("Find support")
+            RegionPicker(selected = "CA-AB", regions = regions, onSelected = {})
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterMenuChip(
+                    label = "Need",
+                    value = "Somewhere to stay",
+                    active = true,
+                    selected = "HOUSING",
+                    options = needs,
+                    onSelected = {},
+                    modifier = Modifier.weight(1f)
+                )
+                FilterMenuChip(
+                    label = "Contact",
+                    value = "Any",
+                    active = false,
+                    selected = ALL,
+                    options = methods,
+                    onSelected = {},
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            AmicaSectionTitle(resultCount(2))
+            ResourceResultCard(resource = previewResource, onClick = {})
+            ResourceResultCard(
+                resource = previewResource.copy(
+                    isDemo = false,
+                    contactMethods = listOf("PHONE")
+                ),
+                onClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Demo card", showBackground = true, widthDp = 412)
+@Composable
+private fun DemoCardPreview() {
+    AndroidAppTheme {
+        AmicaScreen(bottomClearance = 16.dp) {
+            Spacer(Modifier.height(16.dp))
+            ResourceResultCard(resource = previewResource, onClick = {})
+        }
+    }
+}
+
+@Preview(name = "Real listing details", showBackground = true, widthDp = 412, heightDp = 1100)
+@Composable
+private fun RealResourceDetailsPreview() {
+    AndroidAppTheme {
+        AmicaScreen(scrollable = false, bottomClearance = 0.dp) {
+            AmicaBackButton(onClick = {}, contentDescription = "Back to results")
+            ResourceDetails(
+                resource = previewResource.copy(
+                    isDemo = false,
+                    websiteUrl = "https://example.org/support",
+                    phoneNumber = "7805550100",
+                    hoursNote = "Weekdays, 9 to 5",
+                    lastReviewed = "November 2026"
+                ),
+                regionName = "Alberta",
+                onQuickExit = {}
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatePreview(content: @Composable () -> Unit) {
+    AndroidAppTheme {
+        AmicaScreen(bottomClearance = 16.dp) {
+            Spacer(Modifier.height(16.dp))
+            content()
+        }
+    }
+}
+
+@Preview(name = "State: signed out", showBackground = true, widthDp = 412, heightDp = 260)
+@Composable
+private fun SignedOutPreview() = StatePreview { SignedOutState() }
+
+@Preview(name = "State: choose a region", showBackground = true, widthDp = 412, heightDp = 260)
+@Composable
+private fun ChooseRegionPreview() = StatePreview { ChooseRegionState() }
+
+@Preview(name = "State: loading", showBackground = true, widthDp = 412, heightDp = 300)
+@Composable
+private fun ListingsLoadingPreview() = StatePreview { ListingsLoadingState(onRetry = {}) }
+
+@Preview(name = "State: error", showBackground = true, widthDp = 412, heightDp = 320)
+@Composable
+private fun ListingsErrorPreview() = StatePreview {
+    ListingsErrorState(
+        message = "Could not load resources. Check your connection and access, then retry.",
+        onRetry = {}
+    )
+}
+
+@Preview(name = "State: some unreadable", showBackground = true, widthDp = 412, heightDp = 280)
+@Composable
+private fun SkippedListingsPreview() = StatePreview { SkippedListingsState() }
+
+@Preview(name = "State: no listings", showBackground = true, widthDp = 412, heightDp = 300)
+@Composable
+private fun NoListingsPreview() = StatePreview { NoListingsState() }
+
+@Preview(name = "State: no matches", showBackground = true, widthDp = 412, heightDp = 300)
+@Composable
+private fun NoMatchesPreview() = StatePreview { NoMatchesState() }

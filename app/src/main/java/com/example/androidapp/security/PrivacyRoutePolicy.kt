@@ -12,6 +12,7 @@ object PrivacyRoutePolicy {
         setOf(
             "locationSharing",
             "incomingLocationSharing",
+            "locationHub",
             "accountSettings",
             "messages",
             "accountSetup/personal",
