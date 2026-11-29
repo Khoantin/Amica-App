@@ -68,6 +68,11 @@ class DocumentSharingViewModel(
     var currentUid by mutableStateOf(auth.currentUser?.uid)
         private set
 
+    // True when the last list load failed, so the page can show an error
+    // state instead of two empty lists.
+    var loadFailed by mutableStateOf(false)
+        private set
+
     private var accountGeneration = 0
     private var permissionGeneration = 0
 
@@ -115,6 +120,21 @@ class DocumentSharingViewModel(
         errorMessage = null
         permissionsError = null
         successMessage = null
+        loadFailed = false
+    }
+
+    fun dismissError() {
+        errorMessage = null
+    }
+
+    fun dismissSuccess() {
+        successMessage = null
+    }
+
+    /** Clears list messages when the page switches to preview or sharing. */
+    fun clearMessages() {
+        errorMessage = null
+        successMessage = null
     }
 
     private fun isCurrentAccount(
@@ -136,6 +156,7 @@ class DocumentSharingViewModel(
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             isLoading = true
+            loadFailed = false
             errorMessage = null
 
             // Clear old results rather than retaining possibly revoked access.
@@ -158,6 +179,7 @@ class DocumentSharingViewModel(
             } catch (error: Exception) {
                 if (isCurrentAccount(uid, generation)) {
                     errorMessage = friendlyMessage(error)
+                    loadFailed = true
                 }
             } finally {
                 if (isCurrentAccount(uid, generation)) {

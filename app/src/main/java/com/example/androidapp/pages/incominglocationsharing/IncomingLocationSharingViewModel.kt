@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import com.example.androidapp.data.AuthRepository
 import com.example.androidapp.data.IncomingLocationShare
 import com.example.androidapp.data.IncomingLocationSharingRepository
+import com.example.androidapp.data.toFriendlyFirestoreMessage
 import com.google.firebase.firestore.ListenerRegistration
 
 
@@ -102,8 +103,7 @@ class IncomingLocationSharingViewModel :
                                         false,
 
                                     errorMessage =
-                                        exception.message
-                                            ?: "Unable to load incoming location shares."
+                                        exception.toFriendlyFirestoreMessage()
                                 )
                         }
                 }
