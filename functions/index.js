@@ -192,6 +192,11 @@ exports.extendCheckInTimer =
 exports.sweepCheckInTimers =
   checkInTimer.sweepCheckInTimers;
 
+const locationShares = require("./locationShares");
+
+exports.startLocationShare =
+  locationShares.startLocationShare;
+
 const emergencyReminders = require("./emergencyReminders");
 
 exports.sweepEmergencyReminders =

@@ -16,7 +16,23 @@ import com.google.android.gms.tasks.CancellationTokenSource
 
 data class DeviceLocation(
     val latitude: Double,
-    val longitude: Double
+    val longitude: Double,
+    val accuracyM: Float = 0f,
+    /** Null when the fix has none. */
+    val speedMps: Float? = null,
+    val bearingDeg: Float? = null,
+    /** When the phone took the fix. */
+    val fixAtMillis: Long = 0L
+)
+
+/** Everything a fix has, not only where. */
+fun android.location.Location.toDeviceLocation() = DeviceLocation(
+    latitude = latitude,
+    longitude = longitude,
+    accuracyM = accuracy,
+    speedMps = speed.takeIf { hasSpeed() },
+    bearingDeg = bearing.takeIf { hasBearing() },
+    fixAtMillis = time
 )
 
 
@@ -93,13 +109,7 @@ class DeviceLocationRepository(
 
                         onResult(
                             Result.success(
-                                DeviceLocation(
-                                    latitude =
-                                        location.latitude,
-
-                                    longitude =
-                                        location.longitude
-                                )
+                                location.toDeviceLocation()
                             )
                         )
 
@@ -182,13 +192,7 @@ class DeviceLocationRepository(
 
 
                     onLocationUpdate(
-                        DeviceLocation(
-                            latitude =
-                                location.latitude,
-
-                            longitude =
-                                location.longitude
-                        )
+                        location.toDeviceLocation()
                     )
                 }
             }

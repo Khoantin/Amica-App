@@ -51,7 +51,7 @@ function fixture() {
       const docs = children(prefix).map(snapshot).filter((doc) => filters.every(({field, op, value}) => {
         const actual = doc.get(field);
         if (op === "==") return actual === value;
-        if (op === "<=") return actual !== undefined && actual.toMillis() <= value.toMillis();
+        if (op === "<=") return actual != null && actual.toMillis() <= value.toMillis();
         throw new Error(`Unexpected operator ${op}`);
       }));
       return {docs: docs.slice(0, max), size: Math.min(docs.length, max)};
@@ -64,6 +64,7 @@ function fixture() {
       async get() {
         const result = read();
         if (prefix === "checkInTimers" && hooks.beforeHandling) await hooks.beforeHandling();
+        if (prefix === "locationShares" && hooks.beforeShares) await hooks.beforeShares();
         return result;
       },
     };
@@ -139,6 +140,7 @@ function fixture() {
         return {error: log, warn: log, info: log};
       }
       if (name.startsWith("./")) return load(`${name.slice(2)}.js`);
+      if (name === "node:crypto") return require("node:crypto");
       throw new Error(`Unexpected import: ${name}`);
     }};
     sandbox.module.exports = sandbox.exports;
@@ -623,4 +625,118 @@ test("a duress check-in still needs the owner's own running timer", async () => 
   await denied(f, "not-found", f.checkIn({timerId: OTHER_ID, duress: true}));
   f.records.set("users/sender", {role: "user", accountStatus: "suspended"});
   await denied(f, "permission-denied", f.checkIn({duress: true}));
+});
+
+// =================================================================
+// Live location shares (locationShares.js): started here, ended by this sweep
+// =================================================================
+
+const SHARE = "locationShares/sender";
+const startShare = (f, data = {}, auth = {uid: "sender"}) =>
+  f.load("locationShares.js").startLocationShare({auth, data: {contactIds: ["contact1"], durationMinutes: 60, ...data}})
+    .then(plain);
+const fixNow = (extra = {}) => ({lat: 53.5461, lng: -113.4938, accuracyM: 12, speedMps: 1.4, bearingDeg: 90,
+  fixAtMillis: START - 1000, ...extra});
+
+test("starting a share writes it with the server's recipients, times and a new share id", async () => {
+  const f = fixture();
+  const result = await startShare(f, {location: fixNow()});
+  assert.match(result.shareId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual({...result, shareId: "x"}, {shareId: "x", startedAtMillis: START,
+    expiresAtMillis: START + 60 * MINUTE, recipientCount: 1});
+  assert.deepEqual(plain(f.records.get(SHARE)), {ownerId: "sender", ownerDisplayName: "Sam", shareId: result.shareId,
+    recipientIds: ["recipient"], selectedContactIds: ["contact1"], active: true, startedAt: START, updatedAt: START,
+    expiresAt: START + 60 * MINUTE, lat: 53.5461, lng: -113.4938, accuracyM: 12, speedMps: 1.4, bearingDeg: 90,
+    fixAt: START - 1000, trail: []});
+});
+test("until stopped has no end, and the first position is optional", async () => {
+  const f = fixture(); await startShare(f, {durationMinutes: null});
+  const share = plain(f.records.get(SHARE));
+  assert.equal(share.expiresAt, null); assert.equal("lat" in share, false);
+});
+test("each offered duration is accepted, anything else refused", async () => {
+  for (const minutes of [15, 60, 240]) {
+    const f = fixture();
+    assert.equal((await startShare(f, {durationMinutes: minutes})).expiresAtMillis, START + minutes * MINUTE);
+  }
+  for (const minutes of [0, 5, 30, 241, "60", 60.5]) {
+    const f = fixture(); await denied(f, "invalid-argument", startShare(f, {durationMinutes: minutes}));
+  }
+});
+test("starting again replaces the share with a new id", async () => {
+  const f = fixture(); const first = await startShare(f); f.clock.now += MINUTE;
+  const second = await startShare(f, {durationMinutes: 15});
+  assert.notEqual(second.shareId, first.shareId);
+  assert.equal(plain(f.records.get(SHARE)).expiresAt, START + MINUTE + 15 * MINUTE);
+});
+test("two contacts linked to one account share once", async () => {
+  const f = fixture();
+  f.records.set("users/sender/trustedContacts/contact2", {name: "Robin again", linkedUserId: "recipient"});
+  await startShare(f, {contactIds: ["contact2", "contact1", "contact1"]});
+  assert.deepEqual(plain(f.records.get(SHARE)).recipientIds, ["recipient"]);
+  assert.deepEqual(plain(f.records.get(SHARE)).selectedContactIds, ["contact1", "contact2"]);
+});
+test("only linked contacts with active accounts can be chosen, and the refusal names the contact", async () => {
+  const f = fixture();
+  f.records.set("users/sender/trustedContacts/unlinked", {name: "Pat"});
+  f.records.set("users/sender/trustedContacts/self", {name: "Me", linkedUserId: "sender"});
+  f.records.set("users/sender/trustedContacts/gone", {name: "Lee", linkedUserId: "nobody"});
+  for (const [contactId, reason] of [["unlinked", "not_linked"], ["self", "not_linked"], ["missing", "not_linked"],
+    ["gone", "recipient_inactive"]]) {
+    await assert.rejects(startShare(f, {contactIds: ["contact1", contactId]}), (error) =>
+      error.code === "failed-precondition" && error.details.reason === reason && error.details.contactId === contactId);
+  }
+  f.records.set("users/recipient", {role: "user", accountStatus: "suspended"});
+  await assert.rejects(startShare(f), (error) => error.details?.reason === "recipient_inactive");
+  assert.equal(f.records.has(SHARE), false);
+});
+test("start refuses signed-out, inactive and malformed requests without writing", async () => {
+  const f = fixture();
+  await denied(f, "unauthenticated", startShare(f, {}, null));
+  await denied(f, "invalid-argument", startShare(f, {recipientIds: ["stranger"]}));
+  await denied(f, "invalid-argument", startShare(f, {contactIds: []}));
+  await denied(f, "invalid-argument", startShare(f, {contactIds: Array.from({length: 11}, (_, i) => `c${i}`)}));
+  await denied(f, "invalid-argument", startShare(f, {contactIds: ["a/b"]}));
+  for (const bad of [{lat: 91}, {lng: -181}, {accuracyM: -1}, {speedMps: 151}, {bearingDeg: 361}, {fixAtMillis: 1.5},
+    {extra: 1}, {lat: "53"}]) {
+    await denied(f, "invalid-argument", startShare(f, {location: fixNow(bad)}));
+  }
+  await denied(f, "invalid-argument", startShare(f, {location: fixNow({fixAtMillis: START + 2 * MINUTE})}));
+  f.records.set("users/sender", {role: "user", accountStatus: "suspended"});
+  await denied(f, "permission-denied", startShare(f));
+});
+
+test("the sweep ends a share once it expires, deleting everything in it", async () => {
+  const f = fixture(); await startShare(f, {durationMinutes: 15, location: fixNow()});
+  f.records.set(SHARE, {...f.records.get(SHARE), updatedAt: timestamp(START + 14 * MINUTE)});
+  f.clock.now = START + 15 * MINUTE - 1; await f.sweep(); assert.equal(f.records.has(SHARE), true);
+  f.clock.now = START + 15 * MINUTE; await f.sweep(); assert.equal(f.records.has(SHARE), false);
+});
+test("the sweep ends a share with no update for 15 minutes, even one shared until stopped", async () => {
+  const f = fixture(); await startShare(f, {durationMinutes: null});
+  f.clock.now = START + 15 * MINUTE - 1; await f.sweep(); assert.equal(f.records.has(SHARE), true);
+  f.clock.now = START + 15 * MINUTE; await f.sweep(); assert.equal(f.records.has(SHARE), false);
+});
+test("a share that keeps updating isn't ended", async () => {
+  const f = fixture(); await startShare(f, {durationMinutes: null});
+  f.records.set(SHARE, {...f.records.get(SHARE), updatedAt: timestamp(START + 50 * MINUTE)});
+  f.clock.now = START + 60 * MINUTE; await f.sweep();
+  assert.equal(f.records.has(SHARE), true);
+});
+test("a share restarted between the sweep's query and its transaction stays", async () => {
+  const f = fixture(); await startShare(f, {durationMinutes: 15});
+  f.clock.now = START + 20 * MINUTE;
+  f.hooks.beforeShares = async () => { f.hooks.beforeShares = null; await startShare(f, {durationMinutes: 60}); };
+  await f.sweep();
+  assert.equal(plain(f.records.get(SHARE)).expiresAt, START + 80 * MINUTE);
+});
+test("a share failing in the sweep doesn't stop timers, and the log has no location or ids", async () => {
+  const f = fixture(); await startShare(f, {durationMinutes: 15, location: fixNow()}); await f.start();
+  f.hooks.failOn = SHARE;
+  await sweepAt(f, 32);
+  assert.equal(f.timer().state, "fired", "the timer still fired");
+  assert.equal(f.records.has(SHARE), true, "tried again next minute");
+  const text = JSON.stringify(f.logs);
+  for (const secret of ["53.5461", "-113.4938", "sender", "recipient"]) assert.ok(!text.includes(secret), secret);
+  f.hooks.failOn = null; await sweepAt(f, 33); assert.equal(f.records.has(SHARE), false);
 });

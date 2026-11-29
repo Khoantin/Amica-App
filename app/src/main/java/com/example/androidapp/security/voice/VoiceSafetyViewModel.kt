@@ -208,37 +208,12 @@ class VoiceSafetyViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    // Sessions from earlier versions are no longer resumed: live location now
+    // runs only from Location sharing, and the rules refuse the old writes.
+    // The session can still be cancelled.
     private fun resumeUpdates() {
-        if (!foreground || isBusy || cancelRequested || cleared) return
-
-        val id = eventId ?: return
-        val uid = ownerUid ?: return
-
-        if (auth.currentUser?.uid != uid) return
-
-        val app = getApplication<Application>()
-
-        val intent = android.content.Intent(
-            app,
-            VoiceLocationService::class.java
-        ).apply {
-            putExtra(VoiceLocationService.EXTRA_UID, uid)
-            putExtra(VoiceLocationService.EXTRA_EVENT_ID, id)
-        }
-
-        try {
-            androidx.core.content.ContextCompat.startForegroundService(
-                app,
-                intent
-            )
-
-            status =
-                "Location service requested. Check the recipient for updates."
-        } catch (exception: Exception) {
-            status =
-                "Could not start the location service. " +
-                        "Keep the app open, check location permission, and retry."
-        }
+        if (!foreground || isBusy || cancelRequested || cleared || eventId == null) return
+        status = "An earlier voice session is still open, without location. Cancel it to close it."
     }
 
 

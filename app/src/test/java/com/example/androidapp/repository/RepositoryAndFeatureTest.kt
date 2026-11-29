@@ -90,11 +90,11 @@ class RepositoryAndFeatureTest {
             ownerId = "owner_99",
             latitude = 45.5152,
             longitude = -122.6784,
-            active = true
+            hasPosition = true
         )
         assertEquals("owner_99", incomingShare.ownerId)
         assertEquals(45.5152, incomingShare.latitude, 0.0001)
         assertEquals(-122.6784, incomingShare.longitude, 0.0001)
-        assertTrue(incomingShare.active)
+        assertTrue(incomingShare.hasPosition)
     }
 }

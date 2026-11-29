@@ -1,668 +1,427 @@
 package com.example.androidapp.pages.locationsharing
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.widget.Toast
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.GroupAdd
-import androidx.compose.material.icons.outlined.MyLocation
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.androidapp.data.TrustedContact
-import com.example.androidapp.ui.components.AmicaDialog
+import com.example.androidapp.pages.incominglocationsharing.MarkerLook
+import com.example.androidapp.pages.incominglocationsharing.MarkerStyle
+import com.example.androidapp.pages.incominglocationsharing.Point
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaCardSurface
+import com.example.androidapp.ui.components.AmicaChip
+import com.example.androidapp.ui.components.AmicaDangerButton
 import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaEmptyCard
 import com.example.androidapp.ui.components.AmicaLoading
 import com.example.androidapp.ui.components.AmicaPrimaryButton
 import com.example.androidapp.ui.components.AmicaScreen
 import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaSectionTitle
 import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.components.AmicaTextButton
 import com.example.androidapp.ui.components.AmicaTopBar
-import com.example.androidapp.ui.theme.AmicaBurntOrange
-import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaTeal
-import com.example.androidapp.ui.theme.AndroidAppTheme
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.delay
 
+/**
+ * Sharing your live location: where you are on a map, who to share with and
+ * for how long, then one button. While it runs, a status card replaces the
+ * choices. Permissions are only asked from a tap here, never on the cover.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocationSharingScreen(
     onBackClick: () -> Unit,
-    viewModel: LocationSharingViewModel =
-        viewModel(),
+    viewModel: LocationSharingViewModel = viewModel(),
     onPermissionRequestActiveChange: (Boolean) -> Unit = {}
 ) {
     BackHandler(onBack = onBackClick)
-
     val state = viewModel.uiState
     val context = LocalContext.current
+    val activity = LocalActivity.current
 
-    val permissionLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestMultiplePermissions()
-        ) { permissions ->
-            onPermissionRequestActiveChange(false)
-
-            val fineGranted =
-                permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
-
-            val coarseGranted =
-                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-
-            if (fineGranted || coarseGranted) {
-                viewModel.getCurrentLocation()
-            } else {
-                viewModel.locationPermissionDenied()
-            }
-        }
-
-    fun requestOrGetLocation() {
-        val fineGranted =
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
-        val coarseGranted =
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
-        if (fineGranted || coarseGranted) {
-            viewModel.getCurrentLocation()
-        } else {
-            onPermissionRequestActiveChange(true)
-            try {
-                permissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    )
-                )
-            } catch (exception: RuntimeException) {
-                onPermissionRequestActiveChange(false)
-                viewModel.locationPermissionDenied()
-                Toast.makeText(
-                    context,
-                    "Unable to request location permission. Please try again.",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
-
-    LocationSharingContent(
-        state = state,
-        onBackClick = onBackClick,
-        onToggleContact = { viewModel.toggleContact(it) },
-        onSaveSelection = { viewModel.saveSelection() },
-        onGetLocation = { requestOrGetLocation() },
-        onStartSharing = { viewModel.startSharing() },
-        onStopSharing = { viewModel.stopSharing() }
+    var granted by remember { mutableStateOf(hasLocationPermission(context)) }
+    var refused by remember { mutableStateOf(false) }
+    var batteryWarning by remember { mutableStateOf(batteryWarning(context)) }
+    val step = SenderShareLogic.permissionStep(
+        granted = granted,
+        refused = refused,
+        showRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION)
     )
-}
 
-/** Which button last ran, so its result shows in the card it belongs to. */
-private enum class LastAction { SAVE, START, STOP }
-
-@Composable
-private fun LocationSharingContent(
-    state: LocationSharingUiState,
-    onBackClick: () -> Unit,
-    onToggleContact: (String) -> Unit,
-    onSaveSelection: () -> Unit,
-    onGetLocation: () -> Unit,
-    onStartSharing: () -> Unit,
-    onStopSharing: () -> Unit,
-    // Preview-only starting values. The page itself always starts with the defaults.
-    initialShowConfirm: Boolean = false,
-    initialFoundAt: Long? = null,
-    initialStartedAt: Long? = null
-) {
-    var lastActionName by rememberSaveable { mutableStateOf<String?>(null) }
-    val lastAction = lastActionName?.let { LastAction.valueOf(it) }
-    var showConfirm by rememberSaveable { mutableStateOf(initialShowConfirm) }
-
-    // Times for display only, measured on this phone. "Started" is known only
-    // when the share was started from this visit to the page.
-    var foundAt by rememberSaveable { mutableStateOf(initialFoundAt) }
-    var startRequestedAt by rememberSaveable { mutableStateOf<Long?>(null) }
-    var startedAt by rememberSaveable { mutableStateOf(initialStartedAt) }
-
-    val hasLocation = state.latitude != null && state.longitude != null
-
-    // Time of the last fix this page asked for (or first seen, if the page
-    // opened with one already).
-    var wasGettingLocation by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.isGettingLocation, hasLocation) {
-        if (state.isGettingLocation) {
-            wasGettingLocation = true
-        } else {
-            if (hasLocation && (wasGettingLocation || foundAt == null)) {
-                foundAt = System.currentTimeMillis()
+    // Settings can change while this screen is open.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                granted = hasLocationPermission(context)
+                batteryWarning = batteryWarning(context)
             }
-            wasGettingLocation = false
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(granted) { if (granted && state.firstFix == null) viewModel.getCurrentLocation() }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        onPermissionRequestActiveChange(false)
+        granted = result.values.any { it } || hasLocationPermission(context)
+        refused = !granted
+    }
+    val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        onPermissionRequestActiveChange(false)
+        granted = hasLocationPermission(context)
+        batteryWarning = batteryWarning(context)
+    }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        onPermissionRequestActiveChange(false)
+        viewModel.startSharing()
     }
 
-    LaunchedEffect(state.sharingActive) {
-        if (state.sharingActive) {
-            if (startedAt == null) startedAt = startRequestedAt
-        } else {
-            startedAt = null
-            startRequestedAt = null
+    fun askLocation() {
+        // The system dialog takes focus; the privacy guard waits for it.
+        onPermissionRequestActiveChange(true)
+        try {
+            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        } catch (_: RuntimeException) {
+            onPermissionRequestActiveChange(false)
+            refused = true
         }
     }
+    fun openSettings(intent: Intent) {
+        onPermissionRequestActiveChange(true)
+        try {
+            settingsLauncher.launch(intent)
+        } catch (_: RuntimeException) {
+            onPermissionRequestActiveChange(false)
+        }
+    }
+    fun share() {
+        // Optional: without it the service still runs, its notification just isn't shown.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            onPermissionRequestActiveChange(true)
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else viewModel.startSharing()
+    }
 
-    val picked = pickedContacts(state.contacts, state.selectedContactIds)
-    val linkedNames = picked.filter { it.hasLinkedAccount() }.map { it.displayName() }
-    val unlinkedCount = picked.count { !it.hasLinkedAccount() }
-
-    // Results show next to the button that caused them.
-    val resultsInStartArea =
-        lastAction != LastAction.SAVE && (state.sharingActive || lastAction != null)
-
+    // Insets, scrolling, the gutter and the Quick Exit clearance come from AmicaScreen.
     AmicaScreen {
         AmicaTopBar(
             title = "Share my location",
-            subtitle = "Choose who can see where you are.",
+            subtitle = "Choose who can see where you are, and for how long.",
             onBack = onBackClick
         )
-
-        Spacer(Modifier.height(20.dp))
-
-        if (state.sharingActive) {
-            SharingNowCard(
-                linkedNames = linkedNames,
-                startedAt = startedAt,
-                isStopping = state.isStoppingShare,
-                message = state.message.takeIf { resultsInStartArea },
-                errorMessage = state.errorMessage.takeIf { resultsInStartArea },
-                onStop = {
-                    lastActionName = LastAction.STOP.name
-                    onStopSharing()
-                }
-            )
-            Spacer(Modifier.height(AmicaDimens.SectionSpacing))
-        }
-
-        // 1. WHO CAN SEE IT
-        WhoCanSeeItCard(
-            state = state,
-            message = state.message.takeIf { !resultsInStartArea },
-            errorMessage = state.errorMessage.takeIf { !resultsInStartArea },
-            onToggleContact = onToggleContact,
-            onSave = {
-                lastActionName = LastAction.SAVE.name
-                onSaveSelection()
-            }
-        )
-
         Spacer(Modifier.height(AmicaDimens.SectionSpacing))
 
-        // 2. YOUR LOCATION
-        YourLocationCard(
-            state = state,
-            hasLocation = hasLocation,
-            foundAt = foundAt,
-            onGetLocation = onGetLocation
-        )
-
-        // 3. START
-        if (!state.sharingActive) {
-            Spacer(Modifier.height(AmicaDimens.SectionSpacing))
-
-            StartCard(
-                state = state,
-                hasLocation = hasLocation,
-                unlinkedCount = unlinkedCount,
-                message = state.message.takeIf { resultsInStartArea },
-                errorMessage = state.errorMessage.takeIf { resultsInStartArea },
-                onStart = { showConfirm = true }
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-    }
-
-    if (showConfirm) {
-        StartConfirmDialog(
-            linkedNames = linkedNames,
-            onStart = {
-                showConfirm = false
-                lastActionName = LastAction.START.name
-                startRequestedAt = System.currentTimeMillis()
-                onStartSharing()
-            },
-            onCancel = { showConfirm = false }
-        )
-    }
-}
-
-// ---------------------------------------------------------
-// SHARING NOW
-// ---------------------------------------------------------
-
-@Composable
-private fun SharingNowCard(
-    linkedNames: List<String>,
-    startedAt: Long?,
-    isStopping: Boolean,
-    message: String?,
-    errorMessage: String?,
-    onStop: () -> Unit
-) {
-    LocationCard(fill = AmicaTeal.copy(alpha = 0.10f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(12.dp)
-                    .background(AmicaTeal, CircleShape)
-            )
-            Spacer(Modifier.width(10.dp))
-            Text("Sharing now", style = AmicaText.Section)
-        }
-
-        val who = if (linkedNames.isEmpty()) {
-            "No one you picked has a linked app account, so no one can see it."
+        // ---------------- where you are ----------------
+        if (step == PermissionStep.READY) {
+            MyPositionCard(state, viewModel.myUid, viewModel.myName, onRefresh = viewModel::getCurrentLocation)
         } else {
-            "With ${joinNames(linkedNames)}."
+            PermissionCard(step, onAllow = ::askLocation,
+                onSettings = { openSettings(appSettings(context)) })
         }
-        val started = startedAt?.let { " Started ${clockTime(it)}." } ?: ""
-        Text(who + started, style = AmicaText.Body)
 
-        LocationInfoBox(
-            "Keep this page open. Leaving stops updates, and they'll still see your last spot until you stop."
-        )
+        if (batteryWarning) {
+            Spacer(Modifier.height(AmicaDimens.ItemSpacing))
+            NoticeCard(
+                icon = Icons.Filled.BatteryAlert,
+                title = "Keep sharing with the screen off",
+                text = "Samsung's battery saving can pause sharing in the background. In the app's settings, open " +
+                        "Battery and choose Unrestricted.",
+                action = "Open battery settings"
+            ) { openSettings(appSettings(context)) }
+        }
+        Spacer(Modifier.height(AmicaDimens.SectionSpacing))
 
-        errorMessage?.let { LocationBanner(it, isError = true) }
-        message?.let { LocationBanner(it, isError = false) }
-
-        LocationStopButton(
-            text = if (isStopping) "Stopping…" else "Stop sharing",
-            enabled = !isStopping,
-            onClick = onStop
-        )
-    }
-}
-
-// ---------------------------------------------------------
-// 1. WHO CAN SEE IT
-// ---------------------------------------------------------
-
-@Composable
-private fun WhoCanSeeItCard(
-    state: LocationSharingUiState,
-    message: String?,
-    errorMessage: String?,
-    onToggleContact: (String) -> Unit,
-    onSave: () -> Unit
-) {
-    LocationCard {
-        NumberedHeading(1, "Who can see it")
-
-        when {
-            state.isLoading -> AmicaLoading(text = "Loading your contacts…")
-
-            state.contacts.isEmpty() && errorMessage != null -> LocationStateCard(
-                icon = Icons.Outlined.CloudOff,
-                title = "Your contacts couldn't load",
-                message = errorMessage,
-                isError = true,
-                outlined = false
-            )
-
-            state.contacts.isEmpty() -> LocationStateCard(
-                icon = Icons.Outlined.GroupAdd,
-                title = "No one to share with yet",
-                message = "Turn on Location and documents for a linked contact on the Contacts page.",
-                outlined = false
-            )
-
-            else -> {
-                if (state.sharingActive) {
-                    LocationHint("You can't change who sees it while you're sharing.")
-                }
-
-                Column {
-                    state.contacts.forEachIndexed { index, contact ->
-                        if (index > 0) {
-                            HorizontalDivider(thickness = 1.dp, color = AmicaTeal.copy(alpha = 0.15f))
-                        }
-                        ContactPickRow(
-                            contact = contact,
-                            checked = contact.id in state.selectedContactIds,
-                            enabled = !state.sharingActive,
-                            onToggle = { onToggleContact(contact.id) }
+        if (state.sharingActive) {
+            SharingStatusCard(state, onAddTime = viewModel::addTime, onStop = viewModel::stopSharing)
+        } else {
+            // ---------------- who ----------------
+            AmicaSectionTitle("Share with", Modifier.padding(bottom = 8.dp))
+            when {
+                state.isLoading -> AmicaLoading()
+                state.contacts.isEmpty() -> AmicaEmptyCard(
+                    "No one can see your location yet. Only trusted contacts you've given access, and who have linked " +
+                            "their app account with yours, appear here. Add or link one in Trusted contacts."
+                )
+                else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.contacts.forEach { contact ->
+                        AmicaChip(
+                            text = contact.name,
+                            selected = contact.id in state.selectedContactIds,
+                            onClick = { viewModel.toggleContact(contact.id) },
+                            modifier = Modifier.heightIn(min = AmicaDimens.MinTouchTarget)
                         )
                     }
                 }
+            }
+            Spacer(Modifier.height(AmicaDimens.SectionSpacing))
 
-                errorMessage?.let { LocationBanner(it, isError = true) }
-                message?.let { LocationBanner(it, isError = false) }
+            // ---------------- how long ----------------
+            AmicaSectionTitle("For how long", Modifier.padding(bottom = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiveLocationLogic.DURATIONS.forEach { minutes ->
+                    AmicaChip(
+                        text = durationLabel(minutes),
+                        selected = state.durationMinutes == minutes,
+                        onClick = { viewModel.chooseDuration(minutes) },
+                        modifier = Modifier.heightIn(min = AmicaDimens.MinTouchTarget)
+                    )
+                }
+            }
+            Spacer(Modifier.height(AmicaDimens.SectionSpacing))
 
-                AmicaTextButton(
-                    onClick = onSave,
-                    enabled = !state.isSaving && !state.sharingActive && state.contacts.isNotEmpty(),
-                    modifier = Modifier.align(Alignment.End)
+            AmicaPrimaryButton(
+                text = if (state.isStartingShare) "Starting…" else "Share live location",
+                onClick = ::share,
+                enabled = step == PermissionStep.READY && state.selectedContactIds.isNotEmpty() && !state.isStartingShare
+            )
+            val hint = when {
+                step != PermissionStep.READY -> "Allow location above to share it."
+                state.contacts.isNotEmpty() && state.selectedContactIds.isEmpty() -> "Choose who to share with."
+                else -> null
+            }
+            hint?.let { LocationHint(it, modifier = Modifier.padding(top = 6.dp)) }
+        }
+
+        state.errorMessage?.let {
+            Spacer(Modifier.height(AmicaDimens.ItemSpacing))
+            LocationBanner(it, isError = true)
+        }
+        state.message?.let {
+            Spacer(Modifier.height(AmicaDimens.ItemSpacing))
+            LocationBanner(it, isError = false)
+        }
+    }
+}
+
+// ---------------------------------------------------------------
+// Cards
+// ---------------------------------------------------------------
+
+/** A small map with you on it, in the same marker as recipients see, plus the address and accuracy. */
+@Composable
+private fun MyPositionCard(state: LocationSharingUiState, uid: String, name: String?, onRefresh: () -> Unit) {
+    val fix = state.firstFix
+    val density = LocalDensity.current
+    AmicaCardSurface {
+        Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+            if (fix == null) {
+                if (state.isGettingLocation) AmicaLoading()
+                else Text(state.locationError ?: "Finding where you are…", modifier = Modifier.padding(16.dp),
+                    style = AmicaText.Subtitle)
+            } else {
+                val camera = rememberCameraPositionState {
+                    position = CameraPosition.fromLatLngZoom(LatLng(fix.lat, fix.lng), 16f)
+                }
+                LaunchedEffect(fix.lat, fix.lng) {
+                    runCatching { camera.animate(CameraUpdateFactory.newLatLng(LatLng(fix.lat, fix.lng)), 800) }
+                }
+                GoogleMap(
+                    modifier = Modifier.fillMaxSize(),
+                    cameraPositionState = camera,
+                    properties = MapProperties(mapStyleOptions = LightMapStyle),
+                    // A picture of where you are; it sits in a scrolling page.
+                    uiSettings = MapUiSettings(compassEnabled = false, myLocationButtonEnabled = false,
+                        zoomControlsEnabled = false, mapToolbarEnabled = false, indoorLevelPickerEnabled = false,
+                        scrollGesturesEnabled = false, zoomGesturesEnabled = false, rotationGesturesEnabled = false,
+                        tiltGesturesEnabled = false)
                 ) {
-                    Text(if (state.isSaving) "Saving…" else "Save as my usual people")
+                    LiveMarker(
+                        key = uid.ifEmpty { "me" },
+                        name = name,
+                        target = Point(fix.lat, fix.lng),
+                        bearingDeg = fix.bearingDeg?.takeIf { (fix.speedMps ?: 0f) > 0.5f },
+                        accuracyM = fix.accuracyM.toDouble(),
+                        trail = emptyList(),
+                        // Your colour always; the pulsing ring only while sharing.
+                        style = MarkerStyle(MarkerLook.OWN, ring = state.sharingActive),
+                        detailed = true,
+                        zoom = camera.position.zoom,
+                        density = density.density
+                    )
                 }
             }
         }
-    }
-}
-
-/** One tap target, read as a single checkbox. */
-@Composable
-private fun ContactPickRow(
-    contact: TrustedContact,
-    checked: Boolean,
-    enabled: Boolean,
-    onToggle: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onValueChange = { onToggle() }
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = CheckboxDefaults.colors(
-                checkedColor = AmicaTeal,
-                uncheckedColor = AmicaMutedInk,
-                checkmarkColor = Color.White
-            )
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(contact.displayName(), style = AmicaText.CardTitle)
-            if (!contact.hasLinkedAccount()) {
-                Text(
-                    "No linked app account, so they won't see it",
-                    style = AmicaText.CardBody,
-                    color = AmicaBurntOrange
-                )
-            } else if (contact.relationship.isNotBlank()) {
-                Text(contact.relationship, style = AmicaText.CardBody)
+        Row(Modifier.padding(start = AmicaDimens.CardPadding, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(state.address ?: if (fix == null) "Your location" else "Finding the address…",
+                    style = AmicaText.Body, maxLines = 2)
+                LiveLocationLogic.accuracyText(fix?.accuracyM?.toDouble())?.let { Text(it, style = AmicaText.Caption) }
+            }
+            if (!state.sharingActive) {
+                AmicaTextButton(text = "Update", onClick = onRefresh, enabled = !state.isGettingLocation)
             }
         }
     }
 }
 
-// ---------------------------------------------------------
-// 2. YOUR LOCATION
-// ---------------------------------------------------------
-
+/** Explains before asking, then handles "denied" and "don't ask again". */
 @Composable
-private fun YourLocationCard(
-    state: LocationSharingUiState,
-    hasLocation: Boolean,
-    foundAt: Long?,
-    onGetLocation: () -> Unit
-) {
-    LocationCard {
-        NumberedHeading(2, "Your location")
-
-        if (hasLocation) {
-            LocationChip(
-                text = foundAt?.let { "Location found at ${clockTime(it)}" } ?: "Location found",
-                showDot = true
-            )
-        } else {
-            LocationHint("Amica gets your exact location from this phone. It isn't shown on screen.")
-        }
-
-        state.locationError?.let {
-            LocationBanner(friendlyLocationError(it), isError = true)
-        }
-
-        AmicaSecondaryButton(
-            text = when {
-                state.isGettingLocation -> "Getting your location…"
-                hasLocation -> "Update location"
-                else -> "Get current location"
-            },
-            icon = Icons.Outlined.MyLocation,
-            onClick = onGetLocation,
-            enabled = !state.isGettingLocation && !state.sharingActive,
-            modifier = Modifier.fillMaxWidth()
+private fun PermissionCard(step: PermissionStep, onAllow: () -> Unit, onSettings: () -> Unit) {
+    when (step) {
+        PermissionStep.READY -> Unit
+        PermissionStep.EXPLAIN -> NoticeCard(
+            Icons.Filled.LocationOff, "Allow location to share it",
+            "Your location is used only while you share, and only the people you choose can see it. " +
+                    "Sharing ends on its own at the time you pick.",
+            "Allow location", onAllow
+        )
+        PermissionStep.DENIED -> NoticeCard(
+            Icons.Filled.LocationOff, "Location is off",
+            "Without it, your position can't be shared. You can allow it now, or keep it off.",
+            "Allow location", onAllow
+        )
+        PermissionStep.BLOCKED -> NoticeCard(
+            Icons.Filled.LocationOff, "Location is turned off for this app",
+            "To share it, open the app's settings, then Permissions, Location, and choose \"Allow only while using the app\".",
+            "Open settings", onSettings
         )
     }
 }
 
-// ---------------------------------------------------------
-// 3. START
-// ---------------------------------------------------------
-
 @Composable
-private fun StartCard(
-    state: LocationSharingUiState,
-    hasLocation: Boolean,
-    unlinkedCount: Int,
-    message: String?,
-    errorMessage: String?,
-    onStart: () -> Unit
-) {
-    val hasSelection = state.selectedContactIds.isNotEmpty()
-    val enabled = !state.isStartingShare && hasSelection && hasLocation
-
-    LocationCard {
-        NumberedHeading(3, "Start")
-
-        LocationInfoBox(
-            "Your location only updates while this page is open. If you leave, people see where you last were."
-        )
-
-        if (unlinkedCount > 0) {
-            Text(
-                "$unlinkedCount of the people you picked won't see your location.",
-                style = AmicaText.CardBody,
-                color = AmicaBurntOrange,
-                fontWeight = FontWeight.Medium
-            )
+private fun NoticeCard(icon: ImageVector, title: String, text: String, action: String, onAction: () -> Unit) {
+    AmicaCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = AmicaTeal)
+            Spacer(Modifier.width(10.dp))
+            Text(title, style = AmicaText.CardTitle)
         }
-
-        errorMessage?.let { LocationBanner(it, isError = true) }
-        message?.let { LocationBanner(it, isError = false) }
-
-        AmicaPrimaryButton(
-            text = if (state.isStartingShare) "Starting…" else "Start sharing",
-            onClick = onStart,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (!enabled && !state.isStartingShare) {
-            startDisabledReason(hasSelection, hasLocation)?.let { LocationHint(it) }
-        }
+        Text(text, style = AmicaText.CardBody)
+        AmicaPrimaryButton(text = action, onClick = onAction)
     }
 }
 
+/** While sharing: a pulsing dot, who it goes to, how long, when it stops, and the two actions. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StartConfirmDialog(
-    linkedNames: List<String>,
-    onStart: () -> Unit,
-    onCancel: () -> Unit
-) {
-    // AmicaDialog applies trackPrivacyInteraction() and PrivacyDialogFocus().
-    AmicaDialog(
-        title = "Share your exact location?",
-        onDismissRequest = onCancel,
-        confirmButton = {
-            AmicaTextButton(onClick = onStart) { Text("Start sharing") }
-        },
-        dismissButton = {
-            AmicaTextButton(onClick = onCancel, contentColor = AmicaMutedInk) { Text("Cancel") }
-        }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                if (linkedNames.isEmpty()) {
-                    "No one you picked has a linked app account, so no one will see it."
-                } else {
-                    "${joinNames(linkedNames)} will see where you are until you tap Stop sharing."
-                },
-                style = AmicaText.Body
-            )
+private fun SharingStatusCard(state: LocationSharingUiState, onAddTime: (Int) -> Unit, onStop: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            now = System.currentTimeMillis()
         }
     }
-}
-
-// ---------------------------------------------------------
-// PREVIEWS
-// ---------------------------------------------------------
-
-private val PreviewContacts = listOf(
-    TrustedContact(id = "a", name = "Sarah Cole", relationship = "Friend", accessGiven = true, linkedUserId = "uid-a"),
-    TrustedContact(id = "b", name = "Priya Shah", relationship = "Sister", accessGiven = true, linkedUserId = "uid-b"),
-    TrustedContact(id = "c", name = "Lee Park", relationship = "Neighbour", accessGiven = true, linkedUserId = null)
-)
-
-private val PreviewFoundAt = System.currentTimeMillis() - 4 * 60_000L
-
-@Composable
-private fun Preview(
-    state: LocationSharingUiState,
-    showConfirm: Boolean = false,
-    foundAt: Long? = null,
-    startedAt: Long? = null
-) {
-    AndroidAppTheme {
-        LocationSharingContent(
-            state = state,
-            onBackClick = {},
-            onToggleContact = {},
-            onSaveSelection = {},
-            onGetLocation = {},
-            onStartSharing = {},
-            onStopSharing = {},
-            initialShowConfirm = showConfirm,
-            initialFoundAt = foundAt,
-            initialStartedAt = startedAt
-        )
-    }
-}
-
-@Preview(name = "01 Share · loading", showBackground = true, widthDp = 412, heightDp = 1000)
-@Composable
-private fun LoadingPreview() = Preview(LocationSharingUiState(isLoading = true))
-
-@Preview(name = "02 Share · empty", showBackground = true, widthDp = 412, heightDp = 1000)
-@Composable
-private fun EmptyPreview() = Preview(LocationSharingUiState(isLoading = false))
-
-@Preview(name = "03 Share · load error", showBackground = true, widthDp = 412, heightDp = 1000)
-@Composable
-private fun LoadErrorPreview() = Preview(
-    LocationSharingUiState(
-        isLoading = false,
-        errorMessage = "Couldn't reach the server. Check your connection and try again."
+    val pulse = rememberInfiniteTransition(label = "sharing").animateFloat(
+        initialValue = 1f, targetValue = 0.3f, animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot"
     )
-)
+    // Selected = the peach Amica card, so the running share stands out from the rest.
+    AmicaCard(selected = true) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).alpha(pulse.value).clip(CircleShape).background(LiveGreen))
+            Spacer(Modifier.width(10.dp))
+            Text(SenderShareLogic.sharingWithText(state.sharingWith), style = AmicaText.CardTitle)
+        }
+        state.startedAtMillis?.let { Text(SenderShareLogic.elapsedText(now - it), style = AmicaText.Body) }
+        Text(state.expiresAtMillis?.let { "Stops automatically at ${clockTime(it)}" } ?: "Shares until you stop it",
+            style = AmicaText.Body)
+        Text("It keeps going with the screen off and on the weather screen. Stopping deletes your location and trail straight away.",
+            style = AmicaText.CardBody)
+        if (state.expiresAtMillis != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiveLocationLogic.ADD_TIME_MINUTES.forEach { minutes ->
+                    AmicaSecondaryButton(text = "+${durationLabel(minutes)}", onClick = { onAddTime(minutes) },
+                        modifier = Modifier)
+                }
+            }
+        }
+        AmicaDangerButton(
+            text = if (state.isStoppingShare) "Stopping…" else "Stop sharing",
+            onClick = onStop,
+            enabled = !state.isStoppingShare
+        )
+    }
+}
 
-@Preview(name = "04 Share · list with an unlinked contact", showBackground = true, widthDp = 412, heightDp = 1200)
-@Composable
-private fun ListPreview() = Preview(
-    LocationSharingUiState(
-        isLoading = false,
-        contacts = PreviewContacts,
-        selectedContactIds = setOf("a", "c")
-    )
-)
+// ---------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------
 
-@Preview(name = "05 Share · location found, ready", showBackground = true, widthDp = 412, heightDp = 1200)
-@Composable
-private fun FoundPreview() = Preview(
-    LocationSharingUiState(
-        isLoading = false,
-        contacts = PreviewContacts,
-        selectedContactIds = setOf("a", "b", "c"),
-        latitude = 53.5461,
-        longitude = -113.4938
-    ),
-    foundAt = PreviewFoundAt
-)
+private fun hasLocationPermission(context: Context): Boolean =
+    listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 
-@Preview(name = "06 Share · Start disabled with reason", showBackground = true, widthDp = 412, heightDp = 1200)
-@Composable
-private fun DisabledStartPreview() = Preview(
-    LocationSharingUiState(
-        isLoading = false,
-        contacts = PreviewContacts,
-        locationError = "Location permission is required to share your location."
-    )
-)
+private fun batteryWarning(context: Context): Boolean {
+    val power = context.getSystemService(PowerManager::class.java)
+    return SenderShareLogic.showBatteryWarning(Build.MANUFACTURER, power?.isIgnoringBatteryOptimizations(context.packageName) == true)
+}
 
-@Preview(name = "07 Share · confirmation", showBackground = true, widthDp = 412, heightDp = 900)
-@Composable
-private fun ConfirmPreview() = Preview(
-    LocationSharingUiState(
-        isLoading = false,
-        contacts = PreviewContacts,
-        selectedContactIds = setOf("a", "b", "c"),
-        latitude = 53.5461,
-        longitude = -113.4938
-    ),
-    showConfirm = true,
-    foundAt = PreviewFoundAt
-)
+/** The app's own settings page: Permissions, and on Samsung, Battery. */
+private fun appSettings(context: Context) =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
 
-@Preview(name = "08 Share · sharing now", showBackground = true, widthDp = 412, heightDp = 1300)
-@Composable
-private fun SharingPreview() = Preview(
-    LocationSharingUiState(
-        isLoading = false,
-        contacts = PreviewContacts,
-        selectedContactIds = setOf("a", "b"),
-        latitude = 53.5461,
-        longitude = -113.4938,
-        sharingActive = true,
-        message = "Live location sharing started."
-    ),
-    foundAt = PreviewFoundAt,
-    startedAt = PreviewFoundAt
-)
+private fun durationLabel(minutes: Int?): String = when {
+    minutes == null -> "Until I stop"
+    minutes < 60 -> "$minutes min"
+    else -> "${minutes / 60} h"
+}

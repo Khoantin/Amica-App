@@ -25,6 +25,8 @@ import com.example.androidapp.pages.documents.DocumentSharingPage
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import com.example.androidapp.security.voice.VoiceSafetyViewModel
 import com.example.androidapp.pages.emergency.DuressSession
+import com.example.androidapp.pages.locationsharing.LiveShares
+import com.example.androidapp.MainActivity
 import androidx.compose.ui.Modifier
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -133,6 +135,8 @@ import androidx.compose.foundation.layout.Column
 private suspend fun safeSignOut(appContext: Context) {
     try {
         com.example.androidapp.pages.notes.NotesViewModel.clearLocalNotesCache(appContext)
+        // While the delete is still allowed: recipients see "Sharing ended" at once.
+        LiveShares.endBeforeSignOut(appContext)
         LocalPasswordRepository(appContext).clearPassword()
         LocalPasswordRepository.clearDuress(appContext)
         appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
@@ -258,6 +262,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             }
 
             launchSingleTop = true
+        }
+    }
+
+    // The live-location notification: always the cover.
+    val coverRequested by MainActivity.coverRequested.collectAsState()
+    LaunchedEffect(coverRequested) {
+        if (coverRequested) {
+            MainActivity.coverRequested.value = false
+            performQuickExit()
         }
     }
 
@@ -1162,6 +1175,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     try {
                                         // Remove this phone's push token while still signed in.
                                         PushRegistration.unregisterBeforeSignOut()
+                                        LiveShares.endBeforeSignOut(appContext)
 
                                         // Match the existing account-settings sign-out.
                                         LocalPasswordRepository(appContext).clearPassword()
