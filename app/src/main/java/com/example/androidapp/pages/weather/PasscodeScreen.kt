@@ -1,7 +1,6 @@
 package com.example.androidapp.pages.weather
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,13 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.androidapp.R
 import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaSurface
 import com.example.androidapp.ui.theme.AmicaTeal
@@ -84,18 +82,18 @@ fun PasscodeScreenWithViewModel(
             viewModel.checkPasscode()
         },
 
-        title = "Enter private code",
+        title = "Enter passcode",
 
         subtitle =
-            "Use your 4-digit code to enter Amica.",
+            "Enter your passcode to continue",
 
-        infoTitle = "Private access",
+        infoTitle = "Locked",
 
         infoText =
-            "Your private code helps keep your Amica space protected whenever you open the app.",
+            "For your privacy, this needs your passcode.",
 
         errorText =
-            "Incorrect private code. Please try again."
+            "Incorrect passcode. Please try again."
     )
 }
 
@@ -116,18 +114,18 @@ fun PasscodeScreen(
 
     onConfirmClick: () -> Unit,
 
-    title: String = "Enter private code",
+    title: String = "Enter passcode",
 
     subtitle: String =
-        "Use your 4-digit code to enter Amica.",
+        "Enter your passcode to continue",
 
-    infoTitle: String = "Private access",
+    infoTitle: String = "Locked",
 
     infoText: String =
-        "Your private code helps keep your Amica space protected whenever you open the app.",
+        "For your privacy, this needs your passcode.",
 
     errorText: String =
-        "Incorrect private code. Please try again."
+        "Incorrect passcode. Please try again."
 ) {
 
     BoxWithConstraints(
@@ -151,18 +149,22 @@ fun PasscodeScreen(
 
 
         // -------------------------------------------------
-        // AMICA ICON
+        // LOCK ICON
         // -------------------------------------------------
 
-        Image(
-            painter = painterResource(
-                id = R.drawable.amica_icon
-            ),
-
-            contentDescription = "Amica",
-
-            modifier = Modifier.size(76.dp)
-        )
+        // Neutral on purpose: this screen is reached from the cover, so it
+        // must not name or show the real app. Same 76 dp slot as before.
+        Box(
+            modifier = Modifier.size(76.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = AmicaTeal,
+                modifier = Modifier.size(40.dp)
+            )
+        }
 
 
         Spacer(
@@ -338,23 +340,6 @@ fun PasscodeScreen(
         // Push footer to bottom
         Spacer(
             modifier = Modifier.weight(1f)
-        )
-
-
-        // -------------------------------------------------
-        // FOOTER
-        // -------------------------------------------------
-
-        Text(
-            text = "Amica  •  Your safe friend",
-
-            fontSize = 12.sp,
-
-            color = AmicaMutedInk.copy(
-                alpha = 0.72f
-            ),
-
-            textAlign = TextAlign.Center
         )
 
 
@@ -540,7 +525,7 @@ fun NumberPad(
                             .Filled.ArrowForward,
 
                     contentDescription =
-                        "Confirm private code",
+                        "Confirm passcode",
 
                     tint = Color.White,
 
