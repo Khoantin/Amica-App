@@ -121,6 +121,7 @@ private fun InboxContent(
                 modifier = Modifier.semantics { heading() }
             )
         }
+        item { OfflineBanner("emergencyInbox") }
         item { Text("Your latest 50 alerts. New alerts and cancellations appear here automatically.") }
         when {
             loading -> item { CircularProgressIndicator() }

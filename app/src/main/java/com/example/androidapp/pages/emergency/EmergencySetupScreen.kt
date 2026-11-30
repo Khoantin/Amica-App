@@ -397,6 +397,8 @@ fun EmergencySetupScreen(
             style = MaterialTheme.typography.headlineMedium
         )
 
+        OfflineBanner("emergencySetup")
+
         Text("Choose trusted contacts and prepare your help message.")
 
         VerifyEmailCard(

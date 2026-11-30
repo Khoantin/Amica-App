@@ -598,6 +598,7 @@ fun EmergencySendScreen(
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() }
         )
+        OfflineBanner("emergencySend")
         Text(
             "In-app contacts get a discreet notification that looks like a weather update, and the alert " +
                     "appears in their emergency inbox. SMS contacts get a text from your phone number, which " +

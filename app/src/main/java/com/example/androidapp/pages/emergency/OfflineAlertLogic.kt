@@ -3,6 +3,8 @@ package com.example.androidapp.pages.emergency
 import com.example.androidapp.connectivity.Reach
 import com.example.androidapp.data.EmergencyPendingRequest
 import com.example.androidapp.data.SmsAlertRecord
+import com.example.androidapp.security.PrivacyLevel
+import com.example.androidapp.security.PrivacyRoutePolicy
 
 /** What the Send screen and the check-in timer say about an alert when the phone is offline. */
 object OfflineAlertLogic {
@@ -76,4 +78,26 @@ object OfflineAlertLogic {
     /** The timer has fired, or ends within [ABOUT_TO_FIRE_MILLIS]. */
     fun timerFiredOrDue(fired: Boolean, endsAtMillis: Long?, nowMillis: Long): Boolean =
         fired || (endsAtMillis != null && endsAtMillis - nowMillis <= ABOUT_TO_FIRE_MILLIS)
+
+    /** Add time needs the server: off only when the phone is known to be offline. */
+    fun canAddTime(internet: Boolean?): Boolean = internet != false
+
+    /** Whether "I'm safe" would wait for a connection: offline, so it's saved and sent on reconnect. */
+    fun checkInWaits(internet: Boolean?): Boolean = internet == false
+}
+
+/** The small offline banner, for the emergency screens behind the passcode only. */
+object OfflineBannerLogic {
+    /** Every route that shows it. None may be reachable from the cover. */
+    val ROUTES = setOf("emergencySend", "emergencyInbox", "emergencySetup", "emergencyTimer")
+
+    /** Null shows nothing: online, not known yet, or a route that isn't one of [ROUTES] or is PUBLIC. */
+    fun text(route: String, reach: Reach): String? {
+        if (route !in ROUTES || PrivacyRoutePolicy.levelFor(route) == PrivacyLevel.PUBLIC) return null
+        return when (reach) {
+            Reach.OFFLINE_WITH_SIGNAL -> "You're offline. Alerts will go by text."
+            Reach.NO_SERVICE -> "No signal. 911 still works."
+            Reach.ONLINE, Reach.UNKNOWN -> null
+        }
+    }
 }
