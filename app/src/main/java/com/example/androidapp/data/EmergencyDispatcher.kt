@@ -80,7 +80,9 @@ object EmergencyDispatcher {
     ) {
         val app = context.applicationContext
         // Queued before the call: if it fails offline, or the app dies on the way, it goes later by itself.
-        if (!request.completed && !request.waitingForSignal && !isReplaced(app, request)) {
+        // Decided on what's stored, not on [request]: a retry loop may already hold a "waiting" copy.
+        val onDisk = stored(app, request.uid)
+        if (!request.completed && onDisk != null && onDisk.requestId == request.requestId && !onDisk.waitingForSignal) {
             EmergencyPendingStore.save(app, request.copy(waitingForSignal = true))
         }
         if (!request.completed) EmergencyForwardJob.schedule(app)
