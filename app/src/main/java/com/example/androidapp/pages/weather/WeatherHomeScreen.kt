@@ -488,10 +488,9 @@ fun WeatherHomeScreen(
                 )
 
 
-                Spacer(
-                    modifier =
-                        Modifier.height(30.dp)
-                )
+                Spacer(Modifier.height(16.dp))
+                WeatherCredits()
+                Spacer(Modifier.height(30.dp))
             }
         }
     }
