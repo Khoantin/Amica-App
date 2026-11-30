@@ -613,7 +613,7 @@ fun EmergencySendScreen(
         Text(
             "In-app contacts get a discreet notification that looks like a weather update, and the alert " +
                     "appears in their emergency inbox. SMS contacts get a text from your phone number, which " +
-                    "works without internet. Email isn't sent yet."
+                    "works without internet."
         )
 
         if (sending || cancelling) {
