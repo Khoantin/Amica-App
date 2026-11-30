@@ -66,6 +66,7 @@ import com.example.androidapp.data.SmsAlertRecord
 import com.example.androidapp.data.SmsRecipient
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.example.androidapp.connectivity.Connectivity
+import com.example.androidapp.data.EmergencySetupRules
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.collectAsState
@@ -120,6 +121,7 @@ fun EmergencySendScreen(
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var savedNote by remember { mutableStateOf<String?>(null) }
 
     // The current alert, as saved on this phone.
     var request by remember { mutableStateOf<EmergencyPendingRequest?>(null) }
@@ -359,7 +361,10 @@ fun EmergencySendScreen(
                     }
                     db.collection("users").document(uid).collection("emergencySettings").document("preset")
                         .get(Source.DEFAULT)
-                        .addOnSuccessListener { settings -> finish(settings.getString("message")) }
+                        .addOnSuccessListener { settings ->
+                            savedNote = EmergencySetupRules.loadedNote(settings.metadata.isFromCache)
+                            finish(settings.getString("message"))
+                        }
                         // Not fatal: a quick message or a written one still works.
                         .addOnFailureListener { finish(null) }
                 }.onFailure {
@@ -599,6 +604,7 @@ fun EmergencySendScreen(
             modifier = Modifier.semantics { heading() }
         )
         OfflineBanner("emergencySend")
+        savedNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         Text(
             "In-app contacts get a discreet notification that looks like a weather update, and the alert " +
                     "appears in their emergency inbox. SMS contacts get a text from your phone number, which " +

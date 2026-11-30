@@ -6,6 +6,9 @@ import com.google.firebase.firestore.Source
 
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.example.androidapp.connectivity.Connectivity
 class TrustedContactRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
@@ -248,6 +251,11 @@ class TrustedContactRepository(
             .collection("emergencySettings")
             .document("preset")
 
+        if (EmergencySetupRules.queuesOffline(Connectivity.state.value.internet)) {
+            saveEmergencySetupOffline(uid, selectedContactIds, cleanMessage, settingsRef, onResult)
+            return
+        }
+
         // Fetch the current contact list from the server.
         contactsCollection(uid)
             .get(com.google.firebase.firestore.Source.SERVER)
@@ -296,17 +304,7 @@ class TrustedContactRepository(
                         existingSettings.getBoolean("receiveInApp") ?: false
 
                     snapshot.documents.forEach { contact ->
-                        val selected = contact.id in selectedContactIds
-
-                        val updates = mutableMapOf<String, Any>(
-                            "emergencyContact" to selected
-                        )
-
-                        if (!selected) {
-                            updates["emergencyEmailOptIn"] = false
-                            updates["emergencyInAppOptIn"] = false
-                            updates["emergencySmsRecipient"] = false
-                        }
+                        val updates = EmergencySetupRules.contactUpdates(contact.id in selectedContactIds)
 
                         // update() fails if a contact was deleted in the meantime.
                         // The transaction then saves none of these changes.
@@ -358,34 +356,18 @@ class TrustedContactRepository(
 
         val contactRef = contactsCollection(uid).document(contactId)
 
+        fun problem(contact: DocumentSnapshot) = EmergencySetupRules.inAppProblem(contact.exists(),
+            contact.getBoolean("emergencyContact"), contact.getString("linkedUserId"), uid, enabled)
+
+        if (EmergencySetupRules.queuesOffline(Connectivity.state.value.internet)) {
+            queueOffline(contactRef, problem = ::problem, onResult = onResult) { it.update("emergencyInAppOptIn", enabled) }
+            return
+        }
+
         db.runTransaction { transaction ->
             val contact = transaction.get(contactRef)
 
-            if (!contact.exists()) {
-                throw IllegalStateException(
-                    "This contact no longer exists. Reload your contacts."
-                )
-            }
-
-            if (enabled) {
-                val linkedUid = contact.getString("linkedUserId")
-
-                if (contact.getBoolean("emergencyContact") != true) {
-                    throw IllegalStateException(
-                        "Save this contact as an emergency contact first."
-                    )
-                }
-
-                if (
-                    linkedUid.isNullOrBlank() ||
-                    linkedUid == uid ||
-                    linkedUid.contains("/")
-                ) {
-                    throw IllegalStateException(
-                        "This contact needs a linked account belonging to another person."
-                    )
-                }
-            }
+            problem(contact)?.let { throw IllegalStateException(it) }
 
             transaction.update(
                 contactRef,
@@ -419,20 +401,17 @@ class TrustedContactRepository(
             return
         }
         val contactRef = contactsCollection(uid).document(contactId)
+        // The phone check is the same as firestore.rules.
+        fun problem(contact: DocumentSnapshot) = EmergencySetupRules.smsProblem(contact.exists(),
+            contact.getBoolean("emergencyContact"), contact.getString("phoneNumber"), enabled)
+
+        if (EmergencySetupRules.queuesOffline(Connectivity.state.value.internet)) {
+            queueOffline(contactRef, problem = ::problem, onResult = onResult) { it.update("emergencySmsRecipient", enabled) }
+            return
+        }
         db.runTransaction { transaction ->
             val contact = transaction.get(contactRef)
-            if (!contact.exists()) {
-                throw IllegalStateException("This contact no longer exists. Reload your contacts.")
-            }
-            if (enabled) {
-                if (contact.getBoolean("emergencyContact") != true) {
-                    throw IllegalStateException("Save this contact as an emergency contact first.")
-                }
-                // Same check as firestore.rules.
-                if (!Regex("^[+][1-9][0-9]{7,14}$").matches(contact.getString("phoneNumber") ?: "")) {
-                    throw IllegalStateException("Add a phone number with country code (e.g. +1…) first.")
-                }
-            }
+            problem(contact)?.let { throw IllegalStateException(it) }
             transaction.update(contactRef, "emergencySmsRecipient", enabled)
             Unit
         }
@@ -462,6 +441,13 @@ class TrustedContactRepository(
             .collection("emergencySettings")
             .document("preset")
 
+        if (EmergencySetupRules.queuesOffline(Connectivity.state.value.internet)) {
+            // Merge: only this preference changes, and the saved message stays.
+            settingsRef.set(mapOf("receiveInApp" to enabled), SetOptions.merge())
+            onResult(Result.success(Unit))
+            return
+        }
+
         db.runTransaction { transaction ->
             val settings = transaction.get(settingsRef)
 
@@ -490,6 +476,63 @@ class TrustedContactRepository(
             }
             .addOnFailureListener {
                 onResult(Result.failure(it))
+            }
+    }
+
+    /**
+     * Offline: checks the cached copy, then queues a plain write. Firestore
+     * keeps it on disk and sends it once online; firestore.rules checks it
+     * then. Its task only completes on sync, so this answers at once.
+     */
+    private fun queueOffline(
+        ref: DocumentReference,
+        problem: (DocumentSnapshot) -> String?,
+        onResult: (Result<Unit>) -> Unit,
+        write: (DocumentReference) -> Unit
+    ) {
+        ref.get(Source.CACHE)
+            .addOnSuccessListener { cached ->
+                val reason = problem(cached)
+                if (reason != null) onResult(Result.failure(IllegalStateException(reason)))
+                else {
+                    write(ref)
+                    onResult(Result.success(Unit))
+                }
+            }
+            .addOnFailureListener {
+                onResult(Result.failure(IllegalStateException("This contact isn't saved on this phone yet. Try again online.")))
+            }
+    }
+
+    /** The offline setup save: the same checks against the cached contacts, written as one queued batch. */
+    private fun saveEmergencySetupOffline(
+        uid: String,
+        selectedContactIds: Set<String>,
+        cleanMessage: String,
+        settingsRef: DocumentReference,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        contactsCollection(uid).get(Source.CACHE)
+            .addOnSuccessListener { snapshot ->
+                if (FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                    onResult(Result.failure(IllegalStateException("Your account changed. Please retry.")))
+                    return@addOnSuccessListener
+                }
+                EmergencySetupRules.setupProblem(snapshot.documents.map { it.id }.toSet(), selectedContactIds)?.let {
+                    onResult(Result.failure(IllegalStateException(it)))
+                    return@addOnSuccessListener
+                }
+                val batch = db.batch()
+                snapshot.documents.forEach { contact ->
+                    batch.update(contact.reference, EmergencySetupRules.contactUpdates(contact.id in selectedContactIds))
+                }
+                // Merge, so receiveInApp stays as it is.
+                batch.set(settingsRef, mapOf("message" to cleanMessage), SetOptions.merge())
+                batch.commit()
+                onResult(Result.success(Unit))
+            }
+            .addOnFailureListener {
+                onResult(Result.failure(IllegalStateException("Your contacts aren't saved on this phone yet. Try again online.")))
             }
     }
 

@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.EmergencySetupRules
+import com.example.androidapp.connectivity.Connectivity
 import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
 import com.example.androidapp.data.isLinkNeedsVerification
@@ -65,6 +67,7 @@ fun EmergencySetupScreen(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var savedNote by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     var generation by remember { mutableStateOf(0) }
     var activeUid by remember { mutableStateOf<String?>(null) }
@@ -108,7 +111,7 @@ fun EmergencySetupScreen(
             saving = false
             result.onSuccess {
                 contacts = contacts.map { if (it.id == contactId) it.copy(emergencySmsRecipient = enabled) else it }
-                notice = "Contact SMS preference saved."
+                notice = EmergencySetupRules.savedNotice("Contact SMS preference saved.", Connectivity.state.value.internet)
             }.onFailure {
                 error = (it as? IllegalStateException)?.message
                     ?: "Could not confirm the SMS preference. Reopen this screen to check before retrying."
@@ -214,6 +217,7 @@ fun EmergencySetupScreen(
             saving = false
             error = null
             notice = null
+            savedNote = null
             showDiscard = false
             needsVerification = false
             loading = uid != null
@@ -234,9 +238,11 @@ fun EmergencySetupScreen(
                                     .document(uid)
                                     .collection("emergencySettings")
                                     .document("preset")
-                                    .get(Source.SERVER)
+                                    // The phone's copy when offline: setup and Prepare alert must work without internet.
+                                    .get(Source.DEFAULT)
                                     .addOnSuccessListener { settings ->
                                         if (isCurrent()) {
+                                            savedNote = EmergencySetupRules.loadedNote(settings.metadata.isFromCache)
                                             contacts = loadedContacts.sortedBy {
                                                 it.name.lowercase()
                                             }
@@ -267,6 +273,7 @@ fun EmergencySetupScreen(
                                         if (isCurrent()) {
                                             loading = false
                                             error =
+                                                // Only when this phone has no copy at all.
                                                 "Unable to load emergency settings. Check your connection and retry."
                                         }
                                     }
@@ -398,6 +405,7 @@ fun EmergencySetupScreen(
         )
 
         OfflineBanner("emergencySetup")
+        savedNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
         Text("Choose trusted contacts and prepare your help message.")
 
@@ -504,7 +512,7 @@ fun EmergencySetupScreen(
                                             result.onSuccess {
                                                 receiveInApp = enabled
                                                 notice =
-                                                    "Receiving preference saved."
+                                                    EmergencySetupRules.savedNotice("Receiving preference saved.", Connectivity.state.value.internet)
                                             }
 
                                             result.onFailure {
@@ -683,7 +691,7 @@ fun EmergencySetupScreen(
                                                     }
 
                                                     notice =
-                                                        "Contact delivery preference saved."
+                                                        EmergencySetupRules.savedNotice("Contact delivery preference saved.", Connectivity.state.value.internet)
                                                 }
 
                                                 result.onFailure {
@@ -835,7 +843,7 @@ fun EmergencySetupScreen(
                                         )
                                     }
 
-                                    notice = "Emergency settings saved."
+                                    notice = EmergencySetupRules.savedNotice("Emergency settings saved.", Connectivity.state.value.internet)
                                 }
 
                                 result.onFailure {
