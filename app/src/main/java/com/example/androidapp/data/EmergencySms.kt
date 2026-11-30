@@ -12,6 +12,7 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.androidapp.pages.emergency.DuressSession
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
 import com.example.androidapp.pages.emergency.OnceClaims
 import com.example.androidapp.pages.emergency.SmsContactStatus
@@ -37,7 +38,9 @@ data class SmsAlertRecord(
     val text: String,
     val statuses: List<SmsContactStatus>,
     /** The Messages app was already opened for this alert, so its text may have gone from there. */
-    val fallbackOpened: Boolean = false
+    val fallbackOpened: Boolean = false,
+    /** 0 for texts sent before this was recorded. */
+    val startedAtMillis: Long = 0L
 ) {
     val alertStatuses: List<SmsContactStatus> get() = statuses.filterNot { it.key.startsWith(OKAY_PREFIX) }
     val okayStatuses: List<SmsContactStatus> get() = statuses.filter { it.key.startsWith(OKAY_PREFIX) }
@@ -121,6 +124,7 @@ object EmergencySmsStore {
         put("alertKey", record.alertKey)
         put("text", record.text)
         put("fallbackOpened", record.fallbackOpened)
+        put("startedAt", record.startedAtMillis)
         put("statuses", JSONArray(record.statuses.map { s ->
             JSONObject().apply {
                 put("key", s.key); put("contactId", s.contactId); put("name", s.name); put("phone", s.phone)
@@ -138,6 +142,7 @@ object EmergencySmsStore {
             alertKey = json.getString("alertKey"),
             text = json.getString("text"),
             fallbackOpened = json.optBoolean("fallbackOpened", false),
+            startedAtMillis = json.optLong("startedAt", 0L),
             statuses = List(array.length()) { i ->
                 val s = array.getJSONObject(i)
                 SmsContactStatus(
@@ -193,12 +198,14 @@ object EmergencySmsSender {
             SmsContactStatus(key = r.contactId, contactId = r.contactId, name = r.name, phone = r.phone,
                 partCount = EmergencySmsLogic.segmentCount(text), updatedAtMillis = now)
         }
-        EmergencySmsStore.start(app, SmsAlertRecord(uid, alertKey, text, statuses))
+        EmergencySmsStore.start(app, SmsAlertRecord(uid, alertKey, text, statuses, startedAtMillis = now))
         statuses.forEach { send(app, alertKey, it, text) }
     }
 
     /** Sends the "I'm okay" follow-up to the alert's texted contacts. */
     fun sendOkay(context: Context, alertKey: String, recipients: List<SmsContactStatus>) {
+        // During a duress session it only looks sent; nothing is texted or saved.
+        if (DuressSession.active) return DuressSession.pretendOkay(alertKey)
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val text = EmergencySmsLogic.OKAY_TEXT

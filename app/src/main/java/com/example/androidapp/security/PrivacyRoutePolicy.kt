@@ -12,6 +12,7 @@ object PrivacyRoutePolicy {
         setOf(
             "locationSharing",
             "incomingLocationSharing",
+            "locationHub",
             "accountSettings",
             "messages",
             "accountSetup/personal",
@@ -20,6 +21,7 @@ object PrivacyRoutePolicy {
             "adminStaffMessages",
             "adminStaffThread/{supportUid}",
             "supportStaffThread",
+            "emergencyHub",
             "emergencySetup",
             "emergencySend",
             "emergencyInbox",

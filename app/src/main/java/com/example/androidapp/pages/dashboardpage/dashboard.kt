@@ -1,9 +1,10 @@
 package com.example.androidapp.pages.dashboardpage
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,49 +12,52 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.ui.Alignment
-import com.example.androidapp.pages.staffmessaging.UnreadBadge
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.androidapp.R
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
-import com.example.androidapp.pages.quickexit.QuickExitButton
+import com.example.androidapp.pages.staffmessaging.UnreadBadge
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaEmergencyButton
+import com.example.androidapp.ui.components.AmicaIconBlock
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaShapes
+import com.example.androidapp.ui.components.AmicaSubtitle
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTitle
+import com.example.androidapp.ui.theme.AmicaBurntOrange
+import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
-import com.example.androidapp.ui.theme.EmergencyRed
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 
-@Preview
 @Composable
 fun DashboardPage(
     modifier: Modifier = Modifier,
@@ -64,13 +68,12 @@ fun DashboardPage(
     onContactsClick: () -> Unit = {},
     onResourcesClick: () -> Unit = {},
     onDocumentsClick: () -> Unit = {},
-    onLocationSharingClick: () -> Unit = {},
-    onIncomingLocationSharingClick: () -> Unit = {},
+    onLocationClick: () -> Unit = {},
     onEmergencyClick: () -> Unit = {},
     onEmergencyInboxClick: () -> Unit = {},
     emergencyUnread: Int = 0,
     onQuickExit: () -> Unit = {},
-    userName: String = ""
+    displayName: String = ""
 ) {
 
     LaunchedEffect(exitButtonViewModel.quickExitRequested) {
@@ -85,156 +88,35 @@ fun DashboardPage(
     }
 
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                MaterialTheme.colorScheme.background
-            )
-    ) {
+    AmicaScreen(modifier = modifier) {
 
-        Column(
+        DashboardHeader(displayName = displayName)
+
+        Spacer(Modifier.height(20.dp))
+
+        // EMERGENCY
+
+        AmicaEmergencyButton(
+            text = "Emergency",
+            icon = Icons.Outlined.WarningAmber,
+            onClick = onEmergencyClick,
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(
-                    rememberScrollState()
-                )
-                .padding(
-                    horizontal = 24.dp
-                )
-        ) {
+                .gentlePulse(glow = AmicaBurntOrange)
+        )
 
-            Spacer(
-                modifier =
-                    Modifier.height(96.dp)
-            )
+        Spacer(Modifier.height(TileSpacing))
 
+        UniformTileGrid {
 
-            Text(
-                text =
-                    if (userName.isBlank()) {
-
-                        "Your dashboard"
-
-                    } else {
-
-                        "$userName's dashboard"
-                    },
-
-                fontSize = 20.sp,
-
-                fontWeight =
-                    FontWeight.Bold,
-
-                color =
-                    MaterialTheme
-                        .colorScheme
-                        .primary
-            )
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(16.dp)
-            )
-
-
-            // -------------------------------------------------
-            // EMERGENCY
-            // -------------------------------------------------
-
-            Button(
-                onClick =
-                    onEmergencyClick,
-
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(
-                        min = 64.dp
-                    ),
-
-                shape =
-                    RoundedCornerShape(
-                        20.dp
-                    ),
-
-                colors =
-                    ButtonDefaults.buttonColors(
-
-                        containerColor =
-                            EmergencyRed,
-
-                        contentColor =
-                            MaterialTheme
-                                .colorScheme
-                                .onError
-                    ),
-
-                contentPadding =
-                    PaddingValues(
-
-                        horizontal =
-                            24.dp,
-
-                        vertical =
-                            16.dp
-                    )
-            ) {
-
-                Icon(
-                    imageVector =
-                        Icons.Outlined.WarningAmber,
-
-                    contentDescription =
-                        null,
-
-                    modifier =
-                        Modifier.size(
-                            28.dp
-                        )
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.width(
-                            12.dp
-                        )
-                )
-
-
-                Text(
-                    text =
-                        "Emergency",
-
-                    fontSize =
-                        20.sp,
-
-                    fontWeight =
-                        FontWeight.Bold
-                )
-            }
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        16.dp
-                    )
-            )
-
-
-            // -------------------------------------------------
-            // EMERGENCY INBOX (alerts received from contacts)
-            // -------------------------------------------------
-
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // Alerts received from contacts
+            Box {
                 DashboardTile(
                     title = "Emergency inbox",
                     subtitle = "Alerts from people who trust you",
                     icon = Icons.Outlined.NotificationsActive,
-                    modifier = Modifier.fillMaxWidth(),
+                    outline = AmicaTeal,
+                    modifier = Modifier.fillMaxSize(),
                     onClick = onEmergencyInboxClick
                 )
 
@@ -247,264 +129,160 @@ fun DashboardPage(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // -------------------------------------------------
-            // NOTES + MESSAGES
-            // -------------------------------------------------
-
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                horizontalArrangement =
-                    Arrangement.spacedBy(
-                        16.dp
-                    )
-            ) {
-
-                DashboardTile(
-                    title =
-                        "Notes",
-
-                    subtitle =
-                        "Notes and incidents",
-
-                    icon =
-                        Icons.Outlined.EditNote,
-
-                    modifier =
-                        Modifier.weight(
-                            1f
-                        ),
-
-                    onClick =
-                        onNotesClick
-                )
-
-
-                DashboardTile(
-                    title =
-                        "Messages",
-
-                    subtitle =
-                        "Stay connected",
-
-                    icon =
-                        Icons.Outlined.ChatBubbleOutline,
-
-                    modifier =
-                        Modifier.weight(
-                            1f
-                        ),
-
-                    onClick =
-                        onMessagesClick
-                )
-            }
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        16.dp
-                    )
+            DashboardTile(
+                title = "Notes",
+                subtitle = "Notes and incidents",
+                icon = Icons.Outlined.EditNote,
+                outline = AmicaTeal,
+                onClick = onNotesClick
             )
-
-
-            // -------------------------------------------------
-            // CONTACTS + RESOURCES
-            // -------------------------------------------------
-
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                horizontalArrangement =
-                    Arrangement.spacedBy(
-                        16.dp
-                    )
-            ) {
-
-                DashboardTile(
-                    title =
-                        "Contacts",
-
-                    subtitle =
-                        "Your trusted people",
-
-                    icon =
-                        Icons.Outlined.PeopleOutline,
-
-                    modifier =
-                        Modifier.weight(
-                            1f
-                        ),
-
-                    onClick =
-                        onContactsClick
-                )
-
-
-                DashboardTile(
-                    title =
-                        "Resources",
-
-                    subtitle =
-                        "Find local support",
-
-                    icon =
-                        Icons.Outlined.MenuBook,
-
-                    modifier =
-                        Modifier.weight(
-                            1f
-                        ),
-
-                    onClick =
-                        onResourcesClick
-                )
-            }
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        16.dp
-                    )
-            )
-
-
-            // -------------------------------------------------
-            // DOCUMENTS + SETTINGS
-            // -------------------------------------------------
-
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                horizontalArrangement =
-                    Arrangement.spacedBy(
-                        16.dp
-                    )
-            ) {
-
-                DashboardTile(
-                    title =
-                        "Documents",
-
-                    subtitle =
-                        "Files and sharing",
-
-                    icon =
-                        Icons.Outlined.FolderOpen,
-
-                    modifier =
-                        Modifier.weight(
-                            1f
-                        ),
-
-                    onClick =
-                        onDocumentsClick
-                )
-
-
-                DashboardTile(
-                    title =
-                        "Settings",
-
-                    subtitle =
-                        "Manage settings",
-
-                    icon =
-                        Icons.Outlined.Settings,
-
-                    modifier =
-                        Modifier.weight(
-                            1f
-                        ),
-
-                    onClick =
-                        onSettingsClick
-                )
-            }
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        16.dp
-                    )
-            )
-
-
-            // -------------------------------------------------
-            // LOCATION SHARING
-            // -------------------------------------------------
 
             DashboardTile(
-                title =
-                    "Location Sharing",
-
-                subtitle =
-                    "Choose who can see your location",
-
-                icon =
-                    Icons.Outlined.PeopleOutline,
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                onClick =
-                    onLocationSharingClick
+                title = "Messages",
+                subtitle = "Stay connected",
+                icon = Icons.Outlined.ChatBubbleOutline,
+                outline = AmicaTeal,
+                onClick = onMessagesClick
             )
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        16.dp
-                    )
-            )
-
-
-            // -------------------------------------------------
-            // INCOMING LOCATION SHARES
-            // -------------------------------------------------
 
             DashboardTile(
-                title =
-                    "Incoming Locations",
-
-                subtitle =
-                    "View locations shared with you",
-
-                icon =
-                    Icons.Filled.LocationOn,
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                onClick =
-                    onIncomingLocationSharingClick
+                title = "Contacts",
+                subtitle = "Your trusted people",
+                icon = Icons.Outlined.PeopleOutline,
+                outline = AmicaTeal,
+                onClick = onContactsClick
             )
 
+            DashboardTile(
+                title = "Resources",
+                subtitle = "Find local support",
+                icon = Icons.Outlined.MenuBook,
+                outline = AmicaTeal,
+                onClick = onResourcesClick
+            )
 
+            DashboardTile(
+                title = "Documents",
+                subtitle = "Files and sharing",
+                icon = Icons.Outlined.FolderOpen,
+                outline = AmicaTeal,
+                onClick = onDocumentsClick
+            )
 
+            DashboardTile(
+                title = "Location",
+                subtitle = "Share or view locations",
+                icon = Icons.Filled.LocationOn,
+                outline = AmicaTeal,
+                onClick = onLocationClick
+            )
 
-
-
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(
-                        24.dp
-                    )
+            // Always last
+            DashboardTile(
+                title = "Settings",
+                subtitle = "Manage settings",
+                icon = Icons.Outlined.Settings,
+                outline = AmicaTeal,
+                onClick = onSettingsClick
             )
         }
     }
 }
+
+
+// ---------------------------------------------------------
+// HEADER
+// ---------------------------------------------------------
+
+@Composable
+private fun DashboardHeader(displayName: String) {
+
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+
+    // Keeps the greeting and date right while the dashboard stays open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            delay(30_000L)
+        }
+    }
+
+    DashboardHeaderContent(
+        title = DashboardGreeting.title(now.hour, displayName),
+        date = DashboardGreeting.dateLine(now.toLocalDate())
+    )
+}
+
+
+@Composable
+private fun DashboardHeaderContent(
+    title: String,
+    date: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            AmicaTitle(title)
+            Spacer(Modifier.height(4.dp))
+            AmicaSubtitle(date)
+        }
+
+        Image(
+            painter = painterResource(R.drawable.amica_icon),
+            contentDescription = null,
+            modifier = Modifier
+                .padding(start = 16.dp)
+                .size(48.dp)
+        )
+    }
+}
+
+
+// ---------------------------------------------------------
+// TILES
+// ---------------------------------------------------------
+
+/** Two columns where every tile is as tall as the tallest one needs to be. */
+@Composable
+private fun UniformTileGrid(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier.fillMaxWidth()
+    ) { measurables, constraints ->
+
+        val columns = 2
+        val gap = TileSpacing.roundToPx()
+        val tileWidth = (constraints.maxWidth - gap * (columns - 1)) / columns
+        val tileHeight = measurables.maxOfOrNull { it.maxIntrinsicHeight(tileWidth) } ?: 0
+        val rows = (measurables.size + columns - 1) / columns
+
+        val tiles = measurables.map {
+            it.measure(Constraints.fixed(tileWidth, tileHeight))
+        }
+
+        layout(
+            width = constraints.maxWidth,
+            height = rows * tileHeight + gap * (rows - 1).coerceAtLeast(0)
+        ) {
+            tiles.forEachIndexed { index, tile ->
+                tile.placeRelative(
+                    x = (index % columns) * (tileWidth + gap),
+                    y = (index / columns) * (tileHeight + gap)
+                )
+            }
+        }
+    }
+}
+
+
+private val TileSpacing = 16.dp
 
 
 @Composable
@@ -513,127 +291,27 @@ internal fun DashboardTile(
     subtitle: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    outline: Color? = null,
     onClick: () -> Unit
 ) {
-
-    Card(
-        onClick =
-            onClick,
-
-        modifier =
-            modifier,
-
-        shape =
-            RoundedCornerShape(
-                20.dp
+    AmicaCard(
+        onClick = onClick,
+        // Drawn over the card's edge, so the pressed and focused fill still shows.
+        modifier = modifier
+            .heightIn(min = 172.dp)
+            .then(
+                if (outline != null) {
+                    Modifier.border(1.dp, outline, AmicaShapes.Card)
+                } else {
+                    Modifier
+                }
             ),
-
-        colors =
-            CardDefaults
-                .cardColors(
-
-                    containerColor =
-                        MaterialTheme
-                            .colorScheme
-                            .surfaceVariant,
-
-                    contentColor =
-                        MaterialTheme
-                            .colorScheme
-                            .onSurface
-                )
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(
-                    min = 172.dp
-                )
-                .padding(
-                    16.dp
-                ),
-
-            verticalArrangement =
-                Arrangement.spacedBy(
-                    12.dp
-                )
-        ) {
-
-            Surface(
-                shape =
-                    RoundedCornerShape(
-                        14.dp
-                    ),
-
-                color =
-                    MaterialTheme
-                        .colorScheme
-                        .primaryContainer,
-
-                contentColor =
-                    MaterialTheme
-                        .colorScheme
-                        .onPrimaryContainer
-            ) {
-
-                Icon(
-                    imageVector =
-                        icon,
-
-                    contentDescription =
-                        null,
-
-                    modifier =
-                        Modifier
-                            .padding(
-                                10.dp
-                            )
-                            .size(
-                                26.dp
-                            )
-                )
-            }
-
-
-            Column {
-
-                Text(
-                    text =
-                        title,
-
-                    fontSize =
-                        16.sp,
-
-                    fontWeight =
-                        FontWeight.SemiBold
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(
-                            4.dp
-                        )
-                )
-
-
-                Text(
-                    text =
-                        subtitle,
-
-                    style =
-                        MaterialTheme
-                            .typography
-                            .bodySmall,
-
-                    color =
-                        MaterialTheme
-                            .colorScheme
-                            .onSurfaceVariant
-                )
-            }
-        }
+        AmicaIconBlock(icon)
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = AmicaText.CardTitle)
+        Text(subtitle, style = AmicaText.CardBody)
     }
 }
 
@@ -641,7 +319,8 @@ internal fun DashboardTile(
 @Preview(
     showBackground = true,
     widthDp = 412,
-    heightDp = 892
+    heightDp = 1100,
+    name = "Dashboard"
 )
 @Composable
 fun DashboardPagePreview() {
@@ -649,27 +328,45 @@ fun DashboardPagePreview() {
     AndroidAppTheme {
 
         DashboardPage(
+            exitButtonViewModel = remember { ExitButtonViewModel() }
+        )
+    }
+}
 
-            exitButtonViewModel =
-                remember {
-                    ExitButtonViewModel()
-                },
 
-            onSettingsClick = {},
+@Preview(
+    showBackground = true,
+    widthDp = 412,
+    heightDp = 892,
+    name = "Dashboard, named user with unread alerts"
+)
+@Composable
+private fun DashboardPageUnreadPreview() {
 
-            onNotesClick = {},
+    AndroidAppTheme {
 
-            onMessagesClick = {},
+        DashboardPage(
+            exitButtonViewModel = remember { ExitButtonViewModel() },
+            displayName = "Sam",
+            emergencyUnread = 2
+        )
+    }
+}
 
-            onContactsClick = {},
+@Preview(
+    showBackground = true,
+    backgroundColor = 0xFFFFF7F3,
+    widthDp = 412,
+    name = "Dashboard header"
+)
+@Composable
+private fun DashboardHeaderPreview() {
 
-            onResourcesClick = {},
+    AndroidAppTheme {
 
-            onDocumentsClick = {},
-
-            onEmergencyClick = {},
-
-            onQuickExit = {}
+        DashboardHeaderContent(
+            title = "Good afternoon, Alexandra",
+            date = "Wednesday, November 25"
         )
     }
 }

@@ -59,7 +59,9 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         val request: EmergencyPendingRequest,
         val previous: String?,
         var contacts: List<TrustedContact>,
-        var message: String?
+        var message: String?,
+        /** The duress passcode: no buzz, nothing shown, and the duress lead in the texts. */
+        val silent: Boolean = false
     ) {
         var fresh: EmergencyLocationSnapshot? = null
         var lastKnown: EmergencyLocationSnapshot? = null
@@ -82,12 +84,44 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
             TriggerResponse.SHOW_UPDATED -> return showUpdated()
             TriggerResponse.START -> starting = true
         }
+        start(uid, trigger, silent = false)
+    }
+
+    /**
+     * The duress passcode was typed, and the app is opening as for a normal
+     * unlock. Starts the duress session, then sends like the cover does, with
+     * no buzz and nothing shown. During the cooldown, or while the last alert
+     * is still being sent, it only starts the session. So does a repeated
+     * duress unlock while the last duress alert is still on (see [DuressLogic.skipResend]).
+     */
+    fun duressUnlock() {
+        val uid = auth.currentUser?.uid
+        val now = SystemClock.elapsedRealtime()
+        val current = uid?.let { runCatching { EmergencyPendingStore.load(app, it) }.getOrNull() }
+        val last = settings.lastDuress
+        if (last != null && DuressLogic.skipResend(last.elapsedMillis, now, last.requestId, current)) {
+            DuressSession.start(last.hideFromMillis,
+                uid?.let { EmergencyPendingStore.fromSnapshot(it, last.previousSnapshot) }?.requestId, last.previousSnapshot)
+            return
+        }
+        val snapshot = uid?.let { EmergencyPendingStore.snapshot(app, it) }
+        DuressSession.start(System.currentTimeMillis() - CLOCK_MARGIN_MILLIS, current?.requestId, snapshot)
+        if (uid == null) return
+        when (HiddenTriggerLogic.respond(true, busy = starting || open != null,
+            EmergencyDispatcher.isInProgress(app, uid), settings.lastSentElapsedMillis, now)) {
+            TriggerResponse.START -> starting = true
+            else -> return
+        }
+        start(uid, AlertTrigger.DURESS_PASSCODE, silent = true)
+    }
+
+    private fun start(uid: String, trigger: String, silent: Boolean) {
         viewModelScope.launch {
             try {
                 // The cache answers at once and offline; the server refreshes it during the window.
                 val contacts = selectable(uid, loadContacts(uid, Source.CACHE))
                     .ifEmpty { selectable(uid, withTimeoutOrNull(SERVER_WAIT_MILLIS) { loadContacts(uid, Source.DEFAULT) }) }
-                if (contacts.isNotEmpty() && auth.currentUser?.uid == uid) openWindow(uid, trigger, contacts)
+                if (contacts.isNotEmpty() && auth.currentUser?.uid == uid) openWindow(uid, trigger, contacts, silent)
             } finally {
                 starting = false
             }
@@ -97,24 +131,31 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
     private fun selectable(uid: String, contacts: List<TrustedContact>?): List<TrustedContact> =
         EmergencyDispatcher.readyContacts(contacts.orEmpty(), uid)
 
-    private fun openWindow(uid: String, trigger: String, contacts: List<TrustedContact>) {
+    private fun openWindow(uid: String, trigger: String, contacts: List<TrustedContact>, silent: Boolean) {
         val plan = EmergencyDispatcher.planFor(contacts, uid).first
         val request = EmergencyPendingRequest(
             uid = uid, requestId = UUID.randomUUID().toString(), trigger = trigger,
-            contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds
+            contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
+            pressedAtMillis = System.currentTimeMillis()
         )
         val alert = OpenAlert(TriggerWindow(SystemClock.elapsedRealtime()), request,
-            EmergencyPendingStore.snapshot(app, uid), contacts, message = null)
+            EmergencyPendingStore.snapshot(app, uid), contacts, message = null, silent = silent)
         // Saved first, so the alert can still be sent by hand if the app is killed now. If
         // that fails, an older request must not make this one look replaced.
         if (!EmergencyPendingStore.save(app, request)) EmergencyPendingStore.remove(app, uid)
         open = alert
-        vibrateOnce(app)
-        cover = CoverStatus.REFRESHING
+        if (silent) {
+            settings.lastDuress = HiddenTriggerRepository.LastDuress(SystemClock.elapsedRealtime(), request.requestId,
+                DuressSession.hideFromMillis, alert.previous)
+        } else {
+            vibrateOnce(app)
+            cover = CoverStatus.REFRESHING
+        }
         refreshDetails(uid, alert)
         locate(alert)
         viewModelScope.launch {
-            while (open === alert && !alert.window.isDue(SystemClock.elapsedRealtime())) delay(100)
+            // Nobody can undo a duress alert, so it doesn't wait for the window.
+            while (open === alert && !alert.silent && !alert.window.isDue(SystemClock.elapsedRealtime())) delay(100)
             // A little longer for a position, if one is on its way. Still cancellable.
             val graceEnds = SystemClock.elapsedRealtime() + LOCATION_GRACE_MILLIS
             while (open === alert && alert.locating && alert.fresh == null && alert.lastKnown == null &&
@@ -124,7 +165,8 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun cancelWindow() {
-        val alert = open ?: return
+        // Nobody can see a duress alert's window, so nothing could have meant to cancel it.
+        val alert = open?.takeUnless { it.silent } ?: return
         if (!alert.window.cancel()) return
         close(alert)
         EmergencyPendingStore.restore(app, alert.request.uid, alert.previous, replacing = alert.request.requestId)
@@ -139,7 +181,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         val uid = alert.request.uid
         if (auth.currentUser?.uid != uid) {
             EmergencyPendingStore.restore(app, uid, alert.previous, replacing = alert.request.requestId)
-            cover = CoverStatus.IDLE
+            if (!alert.silent) cover = CoverStatus.IDLE
             return
         }
         settings.lastSentElapsedMillis = SystemClock.elapsedRealtime()
@@ -148,14 +190,15 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         val request = alert.request.copy(contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
             location = location, hadLocation = location != null)
         if (!EmergencyPendingStore.save(app, request)) EmergencyPendingStore.remove(app, uid)
+        val message = alert.message?.takeIf { it.isNotBlank() } ?: EmergencyAlertLogic.DEFAULT_MESSAGE
         val text = HiddenTriggerLogic.coverSmsText(
-            message = alert.message?.takeIf { it.isNotBlank() } ?: EmergencyAlertLogic.DEFAULT_MESSAGE,
+            message = if (alert.silent) DuressLogic.smsMessage(message) else message,
             location = location,
             timeText = EmergencyDispatcher.timeText(location),
             recipientCount = EmergencySmsLogic.mergeByPhone(recipients).size
         )
         EmergencyDispatcher.sendUnattended(app, PreparedAlert(request, recipients, text))
-        showUpdated()
+        if (!alert.silent) showUpdated()
     }
 
     private fun showUpdated() {
@@ -170,7 +213,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
 
     /** The spoken cancel phrase. False if there's no hidden alert to stop. */
     fun cancelByVoice(): Boolean {
-        if (open != null) {
+        if (open?.silent == false) {
             cancelWindow()
             return true
         }
@@ -231,5 +274,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         const val SERVER_WAIT_MILLIS = 5_000L
         const val LOCATION_GRACE_MILLIS = 3_000L
         const val UPDATED_MILLIS = 4_000L
+        // Alerts are timed by the server; a phone clock a little off mustn't show one sent during the session.
+        const val CLOCK_MARGIN_MILLIS = 5 * 60_000L
     }
 }

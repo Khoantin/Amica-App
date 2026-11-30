@@ -136,6 +136,7 @@ object CheckInTimerStore {
         put("textsDone", timer.textsDone)
         put("textsStarted", timer.textsStarted)
         put("adopted", timer.adopted)
+        put("duress", timer.duress)
     }
 
     private fun fromJson(json: JSONObject): LocalTimer {
@@ -164,7 +165,8 @@ object CheckInTimerStore {
             remindersShown = json.getInt("remindersShown"),
             textsDone = json.getBoolean("textsDone"),
             textsStarted = json.getBoolean("textsStarted"),
-            adopted = json.getBoolean("adopted")
+            adopted = json.getBoolean("adopted"),
+            duress = json.optBoolean("duress", false)
         )
     }
 }

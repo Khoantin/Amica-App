@@ -8,6 +8,7 @@ const {pushToRecipients} = require("./emergencyPush");
 function cancellable(event) {
   const trigger = event.get("triggerType");
   return trigger === "emergency_button" || trigger === "cover_gesture" || trigger === "check_in_timer" ||
+    trigger === "duress_passcode" ||
     (trigger === "voice_duress" && Array.isArray(event.get("selectedContactIds")));
 }
 

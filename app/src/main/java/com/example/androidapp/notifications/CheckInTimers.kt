@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.example.androidapp.data.CheckInTimerRepository
 import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.pages.locationsharing.LiveShares
 import com.example.androidapp.data.EmergencyAlertRepository
 import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencyLocationFix
@@ -345,16 +346,20 @@ object CheckInTimers {
     /**
      * "I'm safe". Saved here first, which stops this phone's texts at once. If
      * the server can't be reached, it's sent as soon as there's a connection.
+     *
+     * [duress] (during a duress session): the server fires the alert at once
+     * instead, and an alert that already went out stays. This phone sends no
+     * timer texts: the duress alert has already texted.
      */
-    suspend fun checkIn(context: Context, timer: LocalTimer): CheckInResult {
+    suspend fun checkIn(context: Context, timer: LocalTimer, duress: Boolean = false): CheckInResult {
         val app = context.applicationContext
         // Even if it can't be saved, it stops the texts while the app runs, and the server may take it.
-        CheckInTimerStore.save(app, timer.copy(checkedIn = true, cancelIfFired = true))
+        CheckInTimerStore.save(app, timer.copy(checkedIn = true, cancelIfFired = !duress, duress = timer.duress || duress))
         schedule(app)
         // Set before asking, so it survives the app being closed while it waits.
         scheduleConfirm(app)
         return try {
-            finish(app, timer.timerId, repository.checkIn(timer.uid, timer.timerId).timer)
+            finish(app, timer.timerId, repository.checkIn(timer.uid, timer.timerId, duress).timer)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             if (e.isTimerGone()) {
@@ -383,7 +388,7 @@ object CheckInTimers {
         val timer = CheckInTimerStore.load(app)?.takeIf { it.checkedIn } ?: return true
         if (timer.uid != uid || CheckInTimerLogic.expired(timer, CheckInTimerStore.now(app, timer))) return true
         return try {
-            val server = repository.checkIn(timer.uid, timer.timerId).timer
+            val server = repository.checkIn(timer.uid, timer.timerId, timer.duress).timer
             val eventId = server.eventId
             if (timer.cancelIfFired && server.state == CheckInState.FIRED && eventId != null) {
                 // The user already said they're safe, so the alert that went out meanwhile is cancelled.
@@ -456,6 +461,18 @@ class CheckInAlarmReceiver : BroadcastReceiver() {
  */
 class CheckInBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            // A live share running before the restart or update has stopped: end it.
+            val app = context.applicationContext
+            val pending = goAsync()
+            CheckInTimers.launch {
+                try {
+                    LiveShares.reconcile(app)
+                } finally {
+                    pending.finish()
+                }
+            }
+        }
         if (intent.action != Intent.ACTION_TIME_CHANGED) {
             // The alarms themselves ask the server; nothing here needs a connection.
             CheckInTimers.schedule(context)

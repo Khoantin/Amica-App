@@ -8,11 +8,12 @@ object AlertTrigger {
     const val BUTTON = "emergency_button"
     const val COVER_GESTURE = "cover_gesture"
     const val VOICE_DURESS = "voice_duress"
+    const val DURESS_PASSCODE = "duress_passcode"
 
     /** Set only by the server: sendEmergencyInAppAlert refuses it. */
     const val CHECK_IN = "check_in_timer"
 
-    /** What the spoken cancel phrase may stop. A check-in alert is cancelled only after unlocking. */
+    /** What the spoken cancel phrase may stop. Check-in and duress passcode alerts are cancelled only after unlocking. */
     fun isHidden(trigger: String): Boolean = trigger == COVER_GESTURE || trigger == VOICE_DURESS
 }
 
@@ -82,6 +83,9 @@ class AlertsInProgress {
     fun cancel(requestId: String) {
         running.removeAll { it.requestId == requestId }
     }
+
+    /** A call or retry for [requestId] is under way, however long ago it started. */
+    fun isRunning(requestId: String): Boolean = running.any { it.requestId == requestId }
 
     /** The rule that keeps retries going: [saved], the account's request on disk, isn't another one or confirmed. */
     fun isBlocking(uid: String, saved: EmergencyPendingRequest?, nowMillis: Long): Boolean = running.any {

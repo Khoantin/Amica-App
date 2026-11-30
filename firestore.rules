@@ -303,6 +303,40 @@ service cloud.firestore {
         allow read, create, update, delete:
         if isOwner(uid);
       }
+
+      // -------------------------------------------------------
+      // MESSAGING PREFERENCES (archive / delete for me)
+      // One doc per conversation, private to the owner. The other
+      // participant never sees whether a chat was archived or deleted.
+      // clearedAt hides older messages on the owner's side only;
+      // the messages themselves stay immutable.
+      // -------------------------------------------------------
+
+      match /messagingPrefs/{conversationId} {
+
+        function validPrefs() {
+          return conversationId.size() <= 128
+          && request.resource.data.keys().hasOnly(['archived', 'clearedAt', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.get('archived', false) is bool;
+        }
+
+        allow read, delete: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+        && validPrefs()
+        && (
+          !('clearedAt' in request.resource.data)
+          || request.resource.data.clearedAt == request.time
+        );
+
+        allow update: if isOwner(uid)
+        && validPrefs()
+        && (
+          !('clearedAt' in request.resource.data.diff(resource.data).affectedKeys())
+          || request.resource.data.clearedAt == request.time
+        );
+      }
     }
 
 
@@ -310,51 +344,78 @@ service cloud.firestore {
     // LIVE LOCATION SHARES
     // ---------------------------------------------------------
 
+    // One doc per sharer, which exists only while sharing. Only the
+    // startLocationShare function creates it, so the server picks the
+    // recipients and the times. The owner's phone writes positions and can
+    // add time; stopping deletes it; the sweep deletes expired and quiet ones.
     match /locationShares/{ownerUid} {
 
-      // Sender OR an explicitly linked recipient can read.
-      allow read:
-      if signedIn()
-      && (
-        request.auth.uid == ownerUid
-        ||
-        request.auth.uid in resource.data.recipientIds
-      );
+      function shareChanges() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
 
-      // Only the sender can create their own share.
-      allow create:
-      if signedIn()
-      && request.auth.uid == ownerUid
-      && request.resource.data.ownerId == ownerUid
-      && request.resource.data.keys().hasOnly([
-        'ownerId',
-        'ownerDisplayName',
-        'selectedContactIds',
-        'recipientIds',
-        'latitude',
-        'longitude',
-        'active',
-        'startedAt',
-        'updatedAt'
-      ]);
+      function notExpired() {
+        return resource.data.get('expiresAt', null) == null
+          || request.time < resource.data.expiresAt;
+      }
 
-      // Only the sender can update.
-      // ownerId must never be changed.
-      // (Fixed: this previously held the emergencyEvents cancel rule.)
-      allow update:
-      if signedIn()
-      && request.auth.uid == ownerUid
-      && request.resource.data.ownerId == ownerUid
-      && resource.data.ownerId == ownerUid
-      && !request.resource.data
-        .diff(resource.data)
-        .affectedKeys()
-        .hasAny(['ownerId']);
+      function optionalNumber(data, key, low, high) {
+        return data.get(key, null) == null
+          || (data[key] is number && data[key] >= low && data[key] <= high);
+      }
 
-      // Only the sender can delete.
-      allow delete:
-      if signedIn()
-      && request.auth.uid == ownerUid;
+      // A new position. Repeating the shareId binds it to this share: a
+      // write from an earlier share changes shareId and is refused.
+      function isPositionUpdate() {
+        let data = request.resource.data;
+        return shareChanges().hasOnly([
+            'lat', 'lng', 'accuracyM', 'speedMps', 'bearingDeg', 'fixAt',
+            'updatedAt', 'batteryPct', 'charging', 'batteryLow', 'trail'
+          ])
+          && data.updatedAt == request.time
+          && notExpired()
+          && data.lat is number && data.lat >= -90 && data.lat <= 90
+          && data.lng is number && data.lng >= -180 && data.lng <= 180
+          && data.accuracyM is number && data.accuracyM >= 0 && data.accuracyM <= 100000
+          && optionalNumber(data, 'speedMps', 0, 150)
+          && optionalNumber(data, 'bearingDeg', 0, 360)
+          && data.fixAt is timestamp
+          && data.fixAt <= request.time + duration.value(1, 'm')
+          && (data.get('batteryPct', null) == null
+            || (data.batteryPct is int && data.batteryPct >= 0 && data.batteryPct <= 100))
+          && data.charging is bool
+          && data.batteryLow is bool
+          && data.trail is list
+          && data.trail.size() <= 100;
+      }
+
+      // Add time: later than now, at most 4 hours ahead, before it ends.
+      function isAddTime() {
+        let data = request.resource.data;
+        return shareChanges().hasOnly(['expiresAt', 'updatedAt'])
+          && data.updatedAt == request.time
+          && resource.data.get('expiresAt', null) != null
+          && notExpired()
+          && data.expiresAt is timestamp
+          && data.expiresAt > resource.data.expiresAt
+          && data.expiresAt <= request.time + duration.value(4, 'h');
+      }
+
+      // The sharer, or someone they shared with. Not admins.
+      allow read: if signedIn()
+        && (request.auth.uid == ownerUid
+          || request.auth.uid in resource.data.recipientIds);
+
+      allow create: if false;
+
+      allow update: if signedIn()
+        && request.auth.uid == ownerUid
+        && resource.data.ownerId == ownerUid
+        && (isPositionUpdate() || isAddTime());
+
+      // Stopping deletes everything.
+      allow delete: if signedIn()
+        && request.auth.uid == ownerUid;
     }
 
     // ---------------------------------------------------------

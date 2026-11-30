@@ -9,6 +9,26 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.androidapp.notifications.WeatherNotifications
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.example.androidapp.ui.theme.AmicaTeal
+import com.example.androidapp.ui.theme.AmicaCream
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
+import com.example.androidapp.data.EmergencySetupRules
+import com.example.androidapp.connectivity.Connectivity
 import com.example.androidapp.data.ContactLinkRepository
 import com.example.androidapp.data.toContactLinkMessage
 import com.example.androidapp.data.isLinkNeedsVerification
@@ -27,6 +49,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.androidapp.data.EmergencyDispatcher
 import com.example.androidapp.data.EmergencySmsSender
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaTheme
+import com.example.androidapp.ui.components.AmicaTopBar
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.pages.contacts.ContactLinkSection
@@ -34,6 +62,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmergencySetupScreen(
     onBack: () -> Unit,
@@ -65,11 +94,19 @@ fun EmergencySetupScreen(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var savedNote by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     var generation by remember { mutableStateOf(0) }
     var activeUid by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
     var needsVerification by remember { mutableStateOf(false) }
+    var contactsExpanded by remember { mutableStateOf(false) }
+    var messageExpanded by remember { mutableStateOf(false) }
+    var receivingExpanded by remember { mutableStateOf(false) }
+    var notificationsExpanded by remember { mutableStateOf(false) }
+    var gestureExpanded by remember { mutableStateOf(false) }
+    var voiceExpanded by remember { mutableStateOf(false) }
+    var duressExpanded by remember { mutableStateOf(false) }
 
     val dirty =
         loaded && (selectedIds != savedIds || message != savedMessage)
@@ -108,7 +145,7 @@ fun EmergencySetupScreen(
             saving = false
             result.onSuccess {
                 contacts = contacts.map { if (it.id == contactId) it.copy(emergencySmsRecipient = enabled) else it }
-                notice = "Contact SMS preference saved."
+                notice = EmergencySetupRules.savedNotice("Contact SMS preference saved.", Connectivity.state.value.internet)
             }.onFailure {
                 error = (it as? IllegalStateException)?.message
                     ?: "Could not confirm the SMS preference. Reopen this screen to check before retrying."
@@ -214,6 +251,7 @@ fun EmergencySetupScreen(
             saving = false
             error = null
             notice = null
+            savedNote = null
             showDiscard = false
             needsVerification = false
             loading = uid != null
@@ -234,9 +272,11 @@ fun EmergencySetupScreen(
                                     .document(uid)
                                     .collection("emergencySettings")
                                     .document("preset")
-                                    .get(Source.SERVER)
+                                    // The phone's copy when offline: setup and Prepare alert must work without internet.
+                                    .get(Source.DEFAULT)
                                     .addOnSuccessListener { settings ->
                                         if (isCurrent()) {
+                                            savedNote = EmergencySetupRules.loadedNote(settings.metadata.isFromCache)
                                             contacts = loadedContacts.sortedBy {
                                                 it.name.lowercase()
                                             }
@@ -267,6 +307,7 @@ fun EmergencySetupScreen(
                                         if (isCurrent()) {
                                             loading = false
                                             error =
+                                                // Only when this phone has no copy at all.
                                                 "Unable to load emergency settings. Check your connection and retry."
                                         }
                                     }
@@ -376,61 +417,49 @@ fun EmergencySetupScreen(
         )
     }
 
+    AmicaTheme {
+    Surface(modifier = Modifier.fillMaxSize(), color = AmicaCream) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = AmicaDimens.ScreenGutter),
+        verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)
     ) {
-        TextButton(
-            onClick = { requestBack() },
-            enabled = !saving
-        ) {
-            Text("Back")
+        AmicaTopBar(title = "Safety settings", onBack = { requestBack() }, backEnabled = !saving)
+        Surface(color = AmicaTeal, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Your safety, your way.", style = AmicaText.Section, color = Color.White)
+                    Text("Prepare contacts and discreet tools for when you need them.", style = AmicaText.Body, color = Color.White)
+                }
+            }
         }
 
-        Text(
-            text = "Emergency setup",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Text("Choose trusted contacts and prepare your help message.")
+        OfflineBanner("emergencySetup")
+        savedNote?.let { Text(it, style = AmicaText.Caption) }
 
         VerifyEmailCard(
             forceShow = needsVerification,
             onVerified = { needsVerification = false }
         )
 
-        OutlinedButton(
-            onClick = onOpenInbox,
-            enabled = !saving && !dirty,
-            modifier = Modifier.fillMaxWidth()
+        Text("Emergency shortcuts", style = AmicaText.Section)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text("Open emergency inbox")
-        }
-
-        OutlinedButton(
-            onClick = onOpenSend,
-            enabled = loaded && !saving && !dirty,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Prepare in-app alert")
-        }
-
-        OutlinedButton(
-            onClick = onOpenTimer,
-            enabled = !saving && !dirty,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Check-in timer")
+            TextButton(onClick = onOpenSend, enabled = loaded && !saving && !dirty) { Text("Prepare alert") }
+            TextButton(onClick = onOpenTimer, enabled = !saving && !dirty) { Text("Check-in timer") }
+            TextButton(onClick = onOpenInbox, enabled = !saving && !dirty) { Text("Emergency inbox") }
         }
 
         if (dirty) {
             Text(
-                text = "Save your changes before opening the inbox.",
+                text = "Save your contact and message changes before opening another screen.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -458,117 +487,13 @@ fun EmergencySetupScreen(
         }
 
         if (loaded) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Receive in-app emergency alerts",
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        Switch(
-                            checked = receiveInApp,
-                            enabled = !saving,
-                            onCheckedChange = { enabled ->
-                                val uid = activeUid
-
-                                if (
-                                    uid == null ||
-                                    auth.currentUser?.uid != uid
-                                ) {
-                                    error = "Please sign in again."
-                                } else {
-                                    val requestGeneration = generation
-
-                                    saving = true
-                                    error = null
-                                    notice = null
-
-                                    repository.setReceiveEmergencyInApp(
-                                        uid = uid,
-                                        enabled = enabled
-                                    ) { result ->
-                                        if (
-                                            generation == requestGeneration &&
-                                            auth.currentUser?.uid == uid
-                                        ) {
-                                            saving = false
-
-                                            result.onSuccess {
-                                                receiveInApp = enabled
-                                                notice =
-                                                    "Receiving preference saved."
-                                            }
-
-                                            result.onFailure {
-                                                error =
-                                                    "Could not confirm the receiving preference. Reopen this screen to check before retrying."
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-
-                    Text(
-                        text = "Allow other users who have you linked as an emergency contact to send you emergency alerts. You get a discreet notification that looks like a weather update.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+            Text("Alert preferences", style = AmicaText.Section)
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SafetySettingsRow(Icons.Outlined.People, "Emergency contacts", "${selectedIds.size} selected · delivery preferences", contactsExpanded) {
+                contactsExpanded = !contactsExpanded
             }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Alert notifications",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-
-                    Text(
-                        text = "Get a notification when someone sends you an emergency alert. " +
-                                "To keep the app disguised, it always reads \"WeatherNow: New weather update\" " +
-                                "and is hidden on the lock screen. Open the app and unlock it to see the alert.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                    when {
-                        notificationsAllowed -> Text("Notifications are on.")
-
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsDenied ->
-                            Button(
-                                onClick = {
-                                    externalInteraction(true)
-                                    try {
-                                        notificationPermissionLauncher.launch(
-                                            Manifest.permission.POST_NOTIFICATIONS
-                                        )
-                                    } catch (_: Exception) {
-                                        externalInteraction(false)
-                                        notificationsDenied = true
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("Allow notifications")
-                            }
-
-                        else -> Text(
-                            text = "Notifications are off for this app. Turn them on in your phone's settings to be notified of alerts.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
+            if (contactsExpanded) {
             Text(
                 text = "Save contact selections and message changes before changing a contact's delivery switch. Delivery switches save immediately.",
                 style = MaterialTheme.typography.bodySmall
@@ -606,14 +531,22 @@ fun EmergencySetupScreen(
                                 }
                             )
 
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(contact.name.trim().firstOrNull()?.uppercase() ?: "?", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 contact.name.ifBlank {
                                     "Unnamed contact"
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                style = AmicaText.CardTitle
                             )
                         }
 
+                        Text("Delivery preferences · saved immediately", style = AmicaText.Label)
                         ContactLinkSection(
                             linked = !contact.linkedUserId.isNullOrBlank(),
                             enabled = !saving,
@@ -681,7 +614,7 @@ fun EmergencySetupScreen(
                                                     }
 
                                                     notice =
-                                                        "Contact delivery preference saved."
+                                                        EmergencySetupRules.savedNotice("Contact delivery preference saved.", Connectivity.state.value.internet)
                                                 }
 
                                                 result.onFailure {
@@ -740,24 +673,20 @@ fun EmergencySetupScreen(
                 ) { Text("Allow SMS") }
             }
 
-            activeUid?.let { uid ->
-                HiddenTriggerCard(
-                    uid = uid,
-                    hasReadyContact = contacts.any {
-                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
-                    }
-                )
-                VoicePhraseCard(uid)
             }
-
-            Text("${selectedIds.size} contact(s) selected")
+            HorizontalDivider()
+            SafetySettingsRow(Icons.Outlined.EditNote, "Emergency message", "Your saved help message", messageExpanded) {
+                messageExpanded = !messageExpanded
+            }
+            Text("${selectedIds.size} contact(s) selected · Save settings to apply changes.", style = AmicaText.Caption)
+            if (messageExpanded) {
 
             Text(
                 text = "Deselecting a contact also turns off their emergency delivery preferences when you save. Selecting them again does not automatically re-enable those preferences.",
                 style = MaterialTheme.typography.bodySmall
             )
 
-            OutlinedTextField(
+            AmicaTextField(
                 value = message,
                 onValueChange = {
                     if (it.length <= 1000) {
@@ -767,16 +696,19 @@ fun EmergencySetupScreen(
                     }
                 },
                 enabled = !saving,
-                label = { Text("Help message") },
-                supportingText = {
-                    Text("${message.length}/1000")
-                },
-                modifier = Modifier.fillMaxWidth(),
+                label = "Help message",
+                supportingText = "${message.length}/1000 · Save settings to apply changes.",
+                singleLine = false,
                 minLines = 3
             )
+            }
+            Spacer(Modifier.height(8.dp))
+            }
+            }
 
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AmicaTeal, contentColor = Color.White),
                 enabled = !saving && message.isNotBlank(),
                 onClick = {
                     val uid = activeUid
@@ -828,7 +760,7 @@ fun EmergencySetupScreen(
                                         )
                                     }
 
-                                    notice = "Emergency settings saved."
+                                    notice = EmergencySetupRules.savedNotice("Emergency settings saved.", Connectivity.state.value.internet)
                                 }
 
                                 result.onFailure {
@@ -852,9 +784,211 @@ fun EmergencySetupScreen(
             notice?.let {
                 Text(it)
             }
+            Text("Receiving alerts", style = AmicaText.Section)
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+            SafetySettingsRow(Icons.Outlined.NotificationsActive, "Incoming alerts", "Allow linked contacts to alert you", receivingExpanded) {
+                receivingExpanded = !receivingExpanded
+            }
+            if (receivingExpanded) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Receive in-app emergency alerts",
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Switch(
+                            checked = receiveInApp,
+                            enabled = !saving,
+                            onCheckedChange = { enabled ->
+                                val uid = activeUid
+
+                                if (
+                                    uid == null ||
+                                    auth.currentUser?.uid != uid
+                                ) {
+                                    error = "Please sign in again."
+                                } else {
+                                    val requestGeneration = generation
+
+                                    saving = true
+                                    error = null
+                                    notice = null
+
+                                    repository.setReceiveEmergencyInApp(
+                                        uid = uid,
+                                        enabled = enabled
+                                    ) { result ->
+                                        if (
+                                            generation == requestGeneration &&
+                                            auth.currentUser?.uid == uid
+                                        ) {
+                                            saving = false
+
+                                            result.onSuccess {
+                                                receiveInApp = enabled
+                                                notice =
+                                                    EmergencySetupRules.savedNotice("Receiving preference saved.", Connectivity.state.value.internet)
+                                            }
+
+                                            result.onFailure {
+                                                error =
+                                                    "Could not confirm the receiving preference. Reopen this screen to check before retrying."
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    Text(
+                        text = "Allow other users who have you linked as an emergency contact to send you emergency alerts. You get a discreet notification that looks like a weather update.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            }
+            HorizontalDivider()
+            SafetySettingsRow(Icons.Outlined.Notifications, "Notifications", "Discreet weather-style notifications", notificationsExpanded) {
+                notificationsExpanded = !notificationsExpanded
+            }
+            if (notificationsExpanded) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Alert notifications",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        text = "Get a notification when someone sends you an emergency alert. " +
+                                "To keep the app disguised, it always reads \"WeatherNow: New weather update\" " +
+                                "and is hidden on the lock screen. Open the app and unlock it to see the alert.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    when {
+                        notificationsAllowed -> Text("Notifications are on.")
+
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsDenied ->
+                            Button(
+                                onClick = {
+                                    externalInteraction(true)
+                                    try {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    } catch (_: Exception) {
+                                        externalInteraction(false)
+                                        notificationsDenied = true
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Allow notifications")
+                            }
+
+                        else -> Text(
+                            text = "Notifications are off for this app. Turn them on in your phone's settings to be notified of alerts.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            }
+            }
+            }
+            Text("Discreet safety tools", style = AmicaText.Section)
+            activeUid?.let { uid ->
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                SafetySettingsRow(Icons.Outlined.TouchApp, "Hidden gesture", "Activate from the weather cover", gestureExpanded) { gestureExpanded = !gestureExpanded }
+                RetainedDisclosure(gestureExpanded) {
+                HiddenTriggerCard(
+                    uid = uid,
+                    hasReadyContact = contacts.any {
+                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
+                    }
+                )
+                }
+                HorizontalDivider()
+                SafetySettingsRow(Icons.Outlined.Mic, "Voice trigger", "Use a phrase from the weather cover", voiceExpanded) { voiceExpanded = !voiceExpanded }
+                RetainedDisclosure(voiceExpanded) { VoicePhraseCard(uid) }
+                HorizontalDivider()
+                SafetySettingsRow(Icons.Outlined.Lock, "Duress passcode", "A discreet unlock option", duressExpanded) { duressExpanded = !duressExpanded }
+                RetainedDisclosure(duressExpanded) {
+                DuressPasscodeCard(
+                    readyContactCount = contacts.count {
+                        it.emergencyContact && EmergencyDispatcher.channelsOf(it, uid).selectable
+                    }
+                )
+                }
+                }
+                }
+            }
+
+
         }
 
         // Leave room for the existing global Quick Exit button.
-        Spacer(modifier = Modifier.height(80.dp))
+        Spacer(modifier = Modifier.height(AmicaDimens.QuickExitClearance))
     }
+    }
+    }
+}
+
+@Composable
+private fun SafetySettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 64.dp).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Icon(icon, contentDescription = null, tint = AmicaTeal, modifier = Modifier.padding(10.dp).size(24.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = AmicaText.CardTitle)
+                Text(subtitle, style = AmicaText.CardBody)
+            }
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = AmicaTeal)
+        }
+    }
+}
+
+/** Keep the tool composed while hidden, so an active practice or recognition session is not cancelled. */
+@Composable
+private fun RetainedDisclosure(expanded: Boolean, content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().layout { measurable, constraints ->
+            val child = measurable.measure(constraints.copy(minHeight = 0))
+            layout(child.width, if (expanded) child.height else 0) {
+                if (expanded) child.placeRelative(0, 0)
+            }
+        }
+    ) { content() }
 }

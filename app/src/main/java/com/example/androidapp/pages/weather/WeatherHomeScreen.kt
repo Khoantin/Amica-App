@@ -222,15 +222,8 @@ fun WeatherHomeScreen(
         ) {
 
             Text(
-                text =
-                    "⚠ Offline • Showing weather from ${
-                        formatLastUpdated(
-                            currentState
-                                .result
-                                .lastUpdatedMillis,
-                            preferences.city.timeZone
-                        )
-                    }",
+                // Its age, not a clock time: a forecast saved yesterday mustn't look like this morning's.
+                text = offlineUpdatedText(currentState.result.lastUpdatedMillis, System.currentTimeMillis()),
 
                 color =
                     MaterialTheme.colorScheme.onBackground.copy(
@@ -495,10 +488,9 @@ fun WeatherHomeScreen(
                 )
 
 
-                Spacer(
-                    modifier =
-                        Modifier.height(30.dp)
-                )
+                Spacer(Modifier.height(16.dp))
+                WeatherCredits()
+                Spacer(Modifier.height(30.dp))
             }
         }
     }
@@ -521,26 +513,15 @@ private fun getWeatherTime(timeZone: String): String {
 }
 
 
-private fun formatLastUpdated(
-    millis: Long,
-    timeZone: String
-): String {
-
-    if (millis == 0L) {
-        return "earlier"
+/** "Offline · Updated 3 h ago". Plain weather-app wording; the cover never says more. */
+internal fun offlineUpdatedText(lastUpdatedMillis: Long, nowMillis: Long): String {
+    if (lastUpdatedMillis <= 0L) return "Offline · Showing the last saved forecast"
+    val minutes = ((nowMillis - lastUpdatedMillis).coerceAtLeast(0L)) / 60_000L
+    val age = when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 48 * 60 -> "${minutes / 60} h ago"
+        else -> "${minutes / (24 * 60)} days ago"
     }
-
-    return Instant
-        .ofEpochMilli(millis)
-        .atZone(
-            ZoneId.of(
-                timeZone
-            )
-        )
-        .format(
-            DateTimeFormatter
-                .ofPattern(
-                    "h:mm a"
-                )
-        )
+    return "Offline · Updated $age"
 }

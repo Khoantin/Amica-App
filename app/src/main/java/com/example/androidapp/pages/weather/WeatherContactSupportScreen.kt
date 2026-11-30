@@ -16,7 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Send
@@ -229,7 +229,7 @@ private fun WeatherContactSupportContent(
 
                 Text(
                     text =
-                        "Having trouble with the app or weather information? Send us a message and our support team will review it.",
+                        "Support messaging is currently unavailable.",
 
                     fontSize = 15.sp,
 
@@ -307,7 +307,7 @@ private fun WeatherContactSupportContent(
                 Column {
 
                     Text(
-                        text = "Support available",
+                        text = "Support",
 
                         fontWeight =
                             FontWeight.SemiBold,
@@ -318,7 +318,7 @@ private fun WeatherContactSupportContent(
 
                     Text(
                         text =
-                            "Typical response time: within 24 hours",
+                            "Messages cannot be sent at this time.",
 
                         fontSize = 13.sp,
 
@@ -637,13 +637,7 @@ private fun WeatherContactSupportContent(
 
                         } else {
 
-                            confirmationMessage =
-                                "Thanks for contacting WeatherNow Support. Your request has been submitted successfully."
-
-                            name = ""
-                            email = ""
-                            subject = ""
-                            message = ""
+                            confirmationMessage = "Support messaging is currently unavailable. Your message has not been sent."
                         }
                     },
 
@@ -730,7 +724,7 @@ private fun WeatherContactSupportContent(
 
                         Icon(
                             imageVector =
-                                Icons.Outlined.CheckCircle,
+                                Icons.Outlined.Info,
 
                             contentDescription =
                                 null,

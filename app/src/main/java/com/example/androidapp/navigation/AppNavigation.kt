@@ -12,6 +12,7 @@ import com.example.androidapp.notifications.CheckInTimers
 import com.example.androidapp.notifications.PendingInboxRequest
 import com.example.androidapp.notifications.PendingTimerRequest
 import com.example.androidapp.notifications.PushRegistration
+import com.example.androidapp.pages.emergency.EmergencyHubScreen
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
 import com.example.androidapp.pages.admin.AdminAccountsPage
@@ -24,6 +25,9 @@ import com.example.androidapp.pages.resources.ResourcesScreen
 import com.example.androidapp.pages.documents.DocumentSharingPage
 import com.example.androidapp.pages.voicesafety.VoiceSafetySettingsScreen
 import com.example.androidapp.security.voice.VoiceSafetyViewModel
+import com.example.androidapp.pages.emergency.DuressSession
+import com.example.androidapp.pages.locationsharing.LiveShares
+import com.example.androidapp.MainActivity
 import androidx.compose.ui.Modifier
 import com.example.androidapp.security.PrivacyInactivityTimer
 import com.example.androidapp.security.trackPrivacyInteraction
@@ -46,8 +50,8 @@ import com.example.androidapp.security.PrivacyLevel
 import com.example.androidapp.pages.weather.WeatherContactSupportScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
 import android.app.Activity
 import android.content.Context
@@ -80,6 +84,7 @@ import com.example.androidapp.pages.accountsetup.DocumentsStep
 import com.example.androidapp.pages.accountsetup.PersonalInformationStep
 import com.example.androidapp.pages.accountsetup.TrustedContactsStep
 import com.example.androidapp.pages.dashboardpage.DashboardPage
+import com.example.androidapp.pages.locationhub.LocationHubScreen
 import com.example.androidapp.pages.incominglocationsharing.IncomingLocationSharingScreen
 import com.example.androidapp.pages.locationsharing.LocationSharingScreen
 import com.example.androidapp.pages.login.LoginScreen
@@ -107,7 +112,10 @@ import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsPage
 import com.example.androidapp.pages.supportlinking.IncomingSupportRequestsViewModel
 import com.example.androidapp.pages.documents.DocumentsPage
 import com.example.androidapp.pages.documents.DocumentsViewModel
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import com.example.androidapp.ui.components.AmicaStatusBarIcons
+import com.example.androidapp.ui.components.AutomaticSystemBars
 import androidx.compose.ui.zIndex
 import com.example.androidapp.pages.quickexit.QuickExitButton
 import androidx.compose.ui.unit.dp
@@ -118,7 +126,6 @@ import com.example.androidapp.pages.staffmessaging.StaffInboxViewModel
 import com.example.androidapp.pages.staffmessaging.StaffThreadPage
 import com.example.androidapp.pages.staffmessaging.StaffThreadViewModel
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
 
 /**
  * Clears the local passcode and settings, removes this phone's push token
@@ -128,12 +135,17 @@ import androidx.compose.material3.Button
  */
 private suspend fun safeSignOut(appContext: Context) {
     try {
+        com.example.androidapp.pages.notes.NotesViewModel.clearLocalNotesCache(appContext)
+        // While the delete is still allowed: recipients see "Sharing ended" at once.
+        LiveShares.endBeforeSignOut(appContext)
         LocalPasswordRepository(appContext).clearPassword()
+        LocalPasswordRepository.clearDuress(appContext)
         appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()
         PushRegistration.unregisterBeforeSignOut()
     } finally {
         CheckInTimers.clear(appContext)
+        DuressSession.end()
         AuthRepository().logout()
     }
 }
@@ -162,6 +174,12 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
         )
 
     val activity = context as ComponentActivity
+
+    AmicaStatusBarIcons(
+        activity = activity,
+        currentRoute = currentRoute,
+        liveRoute = { mainNavController.currentDestination?.route }
+    )
 
     // Activity scope keeps a voice session alive across navigation destinations.
     val voiceSafety: VoiceSafetyViewModel = viewModel(viewModelStoreOwner = activity)
@@ -233,6 +251,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
     val performQuickExit: () -> Unit = {
         inactivityTimer?.setMonitoring(false)
+        // Locked: the next unlock decides again what's shown.
+        DuressSession.end()
 
         // Keep the cover visible even when Disguise is disabled.
         forceWeatherCover = true
@@ -243,6 +263,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
             }
 
             launchSingleTop = true
+        }
+    }
+
+    // The live-location notification: always the cover.
+    val coverRequested by MainActivity.coverRequested.collectAsState()
+    LaunchedEffect(coverRequested) {
+        if (coverRequested) {
+            MainActivity.coverRequested.value = false
+            performQuickExit()
         }
     }
 
@@ -530,7 +559,9 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     signedIn
                                 ) {
 
-                                    "roleHome"
+                                    // Opening the app must still require
+                                    // the private code.
+                                    "passcode"
 
                                 } else if (
                                     signedIn
@@ -563,6 +594,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     if (showWeatherCover) {
                         val coverType = settingsRepo.getCoverAppType()
                         if (coverType == "IDLE_CLICKER") {
+                            AutomaticSystemBars(activity)
                             IdleClickerScreen(
                                 onVoiceCancel = { voiceSafety.cancelDuress() },
                                 onVoiceAccess = {
@@ -644,6 +676,31 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 // LOCATION SHARING
                 // ---------------------------------------------------------
 
+                composable("locationHub") {
+                    LocationHubScreen(
+                        onBackClick = {
+                            if (!mainNavController.popBackStack()) {
+                                mainNavController.navigate("roleHome") {
+                                    popUpTo("locationHub") {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onShareLocationClick = {
+                            mainNavController.navigate("locationSharing") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onSharedWithMeClick = {
+                            mainNavController.navigate("incomingLocationSharing") {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
                 composable("locationSharing") {
                     LocationSharingScreen(
                         onBackClick = {
@@ -691,7 +748,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     WeatherAppViewModel(
                                         LocalPasswordRepository(
                                             appContext
-                                        )
+                                        ),
+                                        LocalPasswordRepository.duress(appContext)
                                     )
                                 }
                             }
@@ -711,7 +769,6 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         isUnlocked,
                         needsPasscode
                     ) {
-
                         val signedIn =
                             AuthRepository().currentUser != null
 
@@ -745,6 +802,13 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     inclusive = true
                                 }
                             }
+                        }
+
+                        // Opens exactly as for the real code. The session starts before the next
+                        // screen is drawn; the alert's work runs in the background after that.
+                        if (isUnlocked) {
+                            if (passcodeViewModel.unlockedWithDuress.value) hiddenTrigger.duressUnlock()
+                            else DuressSession.end()
                         }
                     }
 
@@ -821,7 +885,10 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         mutableStateOf<String?>(null)
                     }
 
-                    LaunchedEffect(Unit) {
+                    // Bumped by "Try again" to re-run the same profile load.
+                    var loadAttempt by remember { mutableStateOf(0) }
+
+                    LaunchedEffect(loadAttempt) {
                         val uid = AuthRepository().currentUser?.uid
 
                         if (uid == null) {
@@ -842,9 +909,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     // Sign-in and every unlock: keep this device's push token current.
                                     PushRegistration.registerCurrentUser()
                                     CheckInTimers.onAppOpen(context)
+                                    // Fresh contacts and settings on this phone, for when it's offline.
+                                    com.example.androidapp.data.EmergencyCacheWarmer.warm(uid)
                                 }
                             }.onFailure {
-                                error = "Could not load your account."
+                                error = "We couldn't load your account. Check your connection and try again."
                             }
                         }
                     }
@@ -872,15 +941,36 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val roleHomeContext = LocalContext.current.applicationContext
                     var signingOut by remember { mutableStateOf(false) }
 
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                    com.example.androidapp.ui.components.AmicaScreen(
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
                     ) {
                         if (error != null) {
                             // Without a way out, a suspended account would stay signed in here.
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(error!!)
-                                Button(
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                com.example.androidapp.ui.components.AmicaTitle("Something went wrong")
+                                Text(
+                                    text = error!!,
+                                    style = com.example.androidapp.ui.components.AmicaText.Subtitle,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                                com.example.androidapp.ui.components.AmicaPrimaryButton(
+                                    text = "Try again",
+                                    onClick = {
+                                        error = null
+                                        profile = null
+                                        loadAttempt++
+                                    },
+                                    enabled = !signingOut,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 24.dp)
+                                )
+                                com.example.androidapp.ui.components.AmicaTextButton(
+                                    text = "Sign out",
                                     onClick = {
                                         signingOut = true
                                         roleHomeScope.launch {
@@ -895,11 +985,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                         }
                                     },
                                     enabled = !signingOut,
-                                    modifier = Modifier.padding(top = 16.dp)
-                                ) { Text("Sign out") }
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
                             }
                         } else {
-                            CircularProgressIndicator()
+                            com.example.androidapp.ui.components.AmicaLoading()
                         }
                     }
                 }
@@ -918,7 +1008,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                         val destination =
                             if (hasPasscode) {
-                                "roleHome"
+                                // Login must still require the private code.
+                                "passcode"
                             } else {
                                 "createPasscode"
                             }
@@ -1031,6 +1122,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val staffBadge: StaffInboxViewModel = viewModel()
                     val adminScope = rememberCoroutineScope()
                     val appContext = LocalContext.current.applicationContext
+                    var adminDisplayName by remember { mutableStateOf("") }
+                    LaunchedEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid ?: return@LaunchedEffect
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { profile ->
+                                if (profile != null) adminDisplayName = profile.displayName
+                            }
+                        }
+                    }
 
                     var signingOut by remember {
                         mutableStateOf(false)
@@ -1043,6 +1143,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     }
 
                     AdminDashboardPage(
+                        displayName = adminDisplayName,
                         state = adminViewModel.state,
                         emergencyState = adminViewModel.emergencyState,
                         onRetryEmergency = {
@@ -1087,9 +1188,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     try {
                                         // Remove this phone's push token while still signed in.
                                         PushRegistration.unregisterBeforeSignOut()
+                                        LiveShares.endBeforeSignOut(appContext)
 
                                         // Match the existing account-settings sign-out.
                                         LocalPasswordRepository(appContext).clearPassword()
+                                        LocalPasswordRepository.clearDuress(appContext)
 
                                         appContext
                                             .getSharedPreferences(
@@ -1294,7 +1397,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                 }
 
                 composable("dashboard") {
-                    var userName by remember {
+                    var displayName by remember {
                         mutableStateOf("")
                     }
 
@@ -1321,11 +1424,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                         UserRepository().getProfile(uid) { result ->
                             result.onSuccess { profile ->
-                                if (
-                                    profile != null &&
-                                    profile.displayName.isNotBlank()
-                                ) {
-                                    userName = profile.displayName
+                                if (profile != null) {
+                                    displayName = profile.displayName
                                 }
                             }
                         }
@@ -1334,7 +1434,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val exitButtonViewModel: ExitButtonViewModel = viewModel()
 
                     DashboardPage(
-                        userName = userName,
+                        displayName = displayName,
                         exitButtonViewModel = exitButtonViewModel,
                         emergencyUnread = emergencyUnread,
 
@@ -1368,16 +1468,14 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             mainNavController.navigate("documents")
                         },
 
-                        onLocationSharingClick = {
-                            mainNavController.navigate("locationSharing")
-                        },
-
-                        onIncomingLocationSharingClick = {
-                            mainNavController.navigate("incomingLocationSharing")
+                        onLocationClick = {
+                            mainNavController.navigate("locationHub") {
+                                launchSingleTop = true
+                            }
                         },
 
                         onEmergencyClick = {
-                            mainNavController.navigate("emergencySetup") {
+                            mainNavController.navigate("emergencyHub") {
                                 launchSingleTop = true
                             }
                         },
@@ -1385,6 +1483,16 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         onQuickExit = {
                             performQuickExit()
                         }
+                    )
+                }
+
+                composable("emergencyHub") {
+                    EmergencyHubScreen(
+                        onBack = { mainNavController.popBackStack() },
+                        onPrepareAlert = { mainNavController.navigate("emergencySend") { launchSingleTop = true } },
+                        onOpenTimer = { mainNavController.navigate("emergencyTimer") { launchSingleTop = true } },
+                        onOpenInbox = { mainNavController.navigate("emergencyInbox") { launchSingleTop = true } },
+                        onOpenSetup = { mainNavController.navigate("emergencySetup") { launchSingleTop = true } }
                     )
                 }
 
@@ -1751,6 +1859,11 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                 mainNavController.navigate(
                                     "accountSetup/personal"
                                 )
+                            },
+
+                            // Administrator link opens login.
+                            onAdminClick = {
+                                mainNavController.navigate("login")
                             }
                         )
                     }
@@ -2356,6 +2469,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     onClick = performQuickExit,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
                         .padding(
                             end = 16.dp,
                             bottom = 24.dp

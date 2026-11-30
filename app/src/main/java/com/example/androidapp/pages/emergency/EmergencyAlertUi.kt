@@ -1,6 +1,10 @@
 package com.example.androidapp.pages.emergency
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,8 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -26,14 +32,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -52,7 +62,17 @@ import com.example.androidapp.pages.admin.CardPadding
 import com.example.androidapp.pages.admin.CardShape
 import com.example.androidapp.pages.admin.SectionTitle
 import com.example.androidapp.pages.admin.tileColors
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaEmptyCard
+import com.example.androidapp.ui.components.AmicaErrorText
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaShapes
+import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.theme.AndroidAppTheme
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
@@ -121,7 +141,7 @@ fun AlertStatusChip(status: String?) = EmergencyChip(
 // TIMELINE
 // -----------------------------------------------------------------
 
-private val timeFormat: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
+internal val timeFormat: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
 internal val dateTimeFormat: DateFormat get() = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
 
 @Composable
@@ -131,7 +151,7 @@ private fun TimelineStepRow(step: TimelineStep) {
         StepState.WAITING -> Triple(Icons.Outlined.Schedule, MaterialTheme.colorScheme.onSurfaceVariant, "waiting")
         StepState.PROBLEM -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "problem")
     }
-    val time = step.atMillis?.let { timeFormat.format(Date(it)) }
+    val time = step.atMillis?.let { dateTimeFormat.format(Date(it)) }
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
@@ -156,14 +176,13 @@ private fun TimelineStepRow(step: TimelineStep) {
 
 @Composable
 fun RecipientTimelineCard(name: String, timeline: RecipientTimeline) {
-    Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(CardPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            EmergencyAlertLogic.steps(timeline).forEach { TimelineStepRow(it) }
+    AmicaCard(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = AmicaText.CardTitle, modifier = Modifier.weight(1f))
+            val response = EmergencyAlertLogic.senderResponseLabel(timeline.response)
+            if (response != null) EmergencyChip(response, ChipTone.GOOD, "Response: $response")
         }
+        EmergencyAlertLogic.steps(timeline).forEach { TimelineStepRow(it) }
     }
 }
 
@@ -173,7 +192,8 @@ fun SentAlertTimelineContent(
     summary: SentAlertSummary?,
     timelines: List<RecipientTimeline>,
     nameFor: (String) -> String,
-    error: String?
+    error: String?,
+    escalation: EscalationCard? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -189,6 +209,7 @@ fun SentAlertTimelineContent(
             Text("Sent ${dateTimeFormat.format(Date(it))}", style = MaterialTheme.typography.bodySmall)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        escalation?.let { EscalationCardView(it) }
         if (timelines.isEmpty() && error == null) {
             Text("Waiting for delivery details…")
         }
@@ -206,9 +227,10 @@ fun SentAlertTimeline(eventId: String, nameFor: (String) -> String, onSummary: (
     var timelines by remember(eventId) { mutableStateOf<List<RecipientTimeline>>(emptyList()) }
     var error by remember(eventId) { mutableStateOf<String?>(null) }
 
+    val duressChanges by DuressSession.changes.collectAsState()
     DisposableEffect(eventId) {
         val eventListener = repository.listenSentAlert(eventId) { result ->
-            result.onSuccess { summary = it; onSummary(it) }
+            result.onSuccess { summary = it; onSummary(DuressSession.shown(it)) }
         }
         val timelineListener = repository.listenTimeline(eventId) { result ->
             result.onSuccess { timelines = it; error = null }
@@ -219,7 +241,93 @@ fun SentAlertTimeline(eventId: String, nameFor: (String) -> String, onSummary: (
             timelineListener.remove()
         }
     }
-    SentAlertTimelineContent(summary, timelines, nameFor, error)
+    // A pretend cancel during a duress session shows here like a real one.
+    val shown = remember(summary, duressChanges) { DuressSession.shown(summary) }
+    LaunchedEffect(duressChanges) { if (shown != summary) onSummary(shown) }
+    SentAlertTimelineContent(shown, timelines, nameFor, error,
+        escalation = EscalationLogic.inAppCard(shown, timelines, rememberNow()))
+}
+
+// -----------------------------------------------------------------
+// ESCALATION (sender only, after unlocking)
+// -----------------------------------------------------------------
+
+private const val NOW_TICK_MILLIS = 10_000L
+
+/** This phone's clock, kept current while it's on screen. */
+@Composable
+fun rememberNow(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(NOW_TICK_MILLIS)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** The card alone, for an alert whose timeline isn't shown. */
+@Composable
+fun SentAlertEscalation(eventId: String) {
+    if (LocalInspectionMode.current) return
+    val repository = remember { EmergencyLiveRepository() }
+    var summary by remember(eventId) { mutableStateOf<SentAlertSummary?>(null) }
+    var timelines by remember(eventId) { mutableStateOf<List<RecipientTimeline>>(emptyList()) }
+    DisposableEffect(eventId) {
+        val eventListener = repository.listenSentAlert(eventId) { result -> result.onSuccess { summary = it } }
+        val timelineListener = repository.listenTimeline(eventId) { result -> result.onSuccess { timelines = it } }
+        onDispose {
+            eventListener.remove()
+            timelineListener.remove()
+        }
+    }
+    val duressChanges by DuressSession.changes.collectAsState()
+    val shown = remember(summary, duressChanges) { DuressSession.shown(summary) }
+    EscalationLogic.inAppCard(shown, timelines, rememberNow())?.let { EscalationCardView(it) }
+}
+
+@Composable
+fun EscalationCardView(card: EscalationCard) {
+    val context = LocalContext.current
+    var dialError by remember { mutableStateOf(false) }
+    Card(
+        shape = CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                card.headline,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            if (card.remindersSentAt.isNotEmpty()) {
+                val times = card.remindersSentAt.joinToString { timeFormat.format(Date(it)) }
+                Text(if (card.remindersSentAt.size == 1) "Reminder sent at $times." else "Reminders sent at $times.")
+            }
+            if (card.suggest911) {
+                if (card.headline != EscalationLogic.TEXTS_ONLY) Text("Consider calling 911.", fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = {
+                        // Only opens the dialer. Leaving the app drops it to the cover, as always.
+                        dialError = runCatching {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "911", null)))
+                        }.isFailure
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) { Text("Call 911") }
+                Text(
+                    if (dialError) "This phone can't open a dialer. Call 911 from another phone."
+                    else "Opens your phone's dialer. The call stays in your call history.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
 }
 
 // -----------------------------------------------------------------
@@ -247,14 +355,11 @@ fun SmsStatusSection(alert: List<SmsContactStatus>, okay: List<SmsContactStatus>
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Texts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         alert.forEach { status ->
-            Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(status.name.ifBlank { "A contact" }, style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold)
-                    TimelineStepRow(smsStep("SMS", status))
-                    okay.firstOrNull { it.contactId == status.contactId }?.let {
-                        TimelineStepRow(smsStep("\"I'm okay\" text", it))
-                    }
+            AmicaCard(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
+                Text(status.name.ifBlank { "A contact" }, style = AmicaText.CardTitle)
+                TimelineStepRow(smsStep("SMS", status))
+                okay.firstOrNull { it.contactId == status.contactId }?.let {
+                    TimelineStepRow(smsStep("\"I'm okay\" text", it))
                 }
             }
         }
@@ -270,10 +375,10 @@ fun SmsStatusSection(alert: List<SmsContactStatus>, okay: List<SmsContactStatus>
 @Composable
 fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: (SentAlertSummary) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle("Recent alerts")
+        AmicaSectionTitle("Recent alerts")
         when {
-            error != null -> Text(error, color = MaterialTheme.colorScheme.error)
-            alerts.isEmpty() -> Text("You haven't sent any alerts yet.")
+            error != null -> AmicaErrorText(error)
+            alerts.isEmpty() -> AmicaEmptyCard("You haven't sent any alerts yet.")
         }
         alerts.forEach { alert ->
             val time = alert.startedAtMillis?.let { dateTimeFormat.format(Date(it)) } ?: "Time not recorded"
@@ -284,11 +389,11 @@ fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: 
                 else -> "Alert"
             }
             Card(
-                shape = CardShape,
+                shape = AmicaShapes.Card,
                 colors = tileColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = AmicaDimens.MinTouchTarget)
                     .clickable(
                         role = Role.Button,
                         onClickLabel = "Open timeline"
@@ -299,7 +404,7 @@ fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("$kind · $time", style = MaterialTheme.typography.titleSmall)
+                        Text("$kind · $time", style = AmicaText.CardTitle)
                         Text(
                             "${alert.recipientCount} recipient${if (alert.recipientCount == 1) "" else "s"}",
                             style = MaterialTheme.typography.bodySmall
@@ -326,7 +431,9 @@ fun RecentAlertsSection(uid: String, onOpen: (SentAlertSummary) -> Unit) {
         }
         onDispose { registration.remove() }
     }
-    RecentAlertsContent(alerts, error, onOpen)
+    // During a duress session, what was sent during it isn't listed.
+    val duressChanges by DuressSession.changes.collectAsState()
+    RecentAlertsContent(remember(alerts, duressChanges) { DuressSession.shown(alerts) }, error, onOpen)
 }
 
 // -----------------------------------------------------------------
@@ -336,7 +443,7 @@ fun RecentAlertsSection(uid: String, onOpen: (SentAlertSummary) -> Unit) {
 @Composable
 fun UndoCountdownCard(secondsLeft: Int, recipientCount: Int, onUndo: () -> Unit) {
     Card(
-        shape = CardShape,
+        shape = AmicaShapes.Card,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -344,8 +451,8 @@ fun UndoCountdownCard(secondsLeft: Int, recipientCount: Int, onUndo: () -> Unit)
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(CardPadding),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(AmicaDimens.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -361,18 +468,11 @@ fun UndoCountdownCard(secondsLeft: Int, recipientCount: Int, onUndo: () -> Unit)
                     contentDescription = "$secondsLeft seconds"
                 }
             )
-            Button(
+            AmicaPrimaryButton(
+                text = "Undo",
                 onClick = onUndo,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.onErrorContainer,
-                    contentColor = MaterialTheme.colorScheme.errorContainer
-                )
-            ) {
-                Text("Undo", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            )
             Text(
                 "Leaving this screen sends the alert straight away.",
                 style = MaterialTheme.typography.bodySmall
@@ -389,29 +489,43 @@ fun UndoCountdownCard(secondsLeft: Int, recipientCount: Int, onUndo: () -> Unit)
 @Composable
 fun ResponseButtons(current: String?, cancelled: Boolean, busy: Boolean, onRespond: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Your response", style = AmicaText.CardTitle)
         if (cancelled) {
             Text("This alert was cancelled", style = MaterialTheme.typography.titleSmall)
         }
-        EmergencyAlertLogic.RESPONSES.forEach { response ->
-            val label = EmergencyAlertLogic.recipientResponseLabel(response)
-            val chosen = response == current
-            val modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .semantics { if (chosen) contentDescription = "$label, your current response" }
-            if (chosen) {
-                Button(onClick = { onRespond(response) }, enabled = !cancelled && !busy, modifier = modifier) {
-                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(label)
+        BoxWithConstraints {
+            if (maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.15f) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ResponseAction("calling", current, !cancelled && !busy, onRespond, Modifier.weight(1f))
+                    ResponseAction("on_my_way", current, !cancelled && !busy, onRespond, Modifier.weight(1f))
                 }
             } else {
-                OutlinedButton(onClick = { onRespond(response) }, enabled = !cancelled && !busy, modifier = modifier) {
-                    Text(label)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ResponseAction("calling", current, !cancelled && !busy, onRespond)
+                    ResponseAction("on_my_way", current, !cancelled && !busy, onRespond)
                 }
             }
         }
+        ResponseAction("cant_help", current, !cancelled && !busy, onRespond)
         Text(EmergencyAlertLogic.RESPONSE_SHARED_LINE, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ResponseAction(response: String, current: String?, enabled: Boolean, onRespond: (String) -> Unit, modifier: Modifier = Modifier) {
+    val label = EmergencyAlertLogic.recipientResponseLabel(response)
+    val chosen = response == current
+    val icon = when (response) {
+        "calling" -> Icons.Outlined.Call
+        "on_my_way" -> Icons.AutoMirrored.Outlined.DirectionsWalk
+        else -> Icons.Outlined.Block
+    }
+    val actionModifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .semantics { if (chosen) contentDescription = "$label, your current response" }
+    if (chosen) {
+        AmicaPrimaryButton(text = label, onClick = { onRespond(response) }, enabled = enabled, modifier = actionModifier, icon = icon)
+    } else {
+        AmicaSecondaryButton(text = label, onClick = { onRespond(response) }, enabled = enabled, modifier = actionModifier, icon = icon)
     }
 }
 
@@ -436,6 +550,17 @@ private fun SentAlertTimelinePreview() {
                 nameFor = mapOf("bob" to "Bob", "cara" to "Cara")::getValue,
                 error = null
             )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Escalation: unanswered, and texts only")
+@Composable
+private fun EscalationPreview() {
+    AndroidAppTheme {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EscalationCardView(EscalationCard(EscalationLogic.NO_RESPONSE, listOf(previewNow, previewNow + 300_000), true))
+            EscalationCardView(EscalationCard(EscalationLogic.TEXTS_ONLY, suggest911 = true))
         }
     }
 }

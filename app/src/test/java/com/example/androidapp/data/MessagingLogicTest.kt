@@ -122,4 +122,77 @@ class MessagingLogicTest {
         assertFalse(today.contains("Nov"))
         assertTrue(other.contains("Nov 1"))
     }
+
+    // ---------------- archive / delete for me / filters ----------------
+
+    private fun convo(id: String, name: String, at: Long?, otherIsSupport: Boolean = true) =
+        ChatConversation(id, "other", name, "", at, 0, otherIsSupport)
+
+    private fun message(id: String, at: Long, pending: Boolean = false) =
+        ChatMessage(id, "x", "hi", at, isMine = false, isPending = pending)
+
+    @Test
+    fun contactTypeFollowsWhoIsSupportOnTheLink() {
+        val link = listOf(link("user1_s1", "user1", "s1", "accepted"))
+        assertEquals(ContactType.SUPPORT, buildInbox("user1", link, emptyList()).single().contactType())
+        assertEquals(ContactType.USER, buildInbox("s1", link, emptyList()).single().contactType())
+    }
+
+    @Test
+    fun deletedConversationStaysHiddenUntilANewerMessage() {
+        val prefs = ConversationPrefs(clearedAtMillis = 100)
+        assertFalse(isClearedForMe(convo("a", "A", 50), null))
+        assertTrue(isClearedForMe(convo("a", "A", 100), prefs))
+        assertTrue(isClearedForMe(convo("a", "A", null), prefs))
+        assertFalse(isClearedForMe(convo("a", "A", 101), prefs))
+    }
+
+    @Test
+    fun visibleMessagesHidesOnlyMessagesUpToTheClear() {
+        val messages = listOf(message("old", 90), message("edge", 100), message("new", 110),
+            message("sending", 50, pending = true))
+        assertEquals(messages, visibleMessages(messages, null))
+        assertEquals(listOf("new", "sending"), visibleMessages(messages, 100).map { it.id })
+    }
+
+    @Test
+    fun filterInboxSplitsArchivedAndAppliesTypeAndSearch() {
+        val list = listOf(
+            convo("a", "Alex", 10),
+            convo("b", "Blake", 20, otherIsSupport = false),
+            convo("c", "Casey", 30),
+            convo("d", "Drew", 40)
+        )
+        val prefs = mapOf(
+            "c" to ConversationPrefs(archived = true),
+            "d" to ConversationPrefs(clearedAtMillis = 50)
+        )
+        assertEquals(listOf("a", "b"), filterInbox(list, prefs, false, null, "").map { it.id })
+        assertEquals(listOf("c"), filterInbox(list, prefs, true, null, "").map { it.id })
+        assertEquals(listOf("b"), filterInbox(list, prefs, false, ContactType.USER, "").map { it.id })
+        assertEquals(listOf("a"), filterInbox(list, prefs, false, null, " ale ").map { it.id })
+    }
+
+    // ---------------- offline ----------------
+
+    private fun message(mine: Boolean, pending: Boolean) =
+        ChatMessage(id = "m", senderId = if (mine) "me" else "them", text = "hi", createdAtMillis = 1L, isMine = mine, isPending = pending)
+
+    @Test
+    fun myQueuedMessageSaysWaitingToSendUntilTheServerHasIt() {
+        assertEquals("Waiting to send…", pendingLabel(message(mine = true, pending = true)))
+        // Confirmed: back to its time.
+        assertEquals(null, pendingLabel(message(mine = true, pending = false)))
+        // Never on theirs.
+        assertEquals(null, pendingLabel(message(mine = false, pending = true)))
+    }
+
+    @Test
+    fun aFileIsHeldBackOnlyWhenKnownToBeOffline() {
+        assertTrue(attachmentBlockedOffline(hasAttachment = true, internet = false))
+        assertFalse(attachmentBlockedOffline(hasAttachment = true, internet = true))
+        assertFalse(attachmentBlockedOffline(hasAttachment = true, internet = null))
+        // Text alone is queued by Firestore, so it always goes.
+        assertFalse(attachmentBlockedOffline(hasAttachment = false, internet = false))
+    }
 }
