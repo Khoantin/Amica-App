@@ -21,6 +21,7 @@ object PrivacyRoutePolicy {
             "adminStaffMessages",
             "adminStaffThread/{supportUid}",
             "supportStaffThread",
+            "emergencyHub",
             "emergencySetup",
             "emergencySend",
             "emergencyInbox",

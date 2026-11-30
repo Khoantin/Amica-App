@@ -39,7 +39,7 @@ class PushMessagesTest {
 
     @Test
     fun `emergency routes are critical`() {
-        for (route in listOf("emergencySetup", "emergencySend", "emergencyInbox", "emergencyTimer")) {
+        for (route in listOf("emergencyHub", "emergencySetup", "emergencySend", "emergencyInbox", "emergencyTimer")) {
             assertEquals(route, PrivacyLevel.CRITICAL, PrivacyRoutePolicy.levelFor(route))
         }
     }

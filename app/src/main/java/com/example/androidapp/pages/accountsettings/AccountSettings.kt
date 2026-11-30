@@ -1,5 +1,12 @@
 package com.example.androidapp.pages.accountsettings
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.androidapp.security.LocalPrivacyExternalInteraction
+
 import android.util.Patterns
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -296,6 +303,13 @@ internal fun AccountSettingsContent(
         VerifyEmailCard(modifier = Modifier.padding(bottom = AmicaDimens.SectionSpacing))
     }
 ) {
+    val context = LocalContext.current
+    val externalInteraction = LocalPrivacyExternalInteraction.current
+    var showPermissions by remember { mutableStateOf(false) }
+    var settingsError by remember { mutableStateOf(false) }
+    val permissionSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        externalInteraction(false)
+    }
     val attempts = settings.failedPasscodeAttempts
     val latestAttempt = newestFirst(attempts).firstOrNull()
 
@@ -370,6 +384,13 @@ internal fun AccountSettingsContent(
                 checked = settings.extremePrivacyEnabled,
                 onCheckedChange = onExtremePrivacyChange
             )
+            SettingsDivider()
+            SettingsNavRow(
+                icon = Icons.Outlined.Shield,
+                title = "Permissions and privacy",
+                subtitle = "How optional permissions support features",
+                onClick = { showPermissions = true }
+            )
         }
 
         Spacer(Modifier.height(AmicaDimens.SectionSpacing))
@@ -441,6 +462,36 @@ internal fun AccountSettingsContent(
         )
 
         Spacer(Modifier.height(16.dp))
+    }
+
+    if (showPermissions) {
+        SettingsDialog(
+            title = "Permissions and privacy",
+            onDismissRequest = { showPermissions = false },
+            confirmButton = { AmicaTextButton(onClick = { showPermissions = false }) { Text("Close") } }
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Location: used when you choose to share a location or include one in an emergency or check-in.")
+                Text("Microphone: used for voice phrase setup, testing and listening when you start voice features.")
+                Text("SMS: lets this phone send emergency texts when you choose that option. Carrier charges may apply.")
+                Text("Notifications: show reminders and updates. Location sharing uses a foreground-service notification.")
+                Text("Alarms and restart: exact alarms help schedule phone-sent check-in texts; restart access restores scheduled work.")
+                Text("Screen capture: on supported Android versions, the app detects screenshots while it is visible.")
+                Text("Internet and network state support online services and connection checks. Vibration provides feedback for a configured trigger.")
+                Text("Opening Android settings may leave this screen. Your privacy settings continue to apply.")
+                if (settingsError) Text("Could not open Android settings.")
+                AmicaTextButton(onClick = {
+                    externalInteraction(true)
+                    try {
+                        permissionSettings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)))
+                    } catch (_: Exception) {
+                        externalInteraction(false)
+                        settingsError = true
+                    }
+                }) { Text("Open Android app settings") }
+            }
+        }
     }
 }
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -53,6 +55,7 @@ import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.components.AmicaDimens
 import com.example.androidapp.ui.components.AmicaShapes
 import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTopBar
 import com.example.androidapp.ui.components.AmicaTheme
 import com.example.androidapp.ui.theme.AmicaBurntOrange
 import com.example.androidapp.ui.theme.AmicaCream
@@ -71,7 +74,24 @@ import java.util.Locale
 // resources). AdminUi.kt is shared with staff messaging and emergency and
 // stays unchanged; this file only adds to it.
 
-internal val AdminCardShape = RoundedCornerShape(16.dp)
+@Composable
+internal fun AdminPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    subtitle: String? = null,
+    backEnabled: Boolean = true,
+    backDescription: String = "Back",
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Column {
+        AmicaTopBar(title = title, onBack = onBack, subtitle = subtitle,
+            backEnabled = backEnabled, backDescription = backDescription, actions = actions)
+        Spacer(Modifier.height(8.dp))
+        RoleChip(text = "Administrator")
+    }
+}
+
+internal val AdminCardShape = AmicaShapes.Card
 
 // ---------------------------------------------------------
 // TIMES
@@ -214,7 +234,7 @@ internal fun AdminSelectableChip(
 ) {
     Surface(
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .selectable(
                 selected = selected,
                 enabled = enabled,
@@ -224,7 +244,7 @@ internal fun AdminSelectableChip(
         shape = AmicaShapes.Button,
         color = if (selected) AmicaTeal else AmicaSurface,
         contentColor = if (selected) Color.White else AmicaTeal,
-        border = BorderStroke(1.dp, AmicaTeal.copy(alpha = if (enabled) 1f else 0.38f))
+        border = BorderStroke(1.dp, AmicaTeal.copy(alpha = if (enabled) 0.22f else 0.12f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -401,7 +421,7 @@ internal fun AdminSegmentedControl(
         modifier = Modifier.fillMaxWidth(),
         shape = AmicaShapes.Button,
         color = AmicaSurface,
-        border = BorderStroke(1.dp, AmicaTeal.copy(alpha = if (enabled) 1f else 0.38f))
+        border = BorderStroke(1.dp, AmicaTeal.copy(alpha = if (enabled) 0.22f else 0.12f))
     ) {
         Row(
             modifier = Modifier

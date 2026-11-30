@@ -165,7 +165,7 @@ internal fun AdminAccountsContent(
                     // HEADER
                     item(key = "header") {
                         Column {
-                            AmicaTopBar(
+                            AdminPageHeader(
                                 title = "Accounts",
                                 subtitle = "Review and manage accounts.",
                                 onBack = { if (state.isSaving) savingNotice = true else onBack() },
@@ -180,9 +180,7 @@ internal fun AdminAccountsContent(
                                     }
                                 }
                             )
-                            Spacer(Modifier.height(8.dp))
-                            RoleChip(text = "Administrator")
-                            Spacer(Modifier.height(20.dp))
+                            Spacer(Modifier.height(16.dp))
                         }
                     }
 
@@ -438,12 +436,13 @@ private fun AccountRow(
 
     if (isSelf) {
         // No actions on your own account, so the row isn't clickable.
-        AdminCard(modifier = Modifier.clearAndSetSemantics { contentDescription = description }) {
+        AdminCard(padding = 12.dp, modifier = Modifier.clearAndSetSemantics { contentDescription = description }) {
             body()
         }
     } else {
         AdminCard(
             onClick = onClick,
+            padding = 12.dp,
             modifier = Modifier.clearAndSetSemantics {
                 contentDescription = "$description. Opens details and actions."
                 // clearAndSetSemantics drops the click action; add it back.
@@ -572,17 +571,16 @@ private fun AccountDetailsContent(
             StatusBadge(amicaStatusStyle(account.accountStatus))
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DateCell("Created", account.createdAtMillis, Modifier.weight(1f))
-            DateCell("Status last changed", account.statusUpdatedAtMillis, Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DateCell("Role last changed", account.roleUpdatedAtMillis, Modifier.weight(1f))
-            Spacer(Modifier.weight(1f))
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetSectionTitle("Account information")
+            DateCell("Created", account.createdAtMillis)
+            DateCell("Status last changed", account.statusUpdatedAtMillis)
+            DateCell("Role last changed", account.roleUpdatedAtMillis)
         }
 
-        // ---------------- account status ----------------
-        AdminCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Manage account", style = AmicaText.Section, modifier = Modifier.semantics { heading() })
+        // Status changes retain their existing confirmation and permission checks.
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SheetSectionTitle("Account status")
             AdminAccountsLogic.availableTargets(account.accountStatus).forEach { target ->
                 StatusActionButton(target = target, enabled = !isSaving, onClick = { onStartChange(target) })
@@ -593,8 +591,8 @@ private fun AccountDetailsContent(
         val isAdmin = account.role == "admin"
         val isActive = account.accountStatus == "active"
 
-        AdminCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SheetSectionTitle("Role")
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SheetSectionTitle("Administrator access")
             Text(
                 text = when {
                     isAdmin ->

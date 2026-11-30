@@ -207,7 +207,7 @@ private fun RegionalResourcesContent(
     val draft = state.draft
 
     AmicaScreen(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
-        AmicaTopBar(
+        AdminPageHeader(
             title = "Regional resources",
             subtitle = "Edit the published listings people see on Resources.",
             onBack = onBack,
@@ -221,8 +221,6 @@ private fun RegionalResourcesContent(
                 }
             }
         )
-
-        RoleChip(text = "Administrator")
 
         if (draft == null) {
             ResourceList(
@@ -309,6 +307,7 @@ private fun ResourceList(
                 val name = resource.name.ifBlank { "Unnamed resource" }
                 AdminCard(
                     onClick = { onEdit(resource) },
+                    padding = 12.dp,
                     enabled = !state.isLoading,
                     modifier = Modifier.clearAndSetSemantics {
                         contentDescription = buildString {
@@ -329,7 +328,7 @@ private fun ResourceList(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                AdminChip(AdminResourceOptions.needs[resource.need] ?: "No category", fill = AmicaPeach)
+                                AdminChip(AdminResourceOptions.needs[resource.need] ?: "No category")
                                 if (resource.isDemo) DemoChip()
                             }
                             if (resource.summary.isNotBlank()) {
@@ -390,7 +389,7 @@ private fun ResourceEditor(
         }
 
         // DETAILS
-        AdminCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardHeading("Details")
             AmicaTextField(
                 value = draft.name,
@@ -440,7 +439,7 @@ private fun ResourceEditor(
         }
 
         // HOW TO REACH THEM
-        AdminCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardHeading("How to reach them")
             Column(Modifier.bringIntoViewRequester(requesters.getValue(ResourceField.CONTACT))) {
                 Text("Contact methods (required)", style = AmicaText.Label)
@@ -501,7 +500,7 @@ private fun ResourceEditor(
         }
 
         // AVAILABILITY
-        AdminCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardHeading("Availability")
             CountedField(
                 value = draft.hoursNote,

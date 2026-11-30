@@ -38,6 +38,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.androidapp.data.EmergencyGuide
 import com.example.androidapp.data.EmergencyGuideContent
+import com.example.androidapp.pages.admin.AdminPageHeader
+import com.example.androidapp.pages.admin.AdminCard
 import com.example.androidapp.pages.admin.AccountStatusStyle
 import com.example.androidapp.pages.admin.ErrorCard
 import com.example.androidapp.pages.admin.RoleChip
@@ -352,7 +354,7 @@ private fun AdminGuidanceScaffold(
     content: @Composable () -> Unit
 ) {
     AmicaScreen(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
-        AmicaTopBar(
+        AdminPageHeader(
             title = "Emergency guidance",
             subtitle = "Guides for users and support workers. This page doesn't send alerts.",
             onBack = onBack,
@@ -369,8 +371,6 @@ private fun AdminGuidanceScaffold(
                 }
             }
         )
-
-        RoleChip(text = "Administrator")
 
         if (state.isSaving) {
             GuideProgressLine("Saving changes…")
@@ -475,7 +475,7 @@ private fun AdminGuideCard(
     onPreview: () -> Unit,
     onWithdraw: () -> Unit
 ) {
-    GuideCard {
+    AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(guide.content.title.ifBlank { "Untitled guide" }, style = AmicaText.CardTitle)
 
         FlowRow(
@@ -486,7 +486,7 @@ private fun AdminGuideCard(
             if (missingForPublish(guide.content).isNotEmpty()) {
                 GuideChip("Incomplete", fill = AmicaMutedInk.copy(alpha = 0.12f), ink = AmicaMutedInk)
             }
-            GuideChip(audienceLabel(guide.content.audience), fill = AmicaPeach)
+            GuideChip(audienceLabel(guide.content.audience), fill = AmicaTeal.copy(alpha = 0.12f))
         }
 
         guide.lastReviewedAtMillis?.let {
@@ -528,7 +528,8 @@ private fun GuideEditor(
         Text(if (isNew) "New guide" else "Edit draft", style = AmicaText.Section)
         Text("Saving changes the draft only. Readers see it after you publish.", style = AmicaText.Subtitle)
 
-        GuideCard {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Guide details", style = AmicaText.CardTitle)
             AmicaTextField(
                 value = fields.title,
                 onValueChange = { if (it.length <= MAX_TITLE) onFieldsChange(fields.copy(title = it)) },
@@ -550,8 +551,8 @@ private fun GuideEditor(
             )
         }
 
-        GuideCard {
-            Text("Who is it for?", style = AmicaText.Label)
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Audience", style = AmicaText.CardTitle)
             GuideSegmentedControl(
                 options = AudienceOptions,
                 selected = fields.audience,
@@ -560,7 +561,8 @@ private fun GuideEditor(
             )
         }
 
-        GuideCard {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Guide content", style = AmicaText.CardTitle)
             AmicaTextField(
                 value = fields.stepsText,
                 onValueChange = { if (it.length <= MAX_STEPS_TEXT) onFieldsChange(fields.copy(stepsText = it)) },
@@ -585,7 +587,8 @@ private fun GuideEditor(
             }
         }
 
-        GuideCard {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Practice example", style = AmicaText.CardTitle)
             AmicaTextField(
                 value = fields.scenario,
                 onValueChange = { if (it.length <= MAX_SCENARIO) onFieldsChange(fields.copy(scenario = it)) },
@@ -646,7 +649,7 @@ private fun PublishPreview(
             style = AmicaText.Subtitle
         )
 
-        GuideCard {
+        AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GuidancePreview(guide.content)
         }
 

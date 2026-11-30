@@ -12,6 +12,7 @@ import com.example.androidapp.notifications.CheckInTimers
 import com.example.androidapp.notifications.PendingInboxRequest
 import com.example.androidapp.notifications.PendingTimerRequest
 import com.example.androidapp.notifications.PushRegistration
+import com.example.androidapp.pages.emergency.EmergencyHubScreen
 import com.example.androidapp.pages.emergency.EmergencyInboxScreen
 import com.example.androidapp.pages.emergency.EmergencySetupScreen
 import com.example.androidapp.pages.admin.AdminAccountsPage
@@ -1121,6 +1122,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val staffBadge: StaffInboxViewModel = viewModel()
                     val adminScope = rememberCoroutineScope()
                     val appContext = LocalContext.current.applicationContext
+                    var adminDisplayName by remember { mutableStateOf("") }
+                    LaunchedEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid ?: return@LaunchedEffect
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { profile ->
+                                if (profile != null) adminDisplayName = profile.displayName
+                            }
+                        }
+                    }
 
                     var signingOut by remember {
                         mutableStateOf(false)
@@ -1133,6 +1143,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     }
 
                     AdminDashboardPage(
+                        displayName = adminDisplayName,
                         state = adminViewModel.state,
                         emergencyState = adminViewModel.emergencyState,
                         onRetryEmergency = {
@@ -1464,7 +1475,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         },
 
                         onEmergencyClick = {
-                            mainNavController.navigate("emergencySetup") {
+                            mainNavController.navigate("emergencyHub") {
                                 launchSingleTop = true
                             }
                         },
@@ -1472,6 +1483,16 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                         onQuickExit = {
                             performQuickExit()
                         }
+                    )
+                }
+
+                composable("emergencyHub") {
+                    EmergencyHubScreen(
+                        onBack = { mainNavController.popBackStack() },
+                        onPrepareAlert = { mainNavController.navigate("emergencySend") { launchSingleTop = true } },
+                        onOpenTimer = { mainNavController.navigate("emergencyTimer") { launchSingleTop = true } },
+                        onOpenInbox = { mainNavController.navigate("emergencyInbox") { launchSingleTop = true } },
+                        onOpenSetup = { mainNavController.navigate("emergencySetup") { launchSingleTop = true } }
                     )
                 }
 
