@@ -36,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import com.example.androidapp.connectivity.Connectivity
+import com.example.androidapp.data.EmergencySmsStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -160,6 +162,8 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                     clock = CheckInTimerStore.clockAt(context, System.currentTimeMillis()))
             }
         }
+    val connectivity by Connectivity.state.collectAsState()
+    val smsRecord by EmergencySmsStore.record.collectAsState()
     val now = remember(tick, running, known) { (running ?: known)?.let { CheckInTimerStore.now(context, it) } ?: 0L }
 
     val clocksAgree = remember(tick, running) { running == null || CheckInTimerStore.clocksAgree(context, running) }
@@ -209,9 +213,19 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
             modifier = Modifier.semantics { heading() }
         )
 
+        OfflineBanner("emergencyTimer")
         if (busy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator() }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         notice?.let { Text(it) }
+
+        // Fired or about to, and texts can't go either: 911 still works.
+        val shownForCard = running ?: known
+        val firedOrDue = OfflineAlertLogic.timerFiredOrDue(
+            fired = known?.state == CheckInState.FIRED || (running != null && now >= running.fireAtMillis),
+            endsAtMillis = running?.endsAtMillis, nowMillis = now
+        )
+        if (shownForCard != null && firedOrDue &&
+            OfflineAlertLogic.shows911(connectivity.reach, smsRecord, shownForCard.timerId)) NoServiceCard()
 
         when {
             uid == null -> Text("Please sign in to use the check-in timer.", color = MaterialTheme.colorScheme.error)
@@ -256,6 +270,7 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                         }
                     }
                 },
+                internet = connectivity.internet,
                 onAdd = { minutes ->
                     if (DuressLogic.timerCall(DuressSession.active, TimerCall.EXTEND) == TimerCall.DURESS_CHECK_IN) act {
                         // Looks like an extension; the server fires the alert, as for "I'm safe".
@@ -366,7 +381,7 @@ private fun CheckingRow() = Row(verticalAlignment = Alignment.CenterVertically, 
 @Composable
 private fun RunningTimer(
     timer: LocalTimer, view: TimerView, now: Long, busy: Boolean, exact: Boolean, smsAllowed: Boolean, onSafe: () -> Unit,
-    onAdd: (Int) -> Unit
+    onAdd: (Int) -> Unit, internet: Boolean? = null
 ) {
     val confirmed = view == TimerView.RUNNING || view == TimerView.RUNNING_NO_COUNTDOWN
     val checkInBy = "Check in by ${clockTime(timer.clock.wallTime(timer.endsAtMillis))}."
@@ -403,6 +418,11 @@ private fun RunningTimer(
     Button(
         onClick = onSafe, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
     ) { Text("I'm safe", style = MaterialTheme.typography.titleLarge) }
+    if (OfflineAlertLogic.checkInWaits(internet)) {
+        Text("You're offline. Your check-in is sent when you're back online. If that's after " +
+                "${clockTime(timer.clock.wallTime(timer.fireAtMillis))}, your contacts get the alert first, then a cancellation.",
+            style = MaterialTheme.typography.bodyMedium)
+    }
 
     if (confirmed && !timer.textsDone) {
         SectionTitle("Add time")
@@ -410,10 +430,15 @@ private fun RunningTimer(
             CheckInTimerLogic.EXTENSIONS.forEach { minutes ->
                 OutlinedButton(
                     onClick = { onAdd(minutes) },
-                    enabled = !busy && CheckInTimerLogic.canExtend(timer.endsAtMillis, minutes, now),
+                    enabled = !busy && OfflineAlertLogic.canAddTime(internet) && CheckInTimerLogic.canExtend(timer.endsAtMillis, minutes, now),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("+$minutes min") }
             }
+        }
+        // Not queued: a late extension can't stop a timer that already fired.
+        if (!OfflineAlertLogic.canAddTime(internet)) {
+            Text("Adding time needs internet. The timer still ends at ${clockTime(timer.clock.wallTime(timer.endsAtMillis))}. " +
+                    "Check in if you're safe.", style = MaterialTheme.typography.bodyMedium)
         }
     }
     if (confirmed) Text(

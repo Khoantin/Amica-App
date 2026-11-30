@@ -131,6 +131,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Sends an alert queued without internet once there's a network. Not exported. -->
+        <service
+            android:name=".data.EmergencyForwardJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Live location: keeps sharing with the screen off and on the cover. Not exported. -->
         <service
             android:name=".pages.locationsharing.LocationShareService"

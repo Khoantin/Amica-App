@@ -65,6 +65,8 @@ import com.example.androidapp.data.EmergencySmsStore
 import com.example.androidapp.data.SmsAlertRecord
 import com.example.androidapp.data.SmsRecipient
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import com.example.androidapp.connectivity.Connectivity
+import com.example.androidapp.data.EmergencySetupRules
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.collectAsState
@@ -72,6 +74,7 @@ import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.alertRefusal
 import com.example.androidapp.data.toEmergencyAlertMessage
+import com.example.androidapp.data.toSendFailure
 import com.example.androidapp.data.toEmergencyCancellationMessage
 import com.example.androidapp.pages.admin.CardPadding
 import com.example.androidapp.pages.admin.CardShape
@@ -119,6 +122,7 @@ fun EmergencySendScreen(
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var savedNote by remember { mutableStateOf<String?>(null) }
 
     // The current alert, as saved on this phone.
     var request by remember { mutableStateOf<EmergencyPendingRequest?>(null) }
@@ -154,6 +158,7 @@ fun EmergencySendScreen(
 
     // This alert's texts, if the stored SMS record belongs to it and to this account.
     val currentSms = smsRecord?.takeIf { it.uid == activeUid && it.alertKey == request?.requestId }
+    val connectivity by Connectivity.state.collectAsState()
 
     // SEND_SMS is asked for just before texts are needed. Holds what to do after the answer.
     var afterSmsAnswer by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -357,7 +362,10 @@ fun EmergencySendScreen(
                     }
                     db.collection("users").document(uid).collection("emergencySettings").document("preset")
                         .get(Source.DEFAULT)
-                        .addOnSuccessListener { settings -> finish(settings.getString("message")) }
+                        .addOnSuccessListener { settings ->
+                            savedNote = EmergencySetupRules.loadedNote(settings.metadata.isFromCache)
+                            finish(settings.getString("message"))
+                        }
                         // Not fatal: a quick message or a written one still works.
                         .addOnFailureListener { finish(null) }
                 }.onFailure {
@@ -416,7 +424,11 @@ fun EmergencySendScreen(
                     clearRequestState()
                     error = named
                 } else {
-                    error = failure.toEmergencyAlertMessage()
+                    // Mirrors what the dispatcher saved: queued for signal, or needs the person.
+                    val queued = OfflineQueueLogic.queues(failure.toSendFailure())
+                    request = sent.copy(waitingForSignal = queued)
+                    error = if (OfflineAlertLogic.waitsQuietly(queued, Connectivity.state.value.internet)) null
+                    else failure.toEmergencyAlertMessage()
                 }
             }
         }
@@ -471,7 +483,8 @@ fun EmergencySendScreen(
         val message = overrideMessage?.trim()
         val sent = EmergencyPendingRequest(
             uid = uid, requestId = id, contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
-            hadLocation = snapshot != null, location = snapshot, message = message
+            hadLocation = snapshot != null, location = snapshot, message = message,
+            pressedAtMillis = System.currentTimeMillis()
         )
         // Saved before the countdown, so the alert survives the app closing.
         if (!EmergencyPendingStore.save(context, sent)) {
@@ -595,10 +608,12 @@ fun EmergencySendScreen(
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() }
         )
+        OfflineBanner("emergencySend")
+        savedNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         Text(
             "In-app contacts get a discreet notification that looks like a weather update, and the alert " +
                     "appears in their emergency inbox. SMS contacts get a text from your phone number, which " +
-                    "works without internet. Email isn't sent yet."
+                    "works without internet."
         )
 
         if (sending || cancelling) {
@@ -726,6 +741,14 @@ fun EmergencySendScreen(
         }
 
         val current = request
+        if (viewed == null && countdownNow == null) {
+            // "Texts sent 9:31 · In-app alert waiting for signal… · Sent 9:42 ✓". Hidden with the request in a duress session.
+            OfflineAlertLogic.timeline(current, currentSms, sending,
+                time = { timeFormat.format(Date(it)) }, dateTime = { dateTimeFormat.format(Date(it)) })?.let {
+                Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+            if (OfflineAlertLogic.shows911(connectivity.reach, currentSms, current?.requestId)) NoServiceCard()
+        }
         when {
             loading -> CircularProgressIndicator()
 
@@ -852,15 +875,23 @@ fun EmergencySendScreen(
                 StartSavedTexts()
                 SmsArea(offerOkay = false, okayLabel = "")
                 if (current.contactIds.isNotEmpty()) {
-                    Text("The in-app alert to ${current.contactIds.size} contact${if (current.contactIds.size == 1) "" else "s"} is saved, but the server hasn't confirmed it yet.")
+                    val quiet = OfflineAlertLogic.waitsQuietly(current.waitingForSignal, connectivity.internet)
+                    Text(OfflineAlertLogic.unconfirmedText(current, connectivity.internet))
                     Text("Retry uses the same alert, so it can't be sent twice.")
                     if (current.hadLocation) {
                         Text("Retry keeps the original location snapshot, even if it's older now.")
                         current.location?.let { Text("Captured: ${dateTimeFormat.format(Date(it.capturedAtMillis))}") }
                     }
                     current.message?.let { Text("Message: $it") }
-                    Button(
-                        enabled = !sending && (!current.hadLocation || current.location != null),
+                    val canRetry = !sending && (!current.hadLocation || current.location != null)
+                    // Waiting for signal it goes by itself, so Retry is only a secondary option.
+                    if (quiet) OutlinedButton(
+                        enabled = canRetry,
+                        onClick = { sendRequest(current) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Retry same alert") }
+                    else Button(
+                        enabled = canRetry,
                         onClick = { sendRequest(current) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     ) { Text("Retry same alert") }

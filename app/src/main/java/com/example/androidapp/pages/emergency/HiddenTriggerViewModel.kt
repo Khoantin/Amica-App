@@ -135,7 +135,8 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         val plan = EmergencyDispatcher.planFor(contacts, uid).first
         val request = EmergencyPendingRequest(
             uid = uid, requestId = UUID.randomUUID().toString(), trigger = trigger,
-            contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds
+            contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
+            pressedAtMillis = System.currentTimeMillis()
         )
         val alert = OpenAlert(TriggerWindow(SystemClock.elapsedRealtime()), request,
             EmergencyPendingStore.snapshot(app, uid), contacts, message = null, silent = silent)

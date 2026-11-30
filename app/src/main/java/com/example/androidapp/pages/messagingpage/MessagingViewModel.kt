@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import com.example.androidapp.data.ChatAttachment
+import com.example.androidapp.data.FILES_NEED_INTERNET
+import com.example.androidapp.data.attachmentBlockedOffline
+import com.example.androidapp.connectivity.Connectivity
 import com.example.androidapp.data.ChatConversation
 import com.example.androidapp.data.ChatMessage
 import com.example.androidapp.data.ConversationDoc
@@ -356,6 +359,12 @@ class MessagingViewModel(
             thread = thread.copy(
                 sendError = "This connection is no longer active."
             )
+            return
+        }
+
+        // The draft stays: onAccepted isn't called, so the text isn't lost.
+        if (attachmentBlockedOffline(attachment != null, Connectivity.state.value.internet)) {
+            thread = thread.copy(sendError = FILES_NEED_INTERNET)
             return
         }
 

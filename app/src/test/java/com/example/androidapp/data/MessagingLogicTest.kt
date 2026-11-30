@@ -172,4 +172,27 @@ class MessagingLogicTest {
         assertEquals(listOf("b"), filterInbox(list, prefs, false, ContactType.USER, "").map { it.id })
         assertEquals(listOf("a"), filterInbox(list, prefs, false, null, " ale ").map { it.id })
     }
+
+    // ---------------- offline ----------------
+
+    private fun message(mine: Boolean, pending: Boolean) =
+        ChatMessage(id = "m", senderId = if (mine) "me" else "them", text = "hi", createdAtMillis = 1L, isMine = mine, isPending = pending)
+
+    @Test
+    fun myQueuedMessageSaysWaitingToSendUntilTheServerHasIt() {
+        assertEquals("Waiting to send…", pendingLabel(message(mine = true, pending = true)))
+        // Confirmed: back to its time.
+        assertEquals(null, pendingLabel(message(mine = true, pending = false)))
+        // Never on theirs.
+        assertEquals(null, pendingLabel(message(mine = false, pending = true)))
+    }
+
+    @Test
+    fun aFileIsHeldBackOnlyWhenKnownToBeOffline() {
+        assertTrue(attachmentBlockedOffline(hasAttachment = true, internet = false))
+        assertFalse(attachmentBlockedOffline(hasAttachment = true, internet = true))
+        assertFalse(attachmentBlockedOffline(hasAttachment = true, internet = null))
+        // Text alone is queued by Firestore, so it always goes.
+        assertFalse(attachmentBlockedOffline(hasAttachment = false, internet = false))
+    }
 }

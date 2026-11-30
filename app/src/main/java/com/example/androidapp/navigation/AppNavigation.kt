@@ -908,6 +908,8 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                     // Sign-in and every unlock: keep this device's push token current.
                                     PushRegistration.registerCurrentUser()
                                     CheckInTimers.onAppOpen(context)
+                                    // Fresh contacts and settings on this phone, for when it's offline.
+                                    com.example.androidapp.data.EmergencyCacheWarmer.warm(uid)
                                 }
                             }.onFailure {
                                 error = "We couldn't load your account. Check your connection and try again."
