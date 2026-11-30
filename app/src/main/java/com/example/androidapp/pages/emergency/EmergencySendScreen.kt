@@ -17,11 +17,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import com.example.androidapp.ui.theme.AmicaTeal
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +92,21 @@ import com.example.androidapp.pages.admin.CardShape
 import com.example.androidapp.pages.admin.QuickExitClearance
 import com.example.androidapp.pages.admin.SectionTitle
 import com.example.androidapp.pages.admin.tileColors
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaEmergencyButton
+import com.example.androidapp.ui.components.AmicaEmptyCard
+import com.example.androidapp.ui.components.AmicaErrorText
+import com.example.androidapp.ui.components.AmicaIconBlock
+import com.example.androidapp.ui.components.AmicaLoading
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaSwitchRow
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTopBar
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
 import com.google.android.gms.location.CurrentLocationRequest
@@ -116,6 +142,8 @@ fun EmergencySendScreen(
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var savedMessage by remember { mutableStateOf("") }
     var overrideMessage by remember { mutableStateOf<String?>(null) }
+    var messageOptionsOpen by remember { mutableStateOf(false) }
+    var recentOpen by remember { mutableStateOf(false) }
 
     var loading by remember { mutableStateOf(true) }
     var ready by remember { mutableStateOf(false) }
@@ -588,32 +616,18 @@ fun EmergencySendScreen(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        TextButton(
-            onClick = { if (viewing != null) viewing = null else onBack() },
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text(if (viewing != null) "Back to alert" else "Back")
-        }
-
-        Text(
-            "Send emergency alert",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() }
+    AmicaScreen(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
+        AmicaTopBar(
+            title = "Send emergency alert",
+            onBack = { if (viewing != null) viewing = null else onBack() },
+            backDescription = if (viewing != null) "Back to alert" else "Back"
         )
         OfflineBanner("emergencySend")
         savedNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         Text(
-            "In-app contacts get a discreet notification that looks like a weather update, and the alert " +
-                    "appears in their emergency inbox. SMS contacts get a text from your phone number, which " +
-                    "works without internet."
+            "In-app alerts appear in the emergency inbox with a discreet weather notification. " +
+                    "SMS is sent from your phone number and works without internet.",
+            style = AmicaText.Subtitle
         )
 
         if (sending || cancelling) {
@@ -623,8 +637,8 @@ fun EmergencySendScreen(
                 Text(if (cancelling) "Cancelling…" else "Sending…")
             }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        notice?.let { Text(it) }
+        error?.let { AmicaErrorText(it) }
+        notice?.let { AmicaCard { Text(it, style = AmicaText.Body) } }
 
         val uid = activeUid
         val countdownNow = countdown
@@ -750,7 +764,7 @@ fun EmergencySendScreen(
             if (OfflineAlertLogic.shows911(connectivity.reach, currentSms, current?.requestId)) NoServiceCard()
         }
         when {
-            loading -> CircularProgressIndicator()
+            loading -> AmicaLoading(text = "Loading emergency alert…")
 
             // A past alert opened from Recent alerts.
             viewed != null -> {
@@ -885,31 +899,33 @@ fun EmergencySendScreen(
                     current.message?.let { Text("Message: $it") }
                     val canRetry = !sending && (!current.hadLocation || current.location != null)
                     // Waiting for signal it goes by itself, so Retry is only a secondary option.
-                    if (quiet) OutlinedButton(
-                        enabled = canRetry,
-                        onClick = { sendRequest(current) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("Retry same alert") }
-                    else Button(
-                        enabled = canRetry,
-                        onClick = { sendRequest(current) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    ) { Text("Retry same alert") }
+                    if (quiet) AmicaSecondaryButton(text = "Retry same alert", enabled = canRetry, onClick = { sendRequest(current) })
+                    else AmicaPrimaryButton(text = "Retry same alert", enabled = canRetry, onClick = { sendRequest(current) })
                 }
             }
 
             ready -> {
                 // ---------------- contacts ----------------
-                SectionTitle("Who to alert")
+                val selectedCount = selectedIds.count { id -> readyContacts.any { it.id == id } }
+                Surface(color = AmicaTeal, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recipients", style = AmicaText.Section, color = Color.White, modifier = Modifier.weight(1f))
+                        Text("$selectedCount / ${EmergencyAlertLogic.MAX_RECIPIENTS}", style = AmicaText.Label, color = Color.White)
+                    }
+                }
                 if (contacts.isEmpty()) {
-                    Text("You haven't chosen any emergency contacts. Choose them in Emergency setup.")
+                    AmicaEmptyCard("You haven't chosen any emergency contacts. Choose them in Emergency setup.")
                 }
                 contacts.forEach { contact ->
                     val readiness = EmergencyAlertLogic.readiness(contact.linkedUserId, contact.emergencyInAppOptIn, uid)
                     val channels = channelsOf(contact)
                     val isReady = channels.selectable
                     val checked = isReady && contact.id in selectedIds
-                    Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -924,12 +940,18 @@ fun EmergencySendScreen(
                                         error = null
                                     }
                                 )
-                                .padding(horizontal = CardPadding, vertical = 8.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Checkbox(checked = checked, onCheckedChange = null, enabled = isReady)
-                            Spacer(Modifier.width(12.dp))
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(contact.name.trim().firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(contact.name.ifBlank { "Unnamed contact" }, style = MaterialTheme.typography.titleSmall)
+                                Text(contact.name.ifBlank { "Unnamed contact" }, style = AmicaText.CardTitle)
                                 if (isReady) {
                                     // One chip per channel this contact will get.
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -950,19 +972,23 @@ fun EmergencySendScreen(
                         }
                     }
                 }
-                val selectedCount = selectedIds.count { id -> readyContacts.any { it.id == id } }
                 if (selectedCount > EmergencyAlertLogic.MAX_RECIPIENTS) {
                     Text("Choose up to ${EmergencyAlertLogic.MAX_RECIPIENTS} contacts per alert.", color = MaterialTheme.colorScheme.error)
                 }
 
                 // ---------------- message ----------------
-                SectionTitle("Message")
-                Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Your saved message", style = MaterialTheme.typography.labelLarge)
-                        Text(savedMessage.ifBlank { "No saved message. Pick a quick message or write one below." })
+                AmicaSectionTitle("Emergency Message")
+                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Message for this alert", style = AmicaText.Label)
+                        Text(outgoingMessage.ifBlank { "Choose or write a message." }, style = AmicaText.Body)
+                        TextButton(onClick = { messageOptionsOpen = !messageOptionsOpen }) {
+                            Text(if (messageOptionsOpen) "Hide message options" else "Change message")
+                        }
                     }
                 }
+                if (messageOptionsOpen) {
+                Text("Choose a message for this alert", style = AmicaText.Caption)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = overrideMessage == null,
@@ -987,32 +1013,42 @@ fun EmergencySendScreen(
                     )
                 }
                 overrideMessage?.let { text ->
-                    OutlinedTextField(
+                    AmicaTextField(
                         value = text,
                         onValueChange = { if (it.length <= EmergencyAlertLogic.MESSAGE_MAX) overrideMessage = it },
-                        label = { Text("Message for this alert only") },
-                        supportingText = { Text("${text.length}/${EmergencyAlertLogic.MESSAGE_MAX}. Your saved message isn't changed.") },
-                        minLines = 2,
-                        modifier = Modifier.fillMaxWidth()
+                        label = "Message for this alert only",
+                        supportingText = "${text.length}/${EmergencyAlertLogic.MESSAGE_MAX}. Your saved message isn't changed.",
+                        singleLine = false,
+                        minLines = 2
                     )
                 }
 
+                }
+
                 // ---------------- location ----------------
-                Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Include location snapshot", modifier = Modifier.weight(1f))
-                            Switch(checked = includeLocation, enabled = !sending, onCheckedChange = { enabled ->
+                AmicaSectionTitle("Location")
+                AmicaCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Location snapshot", style = AmicaText.CardTitle)
+                        }
+                        AmicaSwitchRow(
+                            title = "Include location snapshot",
+                            checked = includeLocation,
+                            enabled = !sending,
+                            onCheckedChange = { enabled ->
                                 includeLocation = enabled
                                 locationToken?.cancel()
                                 locationToken = null
                                 locating = false
                                 locationSnapshot = null
                                 locationError = null
-                            })
-                        }
+                            }
+                        )
                         Text("Off by default. When included, the snapshot is stored with this alert and visible to everyone you alert. It doesn't start live location sharing.",
-                            style = MaterialTheme.typography.bodySmall)
+                            style = AmicaText.CardBody)
                         if (includeLocation) {
                             locationSnapshot?.let { snapshot ->
                                 Text(String.format(Locale.US, "Latitude %.5f, longitude %.5f", snapshot.latitude, snapshot.longitude))
@@ -1041,28 +1077,44 @@ fun EmergencySendScreen(
                 }
 
                 // ---------------- send ----------------
+                AmicaSectionTitle("Review and send")
+                AmicaCard {
+                    Text("Recipients", style = AmicaText.Label)
+                    Text(
+                        readyContacts.filter { it.id in selectedIds }.joinToString { it.name.ifBlank { "Unnamed contact" } }
+                            .ifEmpty { "No contacts selected" },
+                        style = AmicaText.Body
+                    )
+                    Text("Location", style = AmicaText.Label)
+                    Text(
+                        when {
+                            !includeLocation -> "Not included"
+                            locationSnapshot == null -> "Snapshot not available yet"
+                            else -> "Snapshot captured ${dateTimeFormat.format(Date(locationSnapshot!!.capturedAtMillis))}"
+                        },
+                        style = AmicaText.CardBody
+                    )
+                }
                 val canSend = !sending && selectedCount in 1..EmergencyAlertLogic.MAX_RECIPIENTS &&
                         EmergencyAlertLogic.isValidMessage(outgoingMessage) && !locating &&
                         (!includeLocation || locationSnapshot != null)
-                Button(
+                AmicaEmergencyButton(
+                    text = "Send alert",
                     enabled = canSend,
                     onClick = {
                         withSmsPermission(readyContacts.filter { it.id in selectedIds && channelsOf(it).sms }.map { it.id }) {
                             startSend()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
-                ) {
-                    Text("Send alert", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                }
+                    minHeight = 72.dp
+                )
                 Text(
                     when {
-                        selectedCount == 0 -> "Tick at least one Ready contact."
+                        selectedCount == 0 -> "Select at least one available contact."
+                        selectedCount > EmergencyAlertLogic.MAX_RECIPIENTS -> "Choose no more than ${EmergencyAlertLogic.MAX_RECIPIENTS} contacts."
                         !EmergencyAlertLogic.isValidMessage(outgoingMessage) -> "Choose or write a message."
+                        locating -> "Wait for your location snapshot."
+                        includeLocation && locationSnapshot == null -> "Get a location snapshot or turn location off."
                         else -> "You'll have 5 seconds to undo before it's sent. This doesn't contact emergency services."
                     },
                     style = MaterialTheme.typography.bodySmall
@@ -1074,7 +1126,10 @@ fun EmergencySendScreen(
 
         // Past alerts, always reachable outside the countdown and a history view.
         if (uid != null && countdownNow == null && viewed == null && !loading) {
-            RecentAlertsSection(uid = uid) { alert ->
+            OutlinedButton(onClick = { recentOpen = !recentOpen }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (recentOpen) "Hide recent alerts" else "Recent alerts")
+            }
+            if (recentOpen) RecentAlertsSection(uid = uid) { alert ->
                 viewingStatus = alert.status
                 viewing = alert
             }

@@ -13,6 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Mic
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaIconBlock
+import com.example.androidapp.ui.components.AmicaSwitchRow
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaTextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,6 +73,7 @@ fun VoicePhraseCard(uid: String) {
     var enabled by remember(uid) { mutableStateOf(settings.isEnabled(uid, AlertTrigger.VOICE_DURESS)) }
     var testing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var detailsOpen by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -152,25 +164,38 @@ fun VoicePhraseCard(uid: String) {
         }.onFailure { status = "Could not clear the phrase." }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Voice phrase",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).semantics { heading() }
-                )
-                Switch(
-                    checked = enabled,
-                    // Off is always possible; on needs a usable saved phrase.
-                    enabled = enabled || VoicePhrases.duressError(saved.duress) == null,
-                    onCheckedChange = { if (settings.setEnabled(uid, AlertTrigger.VOICE_DURESS, it)) enabled = it }
-                )
+    AmicaCard {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AmicaIconBlock(Icons.Outlined.Mic)
+                Column(Modifier.weight(1f)) {
+                    Text("Voice phrase", style = AmicaText.CardTitle, modifier = Modifier.semantics { heading() })
+                    Text(
+                        when {
+                            enabled -> "Enabled on this phone"
+                            saved.duress.isBlank() -> "No phrase configured"
+                            else -> "Disabled on this phone"
+                        }, style = AmicaText.Caption
+                    )
+                }
             }
+            AmicaSwitchRow(
+                title = "Enable voice trigger",
+                checked = enabled,
+                enabled = enabled || VoicePhrases.duressError(saved.duress) == null,
+                onCheckedChange = { if (settings.setEnabled(uid, AlertTrigger.VOICE_DURESS, it)) enabled = it }
+            )
             Text(
-                text = "Tap Voice on the weather screen and say your phrase. The same 5-second cancel window, message, " +
-                        "contacts and 60-second wait apply as for the hidden trigger. It goes to your emergency contacts, " +
-                        "not your Location Sharing contacts, and doesn't start live location sharing.",
+                text = "Tap Voice on the weather screen and say your phrase. You have 5 seconds to cancel. " +
+                        "Alerts go to emergency contacts and do not start live location sharing.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            TextButton(onClick = { detailsOpen = !detailsOpen }) {
+                Text(if (detailsOpen) "Hide how it works" else "How it works")
+            }
+            if (detailsOpen) Text(
+                "The cooldown is 30 seconds. A prior alert still retrying can delay another trigger for up to 2 minutes. " +
+                        "Emergency contacts are separate from Location Sharing contacts.",
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
@@ -178,7 +203,7 @@ fun VoicePhraseCard(uid: String) {
                         "Android shows its microphone indicator and may play a sound while listening.",
                 style = MaterialTheme.typography.bodySmall
             )
-            OutlinedTextField(
+            AmicaTextField(
                 value = phrase,
                 onValueChange = {
                     if (it.length <= VOICE_PHRASE_MAX) {
@@ -187,18 +212,22 @@ fun VoicePhraseCard(uid: String) {
                     }
                 },
                 enabled = !testing,
-                label = { Text("Your phrase") },
+                label = "Your phrase",
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth()
             )
+            if (!hasMicrophone()) {
+                Text("Microphone permission is off. Allow it to test or use this trigger.", color = MaterialTheme.colorScheme.error, style = AmicaText.Caption)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                AmicaPrimaryButton(
+                    text = "Save phrase",
                     enabled = !testing && phrase.isNotBlank() && phrase.trim() != saved.duress,
                     onClick = ::save,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Save phrase") }
+                    modifier = Modifier
+                )
                 OutlinedButton(
                     enabled = testing || phrase.isNotBlank(),
                     onClick = {
@@ -216,7 +245,10 @@ fun VoicePhraseCard(uid: String) {
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("Clear") }
             }
-            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            status?.let {
+                Text(if (testing) "Testing · $it" else it, style = AmicaText.Caption,
+                    modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            }
         }
     }
 }
