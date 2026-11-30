@@ -72,6 +72,7 @@ import com.example.androidapp.data.StaffChatItem
 import com.example.androidapp.data.StaffMessage
 import com.example.androidapp.data.StaffMessagingLogic
 import com.example.androidapp.data.StaffThread
+import com.example.androidapp.pages.admin.AdminPageHeader
 import com.example.androidapp.pages.admin.AdminScreenHeader
 import com.example.androidapp.pages.admin.CardPadding
 import com.example.androidapp.pages.admin.CardShape
@@ -196,9 +197,7 @@ fun StaffInboxPage(
     ) {
         item(key = "header") {
             Column {
-                Spacer(Modifier.height(ScreenTopSpacing - 48.dp))
-                BackLink("Admin dashboard", onBack)
-                AdminScreenHeader(title = "Staff messages")
+                AdminPageHeader(title = "Staff messages", onBack = onBack, backDescription = "Admin dashboard")
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = ADMIN_ANONYMITY_HINT,
@@ -266,7 +265,7 @@ fun StaffInboxPage(
                 ThreadRow(thread, onClick = {
                     onOpenThread(thread.supportUid, thread.supportDisplayName)
                 })
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
             }
         }
 
@@ -295,8 +294,9 @@ private fun ThreadRow(thread: StaffThread, onClick: () -> Unit) {
 
     Card(
         onClick = onClick,
-        shape = CardShape,
-        colors = tileColors(),
+        shape = com.example.androidapp.ui.components.AmicaShapes.Card,
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = com.example.androidapp.ui.theme.AmicaSurface, contentColor = com.example.androidapp.ui.theme.AmicaInk),
+        border = androidx.compose.foundation.BorderStroke(1.dp, com.example.androidapp.ui.theme.AmicaTeal),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -309,7 +309,7 @@ private fun ThreadRow(thread: StaffThread, onClick: () -> Unit) {
             }
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(CardPadding),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -446,8 +446,11 @@ fun StaffThreadPage(
         Column(Modifier.padding(horizontal = ScreenHorizontalPadding)) {
             Spacer(Modifier.height(ScreenTopSpacing - 48.dp))
             if (isAdmin) {
-                BackLink("Staff messages", onBack)
-                AdminScreenHeader(title = supportName.ifBlank { "Support staff" })
+                AdminPageHeader(
+                    title = supportName.ifBlank { "Support staff" },
+                    onBack = onBack,
+                    backDescription = "Staff messages"
+                )
             } else {
                 BackLink("Dashboard", onBack)
                 // Same title treatment as SupportDashboardPage.
