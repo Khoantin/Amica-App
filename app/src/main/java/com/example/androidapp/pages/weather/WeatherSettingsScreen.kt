@@ -72,7 +72,7 @@ fun WeatherSettingsScreen(
         Spacer(Modifier.height(25.dp))
         SettingsSectionTitle("ABOUT")
         SettingsRow("Weather information", "›") { dialog = "information" }
-        SettingsRow("Contact us", "›", onContactUsClick)
+        SettingsRow("Contact support", "›", onContactUsClick)
         SettingsRow("App version", version) { dialog = "version" }
         Spacer(Modifier.height(25.dp))
         SettingsSectionTitle("WEATHER DATA AND LICENCES")
