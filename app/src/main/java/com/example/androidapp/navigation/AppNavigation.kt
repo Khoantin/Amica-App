@@ -1120,6 +1120,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     val staffBadge: StaffInboxViewModel = viewModel()
                     val adminScope = rememberCoroutineScope()
                     val appContext = LocalContext.current.applicationContext
+                    var adminDisplayName by remember { mutableStateOf("") }
+                    LaunchedEffect(Unit) {
+                        val uid = AuthRepository().currentUser?.uid ?: return@LaunchedEffect
+                        UserRepository().getProfile(uid) { result ->
+                            result.onSuccess { profile ->
+                                if (profile != null) adminDisplayName = profile.displayName
+                            }
+                        }
+                    }
 
                     var signingOut by remember {
                         mutableStateOf(false)
@@ -1132,6 +1141,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                     }
 
                     AdminDashboardPage(
+                        displayName = adminDisplayName,
                         state = adminViewModel.state,
                         emergencyState = adminViewModel.emergencyState,
                         onRetryEmergency = {
