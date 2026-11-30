@@ -101,6 +101,16 @@ data class ChatMessage(
     val attachment: ChatAttachment? = null
 )
 
+/** "Waiting to send…" on my own message until the server has it (Firestore keeps it queued, even offline). */
+fun pendingLabel(message: ChatMessage): String? =
+    if (message.isMine && message.isPending) "Waiting to send…" else null
+
+/** A file has to upload before its message can be queued, so it needs internet. */
+const val FILES_NEED_INTERNET = "Files need internet. Send it when you're back online."
+
+/** Only a phone known to be offline holds back a file; while unknown it's tried. */
+fun attachmentBlockedOffline(hasAttachment: Boolean, internet: Boolean?): Boolean = hasAttachment && internet == false
+
 // Raw conversations/{id} document, without Firebase types so it can be unit tested.
 data class ConversationDoc(
     val id: String,

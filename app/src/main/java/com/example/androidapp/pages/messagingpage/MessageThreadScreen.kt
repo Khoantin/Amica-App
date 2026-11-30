@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,6 +67,7 @@ import com.example.androidapp.data.ChatMessage
 import com.example.androidapp.data.MAX_MESSAGE_LENGTH
 import com.example.androidapp.data.PendingAttachment
 import com.example.androidapp.data.attachmentError
+import com.example.androidapp.data.pendingLabel
 import com.example.androidapp.data.canSend
 import com.example.androidapp.data.formatFileSize
 import com.example.androidapp.data.formatMessageTime
@@ -525,13 +527,24 @@ fun MessageBubble(
                     }
                 }
 
-                Text(
-                    text = if (message.isPending) "Sending…"
-                    else formatMessageTime(message.createdAtMillis),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = softColor,
-                    modifier = Modifier.align(Alignment.End)
-                )
+                val waiting = pendingLabel(message)
+                Row(
+                    modifier = Modifier.align(Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (waiting != null) {
+                        Icon(
+                            Icons.Outlined.Schedule, contentDescription = null, tint = softColor,
+                            modifier = Modifier.size(12.dp).padding(end = 2.dp)
+                        )
+                    }
+                    Text(
+                        // Back to the time once the server has it.
+                        text = waiting ?: formatMessageTime(message.createdAtMillis),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = softColor
+                    )
+                }
             }
         }
     }
