@@ -1,5 +1,11 @@
 package com.example.androidapp.pages.weather
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +30,17 @@ fun WeatherSettingsScreen(
     onChangeLocation: () -> Unit = {}
 ) {
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val version = remember(context) {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    fun openLink(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No browser app available.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -56,7 +73,14 @@ fun WeatherSettingsScreen(
         SettingsSectionTitle("ABOUT")
         SettingsRow("Weather information", "›") { dialog = "information" }
         SettingsRow("Contact us", "›", onContactUsClick)
-        SettingsRow("App version", "1.0") { dialog = "version" }
+        SettingsRow("App version", version) { dialog = "version" }
+        Spacer(Modifier.height(25.dp))
+        SettingsSectionTitle("WEATHER DATA AND LICENCES")
+        SettingsRow("Weather data by Open-Meteo", "›") { openLink("https://open-meteo.com/") }
+        SettingsRow("Weather data licence: CC BY 4.0", "›") { openLink("https://creativecommons.org/licenses/by/4.0/") }
+        SettingsRow("Location data by GeoNames", "›") { openLink("https://www.geonames.org/") }
+        SettingsRow("Map data: OpenStreetMap", "›") { openLink("https://www.openstreetmap.org/copyright") }
+        SettingsRow("Leaflet licence and copyright", "›") { openLink("https://github.com/Leaflet/Leaflet/blob/v1.9.4/LICENSE") }
     }
 
     val choices = when (dialog) {
@@ -106,9 +130,7 @@ fun WeatherSettingsScreen(
             onDismissRequest = { dialog = null },
             title = { Text(if (dialog == "version") "App version" else "Weather information") },
             text = { Text(if (dialog == "version") {
-                "Weather ${androidx.compose.ui.platform.LocalContext.current.packageManager.getPackageInfo(
-                    androidx.compose.ui.platform.LocalContext.current.packageName, 0
-                ).versionName}"
+                "WeatherNow $version"
             } else {
                 "Forecasts are provided by Open-Meteo. Weather refreshes every 30 minutes while the weather screen is open. You can also refresh manually. Offline mode shows the last saved forecast for the selected city. Auto theme uses that city's sunrise and sunset, with 6 AM–6 PM as a fallback when today's forecast is unavailable."
             }) },
