@@ -84,6 +84,9 @@ class AlertsInProgress {
         running.removeAll { it.requestId == requestId }
     }
 
+    /** A call or retry for [requestId] is under way, however long ago it started. */
+    fun isRunning(requestId: String): Boolean = running.any { it.requestId == requestId }
+
     /** The rule that keeps retries going: [saved], the account's request on disk, isn't another one or confirmed. */
     fun isBlocking(uid: String, saved: EmergencyPendingRequest?, nowMillis: Long): Boolean = running.any {
         it.uid == uid && nowMillis - it.startedAtMillis < MAX_WAIT_MILLIS &&

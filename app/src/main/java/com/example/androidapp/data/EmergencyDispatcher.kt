@@ -6,8 +6,13 @@ import com.example.androidapp.pages.emergency.AlertTrigger
 import com.example.androidapp.pages.emergency.AlertsInProgress
 import com.example.androidapp.pages.emergency.DispatchPlan
 import com.example.androidapp.pages.emergency.EmergencyAlertLogic
+import com.example.androidapp.connectivity.Connectivity
+import com.example.androidapp.notifications.CheckInTimers
 import com.example.androidapp.pages.emergency.EmergencySmsLogic
+import com.example.androidapp.pages.emergency.ForwardStep
 import com.example.androidapp.pages.emergency.HiddenTriggerLogic
+import com.example.androidapp.pages.emergency.OfflineQueueLogic
+import com.google.firebase.auth.FirebaseAuth
 import com.example.androidapp.pages.emergency.NextStep
 import com.example.androidapp.pages.emergency.SendFailure
 import com.google.firebase.functions.FirebaseFunctionsException
@@ -74,6 +79,11 @@ object EmergencyDispatcher {
         onResult: (Result<EmergencyPendingRequest>, savedOnPhone: Boolean) -> Unit
     ) {
         val app = context.applicationContext
+        // Queued before the call: if it fails offline, or the app dies on the way, it goes later by itself.
+        if (!request.completed && !request.waitingForSignal && !isReplaced(app, request)) {
+            EmergencyPendingStore.save(app, request.copy(waitingForSignal = true))
+        }
+        if (!request.completed) EmergencyForwardJob.schedule(app)
         val entry = inProgress.start(request, SystemClock.elapsedRealtime())
         repository.sendInAppAlert(
             uid = request.uid, requestId = request.requestId, contactIds = request.contactIds,
@@ -83,9 +93,18 @@ object EmergencyDispatcher {
             result.onSuccess {
                 val done = request.confirmed(it.state, it.inAppRecordCount)
                 // A newer alert may have taken its place while this one was on its way.
-                val saved = isReplaced(app, request) || EmergencyPendingStore.save(app, done)
+                val replaced = isReplaced(app, request)
+                val saved = replaced || EmergencyPendingStore.save(app, done)
+                // Confirmed: nothing is left for the backup job, unless a newer alert now owns it.
+                if (!replaced && saved) EmergencyForwardJob.cancel(app)
                 onResult(Result.success(done), saved)
-            }.onFailure { onResult(Result.failure(it), false) }
+            }.onFailure { error ->
+                // Only a lack of connection is worth waiting for; anything else needs the Send screen.
+                if (!OfflineQueueLogic.queues(error.toSendFailure()) && !isReplaced(app, request) && !isConfirmed(app, request)) {
+                    stored(app, request.uid)?.let { EmergencyPendingStore.save(app, it.copy(waitingForSignal = false)) }
+                }
+                onResult(Result.failure(error), false)
+            }
         }
     }
 
@@ -124,6 +143,8 @@ object EmergencyDispatcher {
         val app = context.applicationContext
         val request = stored(app, uid)?.takeIf { AlertTrigger.isHidden(it.trigger) } ?: return false
         if (request.state == "cancelled" || request.state == EmergencyPendingRequest.STATE_SMS_ONLY) return false
+        // Saved, so a restart can't forward an alert that was cancelled while it waited for signal.
+        if (!request.completed && request.waitingForSignal) EmergencyPendingStore.save(app, request.copy(waitingForSignal = false))
         // An attempt still on its way to the server is cancelled again when it ends.
         cancelRequested += request.requestId
         // Nothing is left to send, so it mustn't hold up a new alert.
@@ -145,7 +166,8 @@ object EmergencyDispatcher {
     }
 
     private suspend fun submitWithRetries(app: Context, first: EmergencyPendingRequest, repository: EmergencyAlertRepository) {
-        var request = first
+        // As submit() saves it, so a contact or location change here keeps it queued.
+        var request = first.copy(waitingForSignal = true)
         var retries = 0
         while (!isReplaced(app, request) && !isConfirmed(app, request)) {
             val error = submitOnce(app, request, repository)
@@ -179,6 +201,77 @@ object EmergencyDispatcher {
                     return
                 }
                 NextStep.LeaveSaved -> return
+            }
+        }
+    }
+
+    private val forwarding = mutableSetOf<String>()
+
+    /**
+     * Sends the signed-in account's queued in-app alert again, with the same
+     * requestId, so the server accepts it once whoever calls this and however
+     * often. One at a time: a call already under way for it is left to finish.
+     * True when nothing is left to forward; false to try again later.
+     */
+    suspend fun forwardQueued(context: Context, repository: EmergencyAlertRepository = EmergencyAlertRepository()): Boolean {
+        val app = context.applicationContext
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return true
+        var request = stored(app, uid) ?: return true
+        if (!OfflineQueueLogic.shouldForward(request, System.currentTimeMillis())) return true
+        val id = request.requestId
+        if (inProgress.isRunning(id) || !forwarding.add(id)) return false
+        try {
+            while (true) {
+                if (isReplaced(app, request) || isConfirmed(app, request) || id in cancelRequested) return true
+                val error = submitOnce(app, request, repository) ?: return true
+                if (id in cancelRequested) {
+                    cancelOnServer(app, stored(app, uid)?.takeIf { it.requestId == id } ?: request, repository)
+                    return true
+                }
+                val step = OfflineQueueLogic.afterFailure(error.toSendFailure(), request.contactIds, error.alertRefusal()?.contactId,
+                    hasLocation = request.location != null, hasTexts = request.smsContactIds.isNotEmpty())
+                when (step) {
+                    ForwardStep.KeepWaiting -> return false
+                    is ForwardStep.Then -> when (val next = step.step) {
+                        is NextStep.WithoutContact ->
+                            request = request.copy(contactIds = next.contactIds).also { EmergencyPendingStore.save(app, it) }
+                        NextStep.WithoutLocation ->
+                            request = request.copy(location = null, hadLocation = false).also { EmergencyPendingStore.save(app, it) }
+                        NextStep.TextsOnly -> {
+                            EmergencyPendingStore.save(app, request.asSmsOnly())
+                            return true
+                        }
+                        // Not a connection problem: it stays saved for the Send screen.
+                        is NextStep.RetryAfter, NextStep.LeaveSaved -> {
+                            EmergencyPendingStore.save(app, request.copy(waitingForSignal = false))
+                            return true
+                        }
+                    }
+                }
+            }
+        } finally {
+            forwarding.remove(id)
+        }
+    }
+
+    private var watching = false
+
+    /**
+     * Forwards the queued alert, and confirms a queued check-in, whenever
+     * internet comes back. Once per process; [EmergencyForwardJob] covers restarts.
+     */
+    fun watchConnectivity(context: Context) {
+        if (watching) return
+        watching = true
+        val app = context.applicationContext
+        scope.launch {
+            var previous: Boolean? = null
+            Connectivity.state.collect { state ->
+                if (OfflineQueueLogic.reconnected(previous, state.internet)) {
+                    launch { if (forwardQueued(app)) EmergencyForwardJob.cancel(app) }
+                    CheckInTimers.launch { CheckInTimers.confirmPending(app) }
+                }
+                previous = state.internet
             }
         }
     }

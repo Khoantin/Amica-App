@@ -471,7 +471,8 @@ fun EmergencySendScreen(
         val message = overrideMessage?.trim()
         val sent = EmergencyPendingRequest(
             uid = uid, requestId = id, contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
-            hadLocation = snapshot != null, location = snapshot, message = message
+            hadLocation = snapshot != null, location = snapshot, message = message,
+            pressedAtMillis = System.currentTimeMillis()
         )
         // Saved before the countdown, so the alert survives the app closing.
         if (!EmergencyPendingStore.save(context, sent)) {

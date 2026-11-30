@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
 import com.example.androidapp.pages.locationsharing.LiveShares
 import com.example.androidapp.connectivity.Connectivity
+import com.example.androidapp.data.EmergencyDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.example.androidapp.ui.theme.AndroidAppTheme
@@ -54,6 +55,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { LiveShares.reconcile(applicationContext) }
         // App-wide internet, cell service and SMS permission, for any screen to read.
         Connectivity.start(this)
+        // A queued alert or check-in goes as soon as internet is back.
+        EmergencyDispatcher.watchConnectivity(this)
 
         enableEdgeToEdge()
 

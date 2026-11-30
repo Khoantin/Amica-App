@@ -29,7 +29,13 @@ data class EmergencyPendingRequest(
     val state: String = "",
     val cancellationPending: Boolean = false,
     /** Set on disk before the first text is handed to Android, so texts start at most once. */
-    val textsStarted: Boolean = false
+    val textsStarted: Boolean = false,
+    /** The in-app part failed for lack of a connection and goes by itself once there is one. */
+    val waitingForSignal: Boolean = false,
+    /** When it was pressed, by this phone's clock. 0 for one saved before this existed. */
+    val pressedAtMillis: Long = 0L,
+    /** When the server confirmed the in-app part. */
+    val confirmedAtMillis: Long? = null
 ) {
     val eventId: String get() = "${uid}_${requestId.lowercase()}"
 
@@ -38,9 +44,12 @@ data class EmergencyPendingRequest(
 
     /** Texts only: there's no server event. The SMS contacts stay on the request. */
     fun asSmsOnly() = copy(contactIds = emptyList(), completed = true, count = 0,
-        state = STATE_SMS_ONLY, cancellationPending = false)
+        state = STATE_SMS_ONLY, cancellationPending = false, waitingForSignal = false)
 
-    fun confirmed(state: String, count: Int) = copy(completed = true, state = state, count = count)
+    /** The first confirmation time is kept: a later cancellation confirms again. */
+    fun confirmed(state: String, count: Int, atMillis: Long = System.currentTimeMillis()) =
+        copy(completed = true, state = state, count = count, waitingForSignal = false,
+            confirmedAtMillis = confirmedAtMillis ?: atMillis)
 
     /** What a later visit accepts. Anything else couldn't be acted on. */
     fun isConsistent(): Boolean {
@@ -110,7 +119,10 @@ object EmergencyPendingStore {
             state = data.optString("state", ""),
             cancellationPending = data.optBoolean("cancellationPending", false),
             // Saved before this flag existed: assume they started, so they can't go twice.
-            textsStarted = data.optBoolean("textsStarted", true) || claims.isClaimed(claimKey(uid, id))
+            textsStarted = data.optBoolean("textsStarted", true) || claims.isClaimed(claimKey(uid, id)),
+            waitingForSignal = data.optBoolean("waitingForSignal", false),
+            pressedAtMillis = data.optLong("pressedAtMillis", 0L),
+            confirmedAtMillis = data.optLong("confirmedAtMillis", 0L).takeIf { it > 0L }
         )
         if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty()) return null
         check(request.isConsistent())
@@ -147,6 +159,10 @@ object EmergencyPendingStore {
                 put("hadLocation", current.hadLocation)
                 put("cancellationPending", current.cancellationPending)
                 put("textsStarted", current.textsStarted)
+                // Times and a flag only, in clear like the ids.
+                put("waitingForSignal", current.waitingForSignal)
+                put("pressedAtMillis", current.pressedAtMillis)
+                current.confirmedAtMillis?.let { put("confirmedAtMillis", it) }
                 put("hadMessage", current.keepsContent && current.message != null)
                 if (current.keepsContent) {
                     current.location?.let {
