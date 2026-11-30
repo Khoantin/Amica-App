@@ -74,6 +74,7 @@ import com.example.androidapp.data.TrustedContact
 import com.example.androidapp.data.TrustedContactRepository
 import com.example.androidapp.data.alertRefusal
 import com.example.androidapp.data.toEmergencyAlertMessage
+import com.example.androidapp.data.toSendFailure
 import com.example.androidapp.data.toEmergencyCancellationMessage
 import com.example.androidapp.pages.admin.CardPadding
 import com.example.androidapp.pages.admin.CardShape
@@ -423,7 +424,11 @@ fun EmergencySendScreen(
                     clearRequestState()
                     error = named
                 } else {
-                    error = failure.toEmergencyAlertMessage()
+                    // Mirrors what the dispatcher saved: queued for signal, or needs the person.
+                    val queued = OfflineQueueLogic.queues(failure.toSendFailure())
+                    request = sent.copy(waitingForSignal = queued)
+                    error = if (OfflineAlertLogic.waitsQuietly(queued, Connectivity.state.value.internet)) null
+                    else failure.toEmergencyAlertMessage()
                 }
             }
         }
@@ -738,7 +743,8 @@ fun EmergencySendScreen(
         val current = request
         if (viewed == null && countdownNow == null) {
             // "Texts sent 9:31 · In-app alert waiting for signal… · Sent 9:42 ✓". Hidden with the request in a duress session.
-            OfflineAlertLogic.timeline(current, currentSms, sending) { timeFormat.format(Date(it)) }?.let {
+            OfflineAlertLogic.timeline(current, currentSms, sending,
+                time = { timeFormat.format(Date(it)) }, dateTime = { dateTimeFormat.format(Date(it)) })?.let {
                 Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
             if (OfflineAlertLogic.shows911(connectivity.reach, currentSms, current?.requestId)) NoServiceCard()
@@ -869,15 +875,23 @@ fun EmergencySendScreen(
                 StartSavedTexts()
                 SmsArea(offerOkay = false, okayLabel = "")
                 if (current.contactIds.isNotEmpty()) {
-                    Text("The in-app alert to ${current.contactIds.size} contact${if (current.contactIds.size == 1) "" else "s"} is saved, but the server hasn't confirmed it yet.")
+                    val quiet = OfflineAlertLogic.waitsQuietly(current.waitingForSignal, connectivity.internet)
+                    Text(OfflineAlertLogic.unconfirmedText(current, connectivity.internet))
                     Text("Retry uses the same alert, so it can't be sent twice.")
                     if (current.hadLocation) {
                         Text("Retry keeps the original location snapshot, even if it's older now.")
                         current.location?.let { Text("Captured: ${dateTimeFormat.format(Date(it.capturedAtMillis))}") }
                     }
                     current.message?.let { Text("Message: $it") }
-                    Button(
-                        enabled = !sending && (!current.hadLocation || current.location != null),
+                    val canRetry = !sending && (!current.hadLocation || current.location != null)
+                    // Waiting for signal it goes by itself, so Retry is only a secondary option.
+                    if (quiet) OutlinedButton(
+                        enabled = canRetry,
+                        onClick = { sendRequest(current) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Retry same alert") }
+                    else Button(
+                        enabled = canRetry,
                         onClick = { sendRequest(current) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     ) { Text("Retry same alert") }

@@ -5,6 +5,8 @@ import com.example.androidapp.data.EmergencyPendingRequest
 import com.example.androidapp.data.SmsAlertRecord
 import com.example.androidapp.security.PrivacyLevel
 import com.example.androidapp.security.PrivacyRoutePolicy
+import java.util.Calendar
+import java.util.TimeZone
 
 /** What the Send screen and the check-in timer say about an alert when the phone is offline. */
 object OfflineAlertLogic {
@@ -16,24 +18,33 @@ object OfflineAlertLogic {
 
     /**
      * The honest timeline: "Texts sent 9:31 · In-app alert waiting for signal… · Sent 9:42 ✓".
-     * Null when there's nothing to say. [time] formats a time of day.
+     * Null when there's nothing to say. [time] formats a time of day; [dateTime]
+     * is used for every time instead when they fall on different days in [zone].
      */
     fun timeline(
         request: EmergencyPendingRequest?,
         texts: SmsAlertRecord?,
         sending: Boolean,
-        time: (Long) -> String
+        time: (Long) -> String,
+        dateTime: (Long) -> String = time,
+        zone: TimeZone = TimeZone.getDefault()
     ): String? {
         request ?: return null
         val parts = mutableListOf<String>()
-        texts?.takeIf { it.alertKey == request.requestId && request.smsContactIds.isNotEmpty() }?.let { record ->
+        val record = texts?.takeIf { it.alertKey == request.requestId && request.smsContactIds.isNotEmpty() }
+        val sentAt = record?.let { r ->
+            r.startedAtMillis.takeIf { it > 0 }
+                ?: r.alertStatuses.filter { it.state == SmsState.SENT || it.state == SmsState.DELIVERED }.minOfOrNull { it.updatedAtMillis }
+        }
+        val confirmedAt = request.confirmedAtMillis.takeIf { request.completed }
+        val days = listOfNotNull(sentAt?.takeIf { it > 0 }, confirmedAt).map { dayOf(it, zone) }.toSet()
+        val at = if (days.size > 1) dateTime else time
+        record?.let { record ->
             val statuses = record.alertStatuses
-            val sentAt = record.startedAtMillis.takeIf { it > 0 }
-                ?: statuses.filter { it.state == SmsState.SENT || it.state == SmsState.DELIVERED }.minOfOrNull { it.updatedAtMillis }
             parts += when {
                 EmergencySmsLogic.allFailed(statuses) -> "Texts didn't send"
                 statuses.any { it.state == SmsState.SENT || it.state == SmsState.DELIVERED } ->
-                    "Texts sent" + (sentAt?.takeIf { it > 0 }?.let { " ${time(it)}" } ?: "")
+                    "Texts sent" + (sentAt?.takeIf { it > 0 }?.let { " ${at(it)}" } ?: "")
                 else -> "Sending texts…"
             }
         }
@@ -41,12 +52,11 @@ object OfflineAlertLogic {
         if (request.state != EmergencyPendingRequest.STATE_SMS_ONLY && request.contactIds.isNotEmpty()) {
             when {
                 request.completed -> {
-                    val confirmedAt = request.confirmedAtMillis
                     if (confirmedAt != null && waited(request.pressedAtMillis, confirmedAt)) {
                         parts += "In-app alert waiting for signal…"
-                        parts += "Sent ${time(confirmedAt)} ✓"
+                        parts += "Sent ${at(confirmedAt)} ✓"
                     } else {
-                        parts += "In-app alert sent" + (confirmedAt?.let { " ${time(it)}" } ?: "") + " ✓"
+                        parts += "In-app alert sent" + (confirmedAt?.let { " ${at(it)}" } ?: "") + " ✓"
                     }
                 }
                 sending -> parts += "Sending in-app alert…"
@@ -56,6 +66,19 @@ object OfflineAlertLogic {
         }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
+
+    private fun dayOf(millis: Long, zone: TimeZone): Int =
+        Calendar.getInstance(zone).apply { timeInMillis = millis }.let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+
+    const val QUEUED_TEXT = "You're offline. The in-app alert will send automatically when you're back online."
+
+    /** A failed send that's queued for signal is calm, not red; a failure while online is a real one. */
+    fun waitsQuietly(queued: Boolean, internet: Boolean?): Boolean = queued && internet != true
+
+    /** What the Send screen says about an in-app alert the server hasn't confirmed. */
+    fun unconfirmedText(request: EmergencyPendingRequest, internet: Boolean?): String =
+        if (waitsQuietly(request.waitingForSignal, internet)) QUEUED_TEXT
+        else "The in-app alert to ${request.contactIds.size} contact${if (request.contactIds.size == 1) "" else "s"} is saved, but the server hasn't confirmed it yet."
 
     fun waited(pressedAtMillis: Long, confirmedAtMillis: Long): Boolean =
         pressedAtMillis > 0 && confirmedAtMillis - pressedAtMillis > WAITED_MILLIS

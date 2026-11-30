@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.TimeZone
 
 class OfflineAlertLogicTest {
     private val id = "6f1c2a4e-7b3d-4c8e-9a1f-2b3c4d5e6f70"
@@ -39,6 +40,33 @@ class OfflineAlertLogicTest {
         val sent = request.confirmed("active", 1, atMillis = pressed + 11 * minute)
         assertEquals("Texts sent t+0 · In-app alert waiting for signal… · Sent t+11 ✓",
             OfflineAlertLogic.timeline(sent, texts(SmsState.DELIVERED to null), sending = false, time))
+    }
+
+    @Test
+    fun theTimelineDatesTimesOnDifferentDays() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val dated: (Long) -> String = { "d" + time(it) }
+        // pressed is 08:00 UTC; 18 hours later is the next day.
+        val nextDay = request.confirmed("active", 1, atMillis = pressed + 18 * 60 * minute)
+        assertEquals("Texts sent dt+0 · In-app alert waiting for signal… · Sent dt+1080 ✓",
+            OfflineAlertLogic.timeline(nextDay, texts(SmsState.SENT to null), sending = false, time, dated, utc))
+        val sameDay = request.confirmed("active", 1, atMillis = pressed + 11 * minute)
+        assertEquals("Texts sent t+0 · In-app alert waiting for signal… · Sent t+11 ✓",
+            OfflineAlertLogic.timeline(sameDay, texts(SmsState.SENT to null), sending = false, time, dated, utc))
+    }
+
+    @Test
+    fun aQueuedAlertIsCalmOfflineAndRedOnlyForRealFailures() {
+        // Waiting for signal and not online: no red error, the offline wording instead.
+        assertTrue(OfflineAlertLogic.waitsQuietly(queued = true, internet = false))
+        assertTrue(OfflineAlertLogic.waitsQuietly(queued = true, internet = null))
+        assertEquals(OfflineAlertLogic.QUEUED_TEXT,
+            OfflineAlertLogic.unconfirmedText(request.copy(waitingForSignal = true), internet = false))
+        // Online, or a failure that isn't about connection: the real message.
+        assertFalse(OfflineAlertLogic.waitsQuietly(queued = true, internet = true))
+        assertFalse(OfflineAlertLogic.waitsQuietly(queued = false, internet = false))
+        assertEquals("The in-app alert to 1 contact is saved, but the server hasn't confirmed it yet.",
+            OfflineAlertLogic.unconfirmedText(request, internet = false))
     }
 
     @Test

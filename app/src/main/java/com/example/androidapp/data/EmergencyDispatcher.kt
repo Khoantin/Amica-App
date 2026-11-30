@@ -297,7 +297,7 @@ object EmergencyDispatcher {
         stored(app, request.uid)?.completed == true
 }
 
-private fun Throwable.toSendFailure(): SendFailure = when {
+internal fun Throwable.toSendFailure(): SendFailure = when {
     alertRefusal() != null -> SendFailure.REFUSED_CONTACT
     this is FirebaseFunctionsException -> when (code) {
         FirebaseFunctionsException.Code.UNAVAILABLE,
