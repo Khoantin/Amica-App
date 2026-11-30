@@ -65,6 +65,7 @@ import com.example.androidapp.data.EmergencySmsStore
 import com.example.androidapp.data.SmsAlertRecord
 import com.example.androidapp.data.SmsRecipient
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
+import com.example.androidapp.connectivity.Connectivity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.collectAsState
@@ -154,6 +155,7 @@ fun EmergencySendScreen(
 
     // This alert's texts, if the stored SMS record belongs to it and to this account.
     val currentSms = smsRecord?.takeIf { it.uid == activeUid && it.alertKey == request?.requestId }
+    val connectivity by Connectivity.state.collectAsState()
 
     // SEND_SMS is asked for just before texts are needed. Holds what to do after the answer.
     var afterSmsAnswer by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -727,6 +729,13 @@ fun EmergencySendScreen(
         }
 
         val current = request
+        if (viewed == null && countdownNow == null) {
+            // "Texts sent 9:31 · In-app alert waiting for signal… · Sent 9:42 ✓". Hidden with the request in a duress session.
+            OfflineAlertLogic.timeline(current, currentSms, sending) { timeFormat.format(Date(it)) }?.let {
+                Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+            if (OfflineAlertLogic.shows911(connectivity.reach, currentSms, current?.requestId)) NoServiceCard()
+        }
         when {
             loading -> CircularProgressIndicator()
 

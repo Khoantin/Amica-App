@@ -203,6 +203,9 @@ object EmergencySmsLogic {
         if (error is SecurityException) "SecurityException: " + error.message.orEmpty().replace(Regex("[+]?[0-9]{7,}"), "#")
         else error.javaClass.simpleName
 
+    /** The text failed because the phone had no mobile service, or the radio was off. */
+    fun isNoServiceReason(reason: String?): Boolean = reason == REASON_NO_SERVICE || reason == REASON_RADIO_OFF
+
     fun sentFailureReason(resultCode: Int): String = when (resultCode) {
         RESULT_ERROR_NO_SERVICE -> REASON_NO_SERVICE
         RESULT_ERROR_RADIO_OFF -> REASON_RADIO_OFF

@@ -128,7 +128,7 @@ fun AlertStatusChip(status: String?) = EmergencyChip(
 // TIMELINE
 // -----------------------------------------------------------------
 
-private val timeFormat: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
+internal val timeFormat: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
 internal val dateTimeFormat: DateFormat get() = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
 
 @Composable

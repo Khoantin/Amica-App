@@ -36,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import com.example.androidapp.connectivity.Connectivity
+import com.example.androidapp.data.EmergencySmsStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -160,6 +162,8 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
                     clock = CheckInTimerStore.clockAt(context, System.currentTimeMillis()))
             }
         }
+    val connectivity by Connectivity.state.collectAsState()
+    val smsRecord by EmergencySmsStore.record.collectAsState()
     val now = remember(tick, running, known) { (running ?: known)?.let { CheckInTimerStore.now(context, it) } ?: 0L }
 
     val clocksAgree = remember(tick, running) { running == null || CheckInTimerStore.clocksAgree(context, running) }
@@ -212,6 +216,15 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
         if (busy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator() }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         notice?.let { Text(it) }
+
+        // Fired or about to, and texts can't go either: 911 still works.
+        val shownForCard = running ?: known
+        val firedOrDue = OfflineAlertLogic.timerFiredOrDue(
+            fired = known?.state == CheckInState.FIRED || (running != null && now >= running.fireAtMillis),
+            endsAtMillis = running?.endsAtMillis, nowMillis = now
+        )
+        if (shownForCard != null && firedOrDue &&
+            OfflineAlertLogic.shows911(connectivity.reach, smsRecord, shownForCard.timerId)) NoServiceCard()
 
         when {
             uid == null -> Text("Please sign in to use the check-in timer.", color = MaterialTheme.colorScheme.error)
