@@ -1,5 +1,7 @@
 package com.example.androidapp.pages.emergency
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaIconBlock
+import com.example.androidapp.ui.components.AmicaSwitchRow
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaAlertDialog
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +70,7 @@ fun DuressPasscodeCard(readyContactCount: Int) {
 
     DuressPasscodeContent(
         enabled = enabled == true,
+        loading = enabled == null,
         usable = usable,
         readyContactCount = readyContactCount,
         practicing = practicing,
@@ -101,9 +112,11 @@ fun DuressPasscodeCard(readyContactCount: Int) {
 
 private enum class DuressEdit { SET, TURN_OFF }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DuressPasscodeContent(
     enabled: Boolean,
+    loading: Boolean = false,
     usable: Boolean,
     readyContactCount: Int,
     practicing: Boolean,
@@ -112,17 +125,30 @@ private fun DuressPasscodeContent(
     onPractice: () -> Unit,
     practice: @Composable () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Duress passcode",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).semantics { heading() }
-                )
-                // Can always be turned off; turned on only where it can be typed.
-                Switch(checked = enabled, enabled = enabled || usable, onCheckedChange = onEnabledChange)
+    AmicaCard {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AmicaIconBlock(Icons.Outlined.Lock)
+                Column(Modifier.weight(1f)) {
+                    Text("Duress passcode", style = AmicaText.CardTitle, modifier = Modifier.semantics { heading() })
+                    Text(
+                        when {
+                            loading -> "Checking this phone…"
+                            enabled && !usable -> "Configured · unlock mode unavailable"
+                            enabled -> "Configured on this phone"
+                            !usable -> "Unavailable until passcode unlock is enabled"
+                            else -> "Not configured"
+                        }, style = AmicaText.Caption
+                    )
+                }
             }
+            // Can always be turned off; turned on only where it can be typed.
+            AmicaSwitchRow(
+                title = "Enable duress passcode",
+                checked = enabled,
+                enabled = !loading && (enabled || usable),
+                onCheckedChange = onEnabledChange
+            )
             Text(
                 text = "If someone makes you unlock this app, enter your duress code instead of your passcode. The app " +
                         "opens normally, and your emergency contacts are alerted silently, in the app and by text, " +
@@ -157,13 +183,16 @@ private fun DuressPasscodeContent(
                 )
             }
             if (enabled) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onPractice, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(if (practicing) "End practice" else "Practice")
                     }
                     OutlinedButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp)) { Text("Change code") }
                 }
-                if (practicing) practice()
+                if (practicing) {
+                    Text("PRACTICE ONLY · No alert will be sent", style = AmicaText.Label)
+                    practice()
+                }
             }
         }
     }
@@ -179,23 +208,24 @@ private fun DuressCodeDialog(edit: DuressEdit, onDismiss: () -> Unit, onSubmit: 
     var checking by remember { mutableStateOf(false) }
 
     @Composable
-    fun CodeField(label: String, value: String, onValue: (String) -> Unit) = OutlinedTextField(
+    fun CodeField(label: String, value: String, onValue: (String) -> Unit) = AmicaTextField(
         value = value,
         onValueChange = { typed -> onValue(typed.filter { it.isDigit() }.take(PASSCODE_LENGTH)); error = null },
-        label = { Text(label) },
+        label = label,
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
         modifier = Modifier.fillMaxWidth()
     )
 
-    AlertDialog(
+    AmicaAlertDialog(
         modifier = Modifier.trackPrivacyInteraction(),
         onDismissRequest = onDismiss,
         title = { Text(if (edit == DuressEdit.TURN_OFF) "Turn off duress passcode" else "Set duress passcode") },
         text = {
             PrivacyDialogFocus()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Enter your normal passcode to verify this change.", style = AmicaText.CardBody)
                 CodeField("Your passcode", realCode) { realCode = it }
                 if (edit == DuressEdit.SET) {
                     CodeField("Duress code ($PASSCODE_LENGTH digits)", newCode) { newCode = it }

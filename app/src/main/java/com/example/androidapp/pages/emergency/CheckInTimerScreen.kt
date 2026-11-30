@@ -7,6 +7,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,11 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +73,19 @@ import com.example.androidapp.pages.admin.CardShape
 import com.example.androidapp.pages.admin.QuickExitClearance
 import com.example.androidapp.pages.admin.SectionTitle
 import com.example.androidapp.pages.admin.tileColors
+import com.example.androidapp.ui.components.AmicaCard
+import com.example.androidapp.ui.components.AmicaDimens
+import com.example.androidapp.ui.components.AmicaErrorText
+import com.example.androidapp.ui.components.AmicaLoading
+import com.example.androidapp.ui.components.AmicaPrimaryButton
+import com.example.androidapp.ui.components.AmicaSectionTitle
+import com.example.androidapp.ui.components.AmicaSwitchRow
+import com.example.androidapp.ui.components.AmicaText
+import com.example.androidapp.ui.components.AmicaTextField
+import com.example.androidapp.ui.components.AmicaTopBar
+import com.example.androidapp.ui.theme.AmicaTeal
+import androidx.compose.ui.graphics.Color
+import com.example.androidapp.ui.components.AmicaScreen
 import com.example.androidapp.security.LocalPrivacyExternalInteraction
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Source
@@ -194,24 +212,11 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
-        Text(
-            "Check-in timer",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() }
-        )
-
-        if (busy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator() }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        notice?.let { Text(it) }
+    AmicaScreen(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
+        AmicaTopBar(title = "Check-in timer", onBack = onBack)
+        if (busy) AmicaLoading(text = "Updating timer…")
+        error?.let { AmicaErrorText(it) }
+        notice?.let { AmicaCard { Text(it, style = AmicaText.Body) } }
 
         when {
             uid == null -> Text("Please sign in to use the check-in timer.", color = MaterialTheme.colorScheme.error)
@@ -303,8 +308,9 @@ fun CheckInTimerScreen(onBack: () -> Unit, onOpenAlert: () -> Unit) {
             )
 
             view == TimerView.UNREACHABLE -> {
-                Text("Can't reach the server. A timer can only be started with a connection. Trying again…",
-                    color = MaterialTheme.colorScheme.error)
+                AmicaCard {
+                    AmicaErrorText("Can't reach the server. A timer can only be started with a connection. Trying again…")
+                }
                 OutlinedButton(
                     onClick = {
                         check = ServerCheck.CHECKING
@@ -353,9 +359,8 @@ private fun mayBeRunning(uid: String?, server: ServerTimer?): Boolean =
             CheckInTimerStore.timer.value?.let { it.uid == uid && it.state == CheckInState.ACTIVE } == true
 
 @Composable
-private fun CheckingRow() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    CircularProgressIndicator()
-    Text("Checking with the server…")
+private fun CheckingRow() {
+    AmicaLoading(text = "Checking with the server…")
 }
 
 // -----------------------------------------------------------------
@@ -370,7 +375,17 @@ private fun RunningTimer(
 ) {
     val confirmed = view == TimerView.RUNNING || view == TimerView.RUNNING_NO_COUNTDOWN
     val checkInBy = "Check in by ${clockTime(timer.clock.wallTime(timer.endsAtMillis))}."
-    Card(shape = CardShape, colors = tileColors(), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = CardShape,
+        colors = when {
+            view == TimerView.RUNNING && now < timer.endsAtMillis ->
+                CardDefaults.cardColors(containerColor = AmicaTeal, contentColor = Color.White)
+            view == TimerView.RUNNING && now >= timer.endsAtMillis ->
+                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)
+            else -> tileColors()
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(Modifier.padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 view == TimerView.RUNNING_UNCHECKED -> CheckingRow()
@@ -384,13 +399,26 @@ private fun RunningTimer(
                     Text("The time left isn't shown, because this phone's clock changed or the phone was paused.")
                 }
                 now < timer.endsAtMillis -> {
-                    Text(CheckInTimerLogic.timeLeft(timer.endsAtMillis - now), style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold)
-                    Text("$checkInBy After that you have 2 more minutes before your contacts are alerted.")
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = AmicaDimens.ItemSpacing),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(200.dp)) {
+                            drawCircle(color = Color.White.copy(alpha = 0.7f), style = Stroke(width = 8.dp.toPx()))
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(CheckInTimerLogic.timeLeft(timer.endsAtMillis - now),
+                                style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            Text("remaining", style = AmicaText.Caption, color = Color.White)
+                        }
+                    }
+                    Text(checkInBy, style = AmicaText.CardTitle, color = Color.White)
+                    Text("After that you have 2 more minutes before your contacts are alerted.", style = AmicaText.CardBody, color = Color.White)
                 }
                 now < timer.fireAtMillis -> {
-                    Text("Time's up", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.error)
-                    Text("Your contacts are alerted in ${CheckInTimerLogic.timeLeft(timer.fireAtMillis - now)}.")
+                    Text("Time's up — grace period", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.error)
+                    Text(checkInBy, style = AmicaText.CardTitle)
+                    Text("You have 2 minutes after the deadline to check in. Your contacts are alerted in ${CheckInTimerLogic.timeLeft(timer.fireAtMillis - now)}.")
                 }
                 else -> {
                     Text("Your contacts are being alerted", style = MaterialTheme.typography.titleLarge,
@@ -400,12 +428,15 @@ private fun RunningTimer(
             }
         }
     }
-    Button(
-        onClick = onSafe, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
-    ) { Text("I'm safe", style = MaterialTheme.typography.titleLarge) }
+    AmicaPrimaryButton(
+        text = "I'm safe",
+        onClick = onSafe,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
+    )
 
     if (confirmed && !timer.textsDone) {
-        SectionTitle("Add time")
+        AmicaSectionTitle("Add time")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CheckInTimerLogic.EXTENSIONS.forEach { minutes ->
                 OutlinedButton(
@@ -439,7 +470,7 @@ private fun PendingCheckInCard(timer: LocalTimer, busy: Boolean, onRetry: () -> 
             Text("It retries by itself when there's a connection.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    Button(onClick = onRetry, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Try now") }
+    AmicaPrimaryButton(text = "Try now", onClick = onRetry, enabled = !busy)
 }
 
 // -----------------------------------------------------------------
@@ -457,6 +488,7 @@ private fun EndedCard(
                 when (timer.state) {
                     CheckInState.FIRED -> "The alert went out"
                     CheckInState.FIRED_NO_RECIPIENTS -> "Nobody could be alerted in the app"
+                    CheckInState.CHECKED_IN -> "Check-in confirmed"
                     else -> "The timer ended without an alert"
                 },
                 style = MaterialTheme.typography.titleLarge
@@ -468,6 +500,7 @@ private fun EndedCard(
                     CheckInState.FIRED_NO_RECIPIENTS -> if (timer.duress) "You checked in with your duress code, but none of your emergency contacts could get an in-app alert."
                     else "You didn't check in, but none of your emergency contacts could get an in-app alert."
                     CheckInState.OWNER_INACTIVE -> "Your account wasn't active when it ended, so nobody was alerted."
+                    CheckInState.CHECKED_IN -> "Your check-in was confirmed."
                     else -> "The server couldn't run it on time, so nobody was alerted."
                 }
             )
@@ -505,6 +538,13 @@ private fun StartForm(
     val context = LocalContext.current.applicationContext
     val externalInteraction = LocalPrivacyExternalInteraction.current
 
+    var previewNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            previewNow = System.currentTimeMillis()
+            delay(30_000)
+        }
+    }
     var preset by remember { mutableStateOf<Int?>(30) }
     var hours by remember { mutableStateOf("") }
     var minutesText by remember { mutableStateOf("") }
@@ -582,7 +622,7 @@ private fun StartForm(
     Text("Start this before something risky. If you don't check in, your emergency contacts are alerted, even if this phone " +
             "is off, broken or taken. A flat battery counts as not checking in.")
 
-    SectionTitle("How long")
+    AmicaSectionTitle("Duration")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (listOfNotNull(CHECK_IN_TEST_MINUTES) + CheckInTimerLogic.PRESETS).forEach { option ->
             FilterChip(
@@ -595,6 +635,15 @@ private fun StartForm(
         FilterChip(selected = preset == null, onClick = { preset = null }, label = { Text("Custom") },
             modifier = Modifier.heightIn(min = 48.dp))
     }
+    if (minutes != null) {
+        AmicaCard(selected = true) {
+            Text("Selected duration: $minutes minutes", style = AmicaText.CardTitle)
+            Text(
+                "Estimated check-in time: ${clockTime(previewNow + minutes * 60_000L)} (phone clock). The server confirms the deadline when the timer starts.",
+                style = AmicaText.CardBody
+            )
+        }
+    }
     if (preset == null) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(hours, { hours = it.take(2) }, label = { Text("Hours") }, singleLine = true,
@@ -605,41 +654,44 @@ private fun StartForm(
         Text("From 10 minutes to 12 hours.", style = MaterialTheme.typography.bodySmall)
     }
 
-    OutlinedTextField(
+    AmicaTextField(
         value = note,
         onValueChange = { if (it.length <= CheckInTimerLogic.NOTE_MAX) note = it },
-        label = { Text("Note (optional)") },
-        placeholder = { Text("walking home from the library") },
-        supportingText = { Text("Sent only if the alert goes out. ${note.length}/${CheckInTimerLogic.NOTE_MAX}") },
-        modifier = Modifier.fillMaxWidth()
+        label = "Note (optional)",
+        placeholder = "walking home from the library",
+        supportingText = "Sent only if the alert goes out. ${note.length}/${CheckInTimerLogic.NOTE_MAX}",
+        singleLine = false,
+        minLines = 2
     )
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Include my location now")
-            Text("One snapshot, used only if the alert goes out. It isn't live tracking.", style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(checked = includeLocation, onCheckedChange = { on ->
-            includeLocation = on
-            problem = null
-            if (on && !locationOn) ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        })
+    AmicaSectionTitle("Location")
+    AmicaCard {
+        AmicaSwitchRow(
+            title = "Include my location now",
+            subtitle = "One snapshot, used only if the alert goes out. It isn't live tracking.",
+            checked = includeLocation,
+            onCheckedChange = { on ->
+                includeLocation = on
+                problem = null
+                if (on && !locationOn) ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        )
     }
 
-    SectionTitle("Who is alerted")
+    AmicaSectionTitle("Who is alerted")
     when {
-        contacts == null && problem == null -> CircularProgressIndicator()
-        inApp.isEmpty() -> Text(CheckInTimerLogic.refusalMessage("no_in_app_contact").orEmpty(), color = MaterialTheme.colorScheme.error)
-        else -> {
-            Text("In the app, from the server: ${inApp.joinToString { it.name.ifBlank { "A contact" } }}")
-            Text(if (sms.isEmpty()) "By text: nobody" else "By text, from this phone: ${sms.joinToString { it.name.ifBlank { "A contact" } }}")
-            Text("Your Emergency setup at the moment it goes out is what counts.", style = MaterialTheme.typography.bodySmall)
+        contacts == null && problem == null -> AmicaLoading(text = "Loading emergency contacts…")
+        inApp.isEmpty() -> AmicaCard { AmicaErrorText(CheckInTimerLogic.refusalMessage("no_in_app_contact").orEmpty()) }
+        else -> AmicaCard {
+            Text("In the app, from the server: ${inApp.joinToString { it.name.ifBlank { "A contact" } }}", style = AmicaText.Body)
+            Text(if (sms.isEmpty()) "By text: nobody" else "By text, from this phone: ${sms.joinToString { it.name.ifBlank { "A contact" } }}", style = AmicaText.Body)
+            Text("Your Emergency setup at the moment it goes out is what counts.", style = AmicaText.CardBody)
         }
     }
 
-    SectionTitle("This phone")
+    AmicaSectionTitle("This phone")
     if (!notificationsOn) {
-        Text("Reminders are off. The reminder looks like an ordinary weather update.")
+        AmicaErrorText("Reminders are off. The reminder looks like an ordinary weather update.")
         OutlinedButton(
             onClick = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask(Manifest.permission.POST_NOTIFICATIONS)
@@ -649,11 +701,11 @@ private fun StartForm(
         ) { Text("Allow notifications") }
     }
     if (sms.isNotEmpty() && !smsOn) {
-        Text("SMS permission is off, so this phone can't send the texts.")
+        AmicaErrorText("SMS permission is off, so this phone can't send the texts.")
         OutlinedButton(onClick = { ask(Manifest.permission.SEND_SMS) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Allow SMS") }
     }
     if (sms.isNotEmpty() && !exactOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Text("Exact alarms are off, so the texts may be late. The in-app alert isn't affected.")
+        AmicaErrorText("Exact alarms are off, so the texts may be late. The in-app alert isn't affected.")
         OutlinedButton(
             onClick = {
                 openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
@@ -670,7 +722,7 @@ private fun StartForm(
         ) { Text("Battery settings") }
     }
 
-    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    problem?.let { AmicaErrorText(it) }
     if (locating) Text("Getting your location…")
 
     fun start(location: EmergencyLocationSnapshot?) {
@@ -680,7 +732,8 @@ private fun StartForm(
         attempt = details to id
         onStart(chosen, note.trim(), location, contacts.orEmpty(), message, id)
     }
-    Button(
+    AmicaPrimaryButton(
+        text = "Start timer",
         enabled = !busy && !locating && minutes != null && inApp.isNotEmpty(),
         onClick = {
             problem = null
@@ -699,7 +752,7 @@ private fun StartForm(
             }
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-    ) { Text("Start timer") }
+    )
 }
 
 private fun appSettings(packageName: String) =
