@@ -222,6 +222,24 @@ internal fun ToggleFilterChip(label: String, selected: Boolean, onClick: () -> U
     )
 }
 
+/** The "What would help most right now?" chips, used in setup and Settings. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SituationChips(selected: Set<SituationNeed>, onChange: (Set<SituationNeed>) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        SituationNeed.entries.forEach { chip ->
+            ToggleFilterChip(
+                label = chip.label,
+                selected = chip in selected,
+                onClick = { onChange(SituationLogic.toggle(selected, chip)) }
+            )
+        }
+    }
+}
+
 /** Shown as well as the existing DEMO wording, never instead of it. */
 @Composable
 internal fun DemoChip() {

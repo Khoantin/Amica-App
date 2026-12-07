@@ -82,6 +82,7 @@ import com.example.androidapp.pages.accountsetup.AccountSetupViewModel
 import com.example.androidapp.pages.accountsetup.AccountTypeStep
 import com.example.androidapp.pages.accountsetup.DocumentsStep
 import com.example.androidapp.pages.accountsetup.PersonalInformationStep
+import com.example.androidapp.pages.accountsetup.SituationStep
 import com.example.androidapp.pages.accountsetup.TrustedContactsStep
 import com.example.androidapp.pages.dashboardpage.DashboardPage
 import com.example.androidapp.pages.locationhub.LocationHubScreen
@@ -98,6 +99,7 @@ import com.example.androidapp.pages.weather.PasscodeSetupViewModel
 import com.example.androidapp.pages.weather.WeatherAppViewModel
 import com.example.androidapp.repository.LocalPasswordRepository
 import com.example.androidapp.repository.SettingsRepository
+import com.example.androidapp.repository.SituationRepository
 import com.example.androidapp.security.PrivacyRoutePolicy
 import com.example.androidapp.security.PrivacyShieldManager
 import com.example.androidapp.pages.weather.WeatherScreen
@@ -144,6 +146,7 @@ private suspend fun safeSignOut(appContext: Context) {
             .edit().clear().commit()
         PushRegistration.unregisterBeforeSignOut()
     } finally {
+        SituationRepository(appContext).clear()
         CheckInTimers.clear(appContext)
         DuressSession.end()
         AuthRepository().logout()
@@ -1203,6 +1206,7 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                                             .clear()
                                             .apply()
                                     } finally {
+                                        SituationRepository(appContext).clear()
                                         CheckInTimers.clear(appContext)
                                         AuthRepository().logout()
 
@@ -2291,9 +2295,44 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
                             },
 
                             onNextClick = {
+                                // The situation question is for personal accounts only.
                                 mainNavController.navigate(
-                                    "accountSetup/documents"
+                                    if (setupViewModel.state.accountType == "Normal User") {
+                                        "accountSetup/situation"
+                                    } else {
+                                        "accountSetup/documents"
+                                    }
                                 )
+                            }
+                        )
+                    }
+
+
+                    // -----------------------------------------------------
+                    // SITUATION (optional, personal accounts)
+                    // -----------------------------------------------------
+
+                    composable(
+                        "accountSetup/situation"
+                    ) { backStackEntry ->
+
+                        val parentEntry =
+                            remember(backStackEntry) {
+                                mainNavController.getBackStackEntry("accountSetup")
+                            }
+
+                        val setupViewModel: AccountSetupViewModel = viewModel(parentEntry)
+
+                        SituationStep(
+                            selected = setupViewModel.state.situation,
+                            onChange = { setupViewModel.updateSituation(it) },
+                            onBackClick = { mainNavController.popBackStack() },
+                            onContinueClick = {
+                                mainNavController.navigate("accountSetup/documents")
+                            },
+                            onSkipClick = {
+                                setupViewModel.updateSituation(emptySet())
+                                mainNavController.navigate("accountSetup/documents")
                             }
                         )
                     }
@@ -2402,6 +2441,15 @@ fun AppNavigation(inactivityTimer: PrivacyInactivityTimer? = null) {
 
                                 setupViewModel
                                     .submitAccount(context) {
+
+                                        // Stored only once the account exists, so an abandoned
+                                        // setup leaves nothing behind.
+                                        if (setupViewModel.state.accountType == "Normal User") {
+                                            runCatching {
+                                                SituationRepository(context)
+                                                    .save(setupViewModel.state.situation)
+                                            }
+                                        }
 
                                         mainNavController.navigate(
                                             "accountSetup/created"

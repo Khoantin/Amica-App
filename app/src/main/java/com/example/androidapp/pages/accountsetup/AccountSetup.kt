@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.R
 import com.example.androidapp.data.TrustedContact
+import com.example.androidapp.pages.resources.SituationNeed
 import com.example.androidapp.pages.weather.PASSCODE_LENGTH
 import com.example.androidapp.repository.SettingsRepository
 import com.example.androidapp.repository.UserDocument
@@ -99,7 +100,9 @@ data class AccountSetupState(
     val password: String = "",
     val confirmPassword: String = "",
     val uploadedDocuments: List<String> = emptyList(),
-    val trustedContacts: List<TrustedContact> = emptyList()
+    val trustedContacts: List<TrustedContact> = emptyList(),
+    // Saved only to this phone (SituationRepository), never to the profile.
+    val situation: Set<SituationNeed> = emptySet()
 )
 
 

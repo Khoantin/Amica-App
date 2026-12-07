@@ -14,6 +14,7 @@ import com.example.androidapp.data.UserProfile
 import com.example.androidapp.data.UserRepository
 import com.example.androidapp.data.toFriendlyAuthMessage
 import com.example.androidapp.data.toFriendlyFirestoreMessage
+import com.example.androidapp.pages.resources.SituationNeed
 import com.example.androidapp.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,6 +58,11 @@ class AccountSetupViewModel(
             state.copy(
                 accountType = accountType
             )
+    }
+
+
+    fun updateSituation(situation: Set<SituationNeed>) {
+        state = state.copy(situation = situation)
     }
 
 
