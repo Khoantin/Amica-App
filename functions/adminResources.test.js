@@ -235,3 +235,36 @@ test("deleted resource cannot be recreated by saving", () =>
 test("unpublished resource cannot be edited", () =>
   expectDenied({published: false}, () => {}, "failed-precondition")
 );
+
+test("open24x7 is saved when sent as a boolean", async () => {
+  for (const value of [true, false]) {
+    const {handlers, writes} = setup();
+    const request = validRequest();
+    request.data.fields.open24x7 = value;
+    await handlers.updateAdminRegionalResource(request);
+    assert.equal(writes[0].data.open24x7, value);
+  }
+});
+
+test("open24x7 left out keeps the stored value", async () => {
+  const {handlers, writes} = setup();
+  await handlers.updateAdminRegionalResource(validRequest());
+  assert.equal("open24x7" in writes[0].data, false);
+});
+
+test("non-boolean open24x7 is rejected", async () => {
+  for (const value of ["yes", 1, null]) {
+    await expectDenied({}, (r) => {
+      r.data.fields.open24x7 = value;
+    }, "invalid-argument");
+  }
+});
+
+test("listing reports open24x7 as false when the field is missing", async () => {
+  const {handlers} = setup();
+  const result = await handlers.listAdminRegionalResources({
+    auth: {uid: "admin-test"},
+    data: {regionId: "CA-AB"},
+  });
+  assert.equal(result.resources[0].open24x7, false);
+});

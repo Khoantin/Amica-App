@@ -25,6 +25,7 @@ import com.example.androidapp.ui.components.AmicaLoading
 import com.example.androidapp.ui.components.AmicaPrimaryButton
 import com.example.androidapp.ui.components.AmicaScreen
 import com.example.androidapp.ui.components.AmicaSecondaryButton
+import com.example.androidapp.ui.components.AmicaSwitchRow
 import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.components.AmicaTextButton
 import com.example.androidapp.ui.components.AmicaTextField
@@ -103,12 +104,14 @@ private fun MySupportHotlinesContent(
             HotlineEditor(
                 title = "Add a support hotline",
                 onCancel = { adding = false },
-                onSave = { name, phone, notes, complete ->
+                onSave = { draft, complete ->
                     repository.addHotline(
                         uid = uid,
-                        name = name,
-                        phoneNumber = phone,
-                        notes = notes,
+                        name = draft.name,
+                        phoneNumber = draft.phoneNumber,
+                        notes = draft.notes,
+                        hoursNote = draft.hoursNote,
+                        open24x7 = draft.open24x7,
                         onResult = complete
                     )
                 },
@@ -141,13 +144,15 @@ private fun MySupportHotlinesContent(
                     key(hotline.id) {
                         SavedHotlineCard(
                             hotline = hotline,
-                            onUpdate = { name, phone, notes, complete ->
+                            onUpdate = { draft, complete ->
                                 repository.updateHotline(
                                     uid = uid,
                                     hotlineId = hotline.id,
-                                    name = name,
-                                    phoneNumber = phone,
-                                    notes = notes,
+                                    name = draft.name,
+                                    phoneNumber = draft.phoneNumber,
+                                    notes = draft.notes,
+                                    hoursNote = draft.hoursNote,
+                                    open24x7 = draft.open24x7,
                                     onResult = complete
                                 )
                             },
@@ -218,21 +223,16 @@ private fun HotlinesEmpty() {
 @Composable
 private fun HotlineEditor(
     title: String,
-    initialName: String = "",
-    initialPhone: String = "",
-    initialNotes: String = "",
+    initial: SupportHotline = SupportHotline(id = "", name = "", phoneNumber = "", notes = ""),
     onCancel: () -> Unit,
-    onSave: (
-        String,
-        String,
-        String,
-        (Result<Unit>) -> Unit
-    ) -> Unit,
+    onSave: (SupportHotline, (Result<Unit>) -> Unit) -> Unit,
     onSaved: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var phone by remember { mutableStateOf(initialPhone) }
-    var notes by remember { mutableStateOf(initialNotes) }
+    var name by remember { mutableStateOf(initial.name) }
+    var phone by remember { mutableStateOf(initial.phoneNumber) }
+    var notes by remember { mutableStateOf(initial.notes) }
+    var hoursNote by remember { mutableStateOf(initial.hoursNote) }
+    var open24x7 by remember { mutableStateOf(initial.open24x7) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -286,6 +286,23 @@ private fun HotlineEditor(
                 singleLine = false
             )
 
+            AmicaTextField(
+                value = hoursNote,
+                onValueChange = {
+                    if (it.length <= SupportHotlineRepository.HOURS_MAX) hoursNote = it
+                },
+                label = "Hours (optional)",
+                singleLine = true,
+                enabled = !saving
+            )
+
+            AmicaSwitchRow(
+                title = "Open 24/7",
+                checked = open24x7,
+                onCheckedChange = { open24x7 = it },
+                enabled = !saving
+            )
+
             error?.let {
                 Text(it, color = AmicaBurntOrange)
             }
@@ -312,7 +329,8 @@ private fun HotlineEditor(
                         saving = true
                         error = null
 
-                        onSave(name, phone, notes) { result ->
+                        onSave(initial.copy(name = name, phoneNumber = phone, notes = notes,
+                            hoursNote = hoursNote, open24x7 = open24x7)) { result ->
                             if (active.value) {
                                 saving = false
                                 result.onSuccess {
@@ -344,12 +362,7 @@ private fun HotlineEditor(
 @Composable
 private fun SavedHotlineCard(
     hotline: SupportHotline,
-    onUpdate: (
-        String,
-        String,
-        String,
-        (Result<Unit>) -> Unit
-    ) -> Unit,
+    onUpdate: (SupportHotline, (Result<Unit>) -> Unit) -> Unit,
     onDelete: ((Result<Unit>) -> Unit) -> Unit,
     onQuickExit: () -> Unit
 ) {
@@ -376,9 +389,7 @@ private fun SavedHotlineCard(
     if (editing) {
         HotlineEditor(
             title = "Edit support hotline",
-            initialName = hotline.name,
-            initialPhone = hotline.phoneNumber,
-            initialNotes = hotline.notes,
+            initial = hotline,
             onCancel = { editing = false },
             onSave = onUpdate,
             onSaved = { editing = false }
@@ -395,6 +406,12 @@ private fun SavedHotlineCard(
                 )
 
                 Text(hotline.phoneNumber)
+
+                if (hotline.open24x7) ResourceChip("24/7")
+
+                if (hotline.hoursNote.isNotBlank()) {
+                    Text(hotline.hoursNote, style = AmicaText.Caption)
+                }
 
                 if (hotline.notes.isNotBlank()) {
                     Text(hotline.notes)
@@ -592,9 +609,9 @@ private fun HotlineEditorPreview() {
         AmicaScreen {
             HotlineEditor(
                 title = "Add a support hotline",
-                initialName = "Example line",
+                initial = previewHotline,
                 onCancel = {},
-                onSave = { _, _, _, _ -> },
+                onSave = { _, _ -> },
                 onSaved = {}
             )
         }
@@ -605,7 +622,9 @@ private val previewHotline = SupportHotline(
     id = "preview",
     name = "Example line",
     phoneNumber = "7805550100",
-    notes = "Open evenings."
+    notes = "Open evenings.",
+    hoursNote = "Every day",
+    open24x7 = true
 )
 
 @Preview(name = "Hotlines: collapsed", showBackground = true, widthDp = 412, heightDp = 160)
@@ -634,7 +653,7 @@ private fun HotlinesExpandedPreview() {
                 ).forEach { hotline ->
                     SavedHotlineCard(
                         hotline = hotline,
-                        onUpdate = { _, _, _, _ -> },
+                        onUpdate = { _, _ -> },
                         onDelete = {},
                         onQuickExit = {}
                     )

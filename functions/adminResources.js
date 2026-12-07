@@ -27,6 +27,7 @@ const editableFields = [
   "phoneNumber",
   "hoursNote",
   "lastReviewed",
+  "open24x7",
 ];
 
 function invalid(message) {
@@ -131,6 +132,14 @@ function validateFields(fields) {
 
   clean.contactMethods = [...new Set(fields.contactMethods)];
 
+  // Left out, it keeps the stored value, so an older admin client can't clear it.
+  if (fields.open24x7 !== undefined) {
+    if (typeof fields.open24x7 !== "boolean") {
+      invalid("open24x7 must be true or false.");
+    }
+    clean.open24x7 = fields.open24x7;
+  }
+
   if (clean.websiteUrl) {
     let url;
     try {
@@ -182,6 +191,8 @@ function resourceForClient(snapshot) {
       fields[key] = Array.isArray(data[key])
         ? data[key].filter((value) => typeof value === "string")
         : [];
+    } else if (key === "open24x7") {
+      fields[key] = data[key] === true;
     } else {
       fields[key] = typeof data[key] === "string" ? data[key] : "";
     }

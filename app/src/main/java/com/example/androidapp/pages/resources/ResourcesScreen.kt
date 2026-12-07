@@ -86,7 +86,8 @@ private data class SupportResource(
     val websiteUrl: String?,
     val phoneNumber: String?,
     val hoursNote: String?,
-    val lastReviewed: String?
+    val lastReviewed: String?,
+    val open24x7: Boolean
 )
 
 // Optional contact fields are validated independently: a bad contact value
@@ -154,7 +155,8 @@ private fun parseResource(
         websiteUrl = validWebsite(text("websiteUrl")),
         phoneNumber = validPhone(text("phoneNumber")),
         hoursNote = text("hoursNote"),
-        lastReviewed = text("lastReviewed")
+        lastReviewed = text("lastReviewed"),
+        open24x7 = data["open24x7"] == true
     )
 }
 
@@ -231,6 +233,7 @@ private fun RegionResourcesContent(
 
     var selectedNeed by remember { mutableStateOf(ALL) }
     var selectedMethod by remember { mutableStateOf(ALL) }
+    var only24x7 by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(uid, regionId, retry) {
@@ -320,14 +323,14 @@ private fun RegionResourcesContent(
     }
 
     val filteredResources = resources.filter { resource ->
-        (selectedNeed == ALL || resource.need == selectedNeed) &&
-                (selectedMethod == ALL ||
-                        selectedMethod in resource.contactMethods)
+        ResourceFilters.matches(resource.need, resource.contactMethods, resource.open24x7,
+            selectedNeed, selectedMethod, only24x7, ALL)
     }
 
     val resetFilters: () -> Unit = {
         selectedNeed = ALL
         selectedMethod = ALL
+        only24x7 = false
     }
 
     val handleBack: () -> Unit = {
@@ -460,6 +463,12 @@ private fun RegionResourcesContent(
                                     )
                                 }
 
+                                ToggleFilterChip(
+                                    label = "24/7 only",
+                                    selected = only24x7,
+                                    onClick = { only24x7 = !only24x7 }
+                                )
+
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -471,7 +480,7 @@ private fun RegionResourcesContent(
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    if (selectedNeed != ALL || selectedMethod != ALL) {
+                                    if (selectedNeed != ALL || selectedMethod != ALL || only24x7) {
                                         AmicaTextButton(onClick = resetFilters) {
                                             Text("Reset")
                                         }
@@ -624,7 +633,7 @@ private fun ResourceResultCard(
             )
         }
 
-        ResourceChip(needs[resource.need].orEmpty())
+        ChipRow(listOfNotNull(needs[resource.need].orEmpty(), "24/7".takeIf { resource.open24x7 }))
 
         Text(
             text = resource.summary,
@@ -691,7 +700,7 @@ private fun ResourceDetails(
             )
         }
 
-        ChipRow(listOf(regionName, needs[resource.need].orEmpty()))
+        ChipRow(listOfNotNull(regionName, needs[resource.need].orEmpty(), "24/7".takeIf { resource.open24x7 }))
 
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -941,7 +950,8 @@ private val previewResource = SupportResource(
     websiteUrl = null,
     phoneNumber = null,
     hoursNote = null,
-    lastReviewed = null
+    lastReviewed = null,
+    open24x7 = true
 )
 
 @Preview(name = "Resource details", showBackground = true, widthDp = 412, heightDp = 1300)

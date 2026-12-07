@@ -38,6 +38,7 @@ const textFields = [
 type Fields = Record<(typeof textFields)[number]["key"], string> & {
   need: string;
   contactMethods: string[];
+  open24x7: boolean;
 };
 
 type Resource = Fields & { id: string; version: string; isDemo: boolean };
@@ -248,6 +249,7 @@ function RegionListings({
                             ? categories[resource.need as keyof typeof categories]
                             : "Uncategorized"}
                         </span>
+                        {resource.open24x7 && <span>24/7</span>}
                         {resource.isDemo && <span className="rr-demo">DEMO</span>}
                       </div>
                       <h3>{resource.name || "Unnamed resource"}</h3>
@@ -297,6 +299,7 @@ function ResourceEditor({
     phoneNumber: resource.phoneNumber,
     hoursNote: resource.hoursNote,
     lastReviewed: resource.lastReviewed,
+    open24x7: resource.open24x7 === true,
   }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -381,6 +384,14 @@ function ResourceEditor({
             </label>
           ))}
         </fieldset>
+        <label className="rr-wide">
+          <input
+            type="checkbox"
+            checked={fields.open24x7}
+            onChange={(event) => setFields({ ...fields, open24x7: event.target.checked })}
+          />
+          Open 24/7
+        </label>
       </fieldset>
       {error && (
         <div className="rr-error" role="alert">
