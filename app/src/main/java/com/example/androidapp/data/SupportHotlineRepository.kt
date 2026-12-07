@@ -8,7 +8,9 @@ data class SupportHotline(
     val id: String,
     val name: String,
     val phoneNumber: String,
-    val notes: String
+    val notes: String,
+    val hoursNote: String = "",
+    val open24x7: Boolean = false
 )
 
 class SupportHotlineRepository(
@@ -50,7 +52,9 @@ class SupportHotlineRepository(
                     id = document.id,
                     name = name,
                     phoneNumber = phone,
-                    notes = document.getString("notes").orEmpty()
+                    notes = document.getString("notes").orEmpty(),
+                    hoursNote = document.getString("hoursNote").orEmpty(),
+                    open24x7 = document.getBoolean("open24x7") == true
                 )
             }.sortedBy { it.name.lowercase() }
 
@@ -63,10 +67,13 @@ class SupportHotlineRepository(
         name: String,
         phoneNumber: String,
         notes: String,
+        hoursNote: String,
+        open24x7: Boolean,
         onResult: (Result<Unit>) -> Unit
     ) {
         val cleanName = name.trim()
         val cleanNotes = notes.trim()
+        val cleanHours = hoursNote.trim()
         val cleanPhone = normalizePhone(phoneNumber)
 
         val validationError = when {
@@ -78,6 +85,8 @@ class SupportHotlineRepository(
                 "Enter a valid phone number with 3–15 digits."
             cleanNotes.length > 1000 ->
                 "Keep notes within 1,000 characters."
+            cleanHours.length > HOURS_MAX ->
+                "Keep hours within $HOURS_MAX characters."
             else -> null
         }
 
@@ -94,6 +103,8 @@ class SupportHotlineRepository(
             "name" to cleanName,
             "phoneNumber" to requireNotNull(cleanPhone),
             "notes" to cleanNotes,
+            "hoursNote" to cleanHours,
+            "open24x7" to open24x7,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -113,10 +124,13 @@ class SupportHotlineRepository(
         name: String,
         phoneNumber: String,
         notes: String,
+        hoursNote: String,
+        open24x7: Boolean,
         onResult: (Result<Unit>) -> Unit
     ) {
         val cleanName = name.trim()
         val cleanNotes = notes.trim()
+        val cleanHours = hoursNote.trim()
         val cleanPhone = normalizePhone(phoneNumber)
 
         val validationError = when {
@@ -129,6 +143,8 @@ class SupportHotlineRepository(
                 "Enter a valid phone number with 3–15 digits."
             cleanNotes.length > 1000 ->
                 "Keep notes within 1,000 characters."
+            cleanHours.length > HOURS_MAX ->
+                "Keep hours within $HOURS_MAX characters."
             else -> null
         }
 
@@ -146,6 +162,8 @@ class SupportHotlineRepository(
             "name" to cleanName,
             "phoneNumber" to requireNotNull(cleanPhone),
             "notes" to cleanNotes,
+            "hoursNote" to cleanHours,
+            "open24x7" to open24x7,
             "updatedAt" to FieldValue.serverTimestamp()
         )
 
@@ -183,6 +201,10 @@ class SupportHotlineRepository(
             .addOnFailureListener {
                 onResult(Result.failure(it))
             }
+    }
+
+    companion object {
+        const val HOURS_MAX = 200
     }
 
     private fun normalizePhone(value: String): String? {

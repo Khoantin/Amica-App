@@ -206,7 +206,8 @@ service cloud.firestore {
             'name', 'phoneNumber', 'notes', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'name', 'phoneNumber', 'notes', 'createdAt', 'updatedAt'
+            'name', 'phoneNumber', 'notes', 'createdAt', 'updatedAt',
+            'hoursNote', 'open24x7'
           ])
           && data.name is string
           && data.name.size() > 0
@@ -215,6 +216,10 @@ service cloud.firestore {
           && data.phoneNumber.matches('^[+]?[0-9]{3,15}$')
           && data.notes is string
           && data.notes.size() <= 1000
+          // Optional, so hotlines saved before these fields existed stay valid.
+          && data.get('hoursNote', '') is string
+          && data.get('hoursNote', '').size() <= 200
+          && data.get('open24x7', false) is bool
           && data.createdAt is timestamp
           && data.updatedAt is timestamp;
         }

@@ -36,7 +36,8 @@ data class AdminRegionalResource(
     val websiteUrl: String,
     val phoneNumber: String,
     val hoursNote: String,
-    val lastReviewed: String
+    val lastReviewed: String,
+    val open24x7: Boolean = false
 ) {
     fun editableFields(): Map<String, Any> = mapOf(
         "name" to name,
@@ -47,7 +48,8 @@ data class AdminRegionalResource(
         "websiteUrl" to websiteUrl,
         "phoneNumber" to phoneNumber,
         "hoursNote" to hoursNote,
-        "lastReviewed" to lastReviewed
+        "lastReviewed" to lastReviewed,
+        "open24x7" to open24x7
     )
 }
 
@@ -149,7 +151,8 @@ class AdminRegionalResourceRepository(
             websiteUrl = text("websiteUrl"),
             phoneNumber = text("phoneNumber"),
             hoursNote = text("hoursNote"),
-            lastReviewed = text("lastReviewed")
+            lastReviewed = text("lastReviewed"),
+            open24x7 = data["open24x7"] == true
         )
     }
 }
