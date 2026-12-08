@@ -210,7 +210,8 @@ fun SentAlertTimelineContent(
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         escalation?.let { EscalationCardView(it) }
-        if (timelines.isEmpty() && error == null) {
+        // An email-only alert has no in-app recipients, so no details ever come.
+        if (timelines.isEmpty() && error == null && summary?.recipientCount != 0) {
             Text("Waiting for delivery details…")
         }
         timelines.forEach { RecipientTimelineCard(nameFor(it.recipientUid), it) }
@@ -368,12 +369,34 @@ fun SmsStatusSection(alert: List<SmsContactStatus>, okay: List<SmsContactStatus>
     }
 }
 
+/** The contacts an alert was emailed to, like [SmsStatusSection] for texts. */
+@Composable
+fun EmailStatusSection(rows: List<EmailRecipientRow>, cancelled: Boolean, time: (Long) -> String) {
+    if (rows.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Emails", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        rows.forEach { row ->
+            AmicaCard(verticalArrangement = Arrangement.spacedBy(AmicaDimens.ItemSpacing)) {
+                Text(row.name, style = AmicaText.CardTitle)
+                Text("Sent by email" + (row.sentAtMillis?.let { " · ${time(it)}" } ?: ""), style = AmicaText.Body)
+            }
+        }
+        Text(if (cancelled) AlertRecipientsLogic.EMAIL_OKAY_SENT else AlertRecipientsLogic.EMAIL_OKAY_NOTE,
+            style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 // -----------------------------------------------------------------
 // RECENT ALERTS
 // -----------------------------------------------------------------
 
 @Composable
-fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: (SentAlertSummary) -> Unit) {
+fun RecentAlertsContent(
+    alerts: List<SentAlertSummary>,
+    error: String?,
+    onOpen: (SentAlertSummary) -> Unit,
+    textsFor: (String) -> Int? = { null }
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AmicaSectionTitle("Recent alerts")
         when {
@@ -406,7 +429,7 @@ fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: 
                     Column(modifier = Modifier.weight(1f)) {
                         Text("$kind · $time", style = AmicaText.CardTitle)
                         Text(
-                            "${alert.recipientCount} recipient${if (alert.recipientCount == 1) "" else "s"}",
+                            AlertRecipientsLogic.recentLine(alert.recipientCount, textsFor(alert.eventId), alert.emailCount),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -419,7 +442,7 @@ fun RecentAlertsContent(alerts: List<SentAlertSummary>, error: String?, onOpen: 
 
 /** The signed-in sender's last 20 alerts, live. */
 @Composable
-fun RecentAlertsSection(uid: String, onOpen: (SentAlertSummary) -> Unit) {
+fun RecentAlertsSection(uid: String, textsFor: (String) -> Int? = { null }, onOpen: (SentAlertSummary) -> Unit) {
     if (LocalInspectionMode.current) return
     val repository = remember { EmergencyLiveRepository() }
     var alerts by remember(uid) { mutableStateOf<List<SentAlertSummary>>(emptyList()) }
@@ -433,7 +456,7 @@ fun RecentAlertsSection(uid: String, onOpen: (SentAlertSummary) -> Unit) {
     }
     // During a duress session, what was sent during it isn't listed.
     val duressChanges by DuressSession.changes.collectAsState()
-    RecentAlertsContent(remember(alerts, duressChanges) { DuressSession.shown(alerts) }, error, onOpen)
+    RecentAlertsContent(remember(alerts, duressChanges) { DuressSession.shown(alerts) }, error, onOpen, textsFor)
 }
 
 // -----------------------------------------------------------------

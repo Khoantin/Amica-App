@@ -98,7 +98,9 @@ service cloud.firestore {
         'statusUpdatedBy',
         'roleUpdatedAt',
         'roleUpdatedBy'
-      ]);
+      ])
+      // Opt-in for neutral account emails (functions/mail.js); off unless true.
+      && request.resource.data.get('securityEmailOptIn', false) is bool;
 
       // Owners can't delete their profile. Allowing it would let a
       // suspended or disabled account delete the profile and create a new
@@ -971,6 +973,27 @@ service cloud.firestore {
     // Functions (Admin SDK).
     // No client, including an admin, can read, list or write it.
     match /adminAuditLog/{entryId} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // EMAIL (functions/mail.js)
+    // ---------------------------------------------------------
+
+    // The queue the "Trigger Email from Firestore" extension sends from, the
+    // per-sender daily email count, and the addresses an alert was emailed
+    // to (for its "I'm okay now" email). Written only by Cloud Functions.
+    // No client, including an admin, can read, list or write them: they
+    // hold contacts' addresses and alert text.
+    match /mail/{mailId} {
+      allow read, write: if false;
+    }
+
+    match /emailLimits/{uid} {
+      allow read, write: if false;
+    }
+
+    match /emailAlerts/{eventId} {
       allow read, write: if false;
     }
 

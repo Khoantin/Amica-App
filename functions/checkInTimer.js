@@ -2,7 +2,8 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
-const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead} = require("./emergencyEvents");
+const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead, senderNameFrom} = require("./emergencyEvents");
+const {validEmail, distinctAddresses, readEmailQuota, queueAlertEmails} = require("./mail");
 const {pushToRecipients, pushToUser} = require("./emergencyPush");
 const {sweepLocationShares} = require("./locationShares");
 
@@ -117,6 +118,18 @@ async function reachableContacts(transaction, uid) {
   return contactFor;
 }
 
+/** Emergency contacts with email on and an address, the first ten by name: [contactId, email]. */
+async function emailContacts(transaction, uid) {
+  const contacts = await transaction.get(getFirestore().collection("users").doc(uid).collection("trustedContacts")
+    .where("emergencyContact", "==", true));
+  const name = (contact) => String(contact.get("name") ?? "").toLowerCase();
+  return [...contacts.docs]
+    .filter((contact) => contact.get("emergencyEmailOptIn") === true && validEmail(contact.get("email")))
+    .sort((a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : a.id < b.id ? -1 : 1)
+    .slice(0, MAX_RECIPIENTS)
+    .map((contact) => [contact.id, contact.get("email")]);
+}
+
 async function run(what, action) {
   try {
     return await action();
@@ -155,19 +168,22 @@ exports.startCheckInTimer = onCall(options, async (request) => {
     if (location && location.capturedAtMillis > now + MINUTE) {
       throw new HttpsError("invalid-argument", "The snapshot time is in the future. Check the device clock.");
     }
-    // The server can't text, so it needs at least one contact it can alert.
+    // The server can't text, so it needs at least one contact it can alert in the app or by email.
+    // Email needs a verified address; it's checked now because the sweep has no token.
+    const emailOk = request.auth.token?.email_verified === true;
     const contacts = await reachableContacts(transaction, uid);
-    if (contacts.size === 0) {
-      throw refused("no_in_app_contact", "At least one emergency contact must be able to get in-app alerts.");
+    const emails = emailOk ? await emailContacts(transaction, uid) : [];
+    if (contacts.size === 0 && emails.length === 0) {
+      throw refused("no_in_app_contact", "At least one emergency contact must be able to get in-app alerts or emails.");
     }
     const endsAt = now + minutes * MINUTE;
     const timer = {
       timerId, state: "active", startedAt: Timestamp.fromMillis(now), endsAt: Timestamp.fromMillis(endsAt),
       nextActionAt: Timestamp.fromMillis(nextActionMillis(endsAt, now)), updatedAt: FieldValue.serverTimestamp(),
-      ...(note ? {note} : {}), ...(location ? {location} : {}),
+      ...(note ? {note} : {}), ...(location ? {location} : {}), ...(emailOk ? {emailOk: true} : {}),
     };
     transaction.set(refs.timer, timer);
-    return {...view(timer, now), reachableContacts: contacts.size, duplicate: false};
+    return {...view(timer, now), reachableContacts: contacts.size + emails.length, duplicate: false};
   }));
 });
 
@@ -276,13 +292,21 @@ async function fire(transaction, refs, uid, timer, now, {duress = false} = {}) {
   if (existing.exists) return end("fired", {eventId});
   const preset = await transaction.get(refs.owner.collection("emergencySettings").doc("preset"));
   const contacts = await reachableContacts(transaction, uid);
-  if (contacts.size === 0) return end("fired_no_recipients");
+  const emails = timer.emailOk === true ? await emailContacts(transaction, uid) : [];
+  const to = distinctAddresses(emails.map(([, email]) => email));
+  const quota = to.length > 0 ? await readEmailQuota(transaction, uid) : null;
+  if (contacts.size === 0 && (quota?.left ?? 0) === 0) return end("fired_no_recipients");
 
   // Not limited by emergencyRateLimits: another alert a moment ago mustn't stop this one.
+  const message = alertMessage(timer.note, preset.get("message"), duress);
   const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contacts.keys(),
     contactIds: [...contacts.values()].sort(), trigger: "check_in_timer",
-    message: alertMessage(timer.note, preset.get("message"), duress), customMessage: true,
-    location: timer.location ?? null});
+    message, customMessage: true, location: timer.location ?? null,
+    emailContactIds: emails.map(([contactId]) => contactId).sort()});
+  if (quota) {
+    queueAlertEmails(transaction, {eventId, uid, senderName: senderNameFrom(owner.get("displayName")),
+      addresses: to, message, location: timer.location ?? null, quota});
+  }
   return {...end("fired", {eventId, pushPending: true, nextActionAt: Timestamp.fromMillis(now + PUSH_RETRY)}), recipients};
 }
 

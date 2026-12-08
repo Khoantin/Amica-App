@@ -2,6 +2,7 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
+const {readEmailAlert, queueOkayEmails} = require("./mail");
 
 // Voice events count only when sendEmergencyInAppAlert made them: events older
 // apps wrote directly have no selectedContactIds and no notifications to update.
@@ -49,7 +50,10 @@ exports.cancelEmergencyInAppAlert = onCall(
           throw new HttpsError("failed-precondition", "This alert cannot be cancelled in its current state.");
         }
         const recipients = event.get("recipientIds");
-        if (!Array.isArray(recipients) || recipients.length < 1 || recipients.length > 10 ||
+        // An email-only alert has no in-app recipients.
+        const emailAlert = await readEmailAlert(transaction, eventId);
+        const minRecipients = emailAlert.exists && emailAlert.get("ownerId") === uid ? 0 : 1;
+        if (!Array.isArray(recipients) || recipients.length < minRecipients || recipients.length > 10 ||
             !recipients.every(validDocumentId) || new Set(recipients).size !== recipients.length ||
             recipients.includes(uid)) {
           throw new HttpsError("failed-precondition", "The alert's recipient records need review.");
@@ -74,6 +78,8 @@ exports.cancelEmergencyInAppAlert = onCall(
             status: "cancelled", cancelledAt, updatedAt: timestamp,
           });
         }
+        // Only the call that cancels sends "I'm okay now"; a repeat finds it cancelled.
+        const okayEmailCount = status === "cancelled" ? 0 : queueOkayEmails(transaction, eventId, emailAlert);
         // Also repair an event previously cancelled through legacy client rules.
         // Preserve message, location, original creation time, and read state.
         for (const notification of notifications) {
@@ -83,7 +89,7 @@ exports.cancelEmergencyInAppAlert = onCall(
         }
         return {recipients, result: {
           eventId, state: "cancelled", inAppRecordCount: recipients.length,
-          alreadyCancelled: status === "cancelled",
+          alreadyCancelled: status === "cancelled", okayEmailCount,
         }};
       });
     } catch (error) {

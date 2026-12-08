@@ -2,6 +2,7 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, Timestamp} = require("firebase-admin/firestore");
 const {randomInt, randomUUID} = require("node:crypto");
 const logger = require("firebase-functions/logger");
+const {sendAccountNotice} = require("./mail");
 
 const callableOptions = {
   region: "us-central1",
@@ -194,6 +195,9 @@ exports.redeemSupportPairingCode = onCall(
     const receiptRef = db.collection("supportPairingRedemptions")
       .doc(`${supportId}_${requestId}`);
 
+    // The user to notify, set by the attempt that created the request.
+    let noticeUid = null;
+
     try {
       const result = await db.runTransaction(async (transaction) => {
         const support = await transaction.get(supportRef);
@@ -353,6 +357,7 @@ exports.redeemSupportPairingCode = onCall(
         });
 
         transaction.set(limitRef, nextLimit);
+        noticeUid = userId;
 
         return {
           success: true,
@@ -365,6 +370,11 @@ exports.redeemSupportPairingCode = onCall(
       // Throw only after the failed attempt's counter has committed.
       if (result.failure) {
         throw new HttpsError(result.failure, result.message);
+      }
+
+      // Neutral account email, only if the user turned them on. Never fails the request.
+      if (!result.duplicate) {
+        await sendAccountNotice(noticeUid, "connection_request", `request_${result.linkId}`);
       }
 
       return result;

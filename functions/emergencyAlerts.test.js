@@ -83,6 +83,7 @@ function fixture({push = {}} = {}) {
         warn: (text, fields) => logs.push(JSON.parse(JSON.stringify({text, fields})))};
       if (name === "./emergencyPush") return load("emergencyPush.js");
       if (name === "./emergencyEvents") return load("emergencyEvents.js");
+      if (name === "./mail") return load("mail.js");
       throw new Error(`Unexpected import: ${name}`);
     }};
     sandbox.module.exports = sandbox.exports;
@@ -521,3 +522,132 @@ test("a duress alert's push is the same type-only payload, with nothing about du
   assert.deepEqual(f.messaging.sent[0].data, {type: "emergency_alert"});
   assert.ok(!JSON.stringify(f.messaging.sent[0]).toLowerCase().includes("duress"));
 });
+
+// ---------------------------------------------------------------
+// Email alerts
+// ---------------------------------------------------------------
+const VERIFIED = {uid: "sender", token: {email_verified: true}};
+function withEmailContact(f, id = "mail1", fields = {}) {
+  f.records.set(`users/sender/trustedContacts/${id}`, {name: "Kim", email: "kim@example.com",
+    emergencyContact: true, emergencyEmailOptIn: true, ...fields});
+  return f;
+}
+const emailOnly = (extra = {}) => ({auth: VERIFIED, data: {requestId: REQUEST_ID, emailContactIds: ["mail1"], ...extra}});
+const mails = (f) => [...f.records.entries()].filter(([key]) => key.startsWith("mail/"));
+
+test("an email-only alert queues one email and no in-app records", async () => {
+  const f = withEmailContact(fixture());
+  f.records.get("users/sender").displayName = "Sam";
+  const result = await f.send(emailOnly({location: location()}));
+  assert.equal(result.inAppRecordCount, 0); assert.equal(result.emailCount, 1);
+  const event = f.records.get(EVENT_PATH);
+  assert.deepEqual(JSON.parse(JSON.stringify(event.recipientIds)), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(event.emailContactIds)), ["mail1"]);
+  assert.equal(Object.hasOwn(event, "emailAddresses"), false, "addresses stay off the event recipients can read");
+  const [[id, mail]] = mails(f);
+  assert.equal(id, `mail/sender_${REQUEST_ID}_alert_0`);
+  assert.equal(mail.to, "kim@example.com");
+  assert.equal(mail.message.subject, "Please check on Sam");
+  assert.match(mail.message.text, /^TEST: Please check on me\.\nLocation: https:\/\/maps\.google\.com\/\?q=53\.546100,-113\.493800 \(accuracy ~25 m\)$/);
+  assert.equal(f.records.get(`emailAlerts/sender_${REQUEST_ID}`).ownerId, "sender");
+  assert.equal(f.records.get("emailLimits/sender").count, 1);
+  assert.equal(f.messaging.sent.length, 0);
+});
+
+test("in-app and email together: both go, and the response says how many emails", async () => {
+  const f = withEmailContact(fixture());
+  const result = await f.send({auth: VERIFIED, data: {requestId: REQUEST_ID, contactIds: ["contact1"], emailContactIds: ["mail1"]}});
+  assert.equal(result.inAppRecordCount, 1); assert.equal(result.emailCount, 1);
+  assert.equal(mails(f).length, 1);
+});
+
+test("a contact with email off is refused, and nothing is written", async () => {
+  const f = withEmailContact(fixture(), "mail1", {emergencyEmailOptIn: false});
+  await assert.rejects(() => f.send(emailOnly()), (error) => error.code === "failed-precondition" &&
+    error.details.reason === "email_off" && error.details.contactId === "mail1");
+  assert.equal(f.records.has(EVENT_PATH), false); assert.equal(mails(f).length, 0);
+});
+
+test("a contact without a valid address is refused", async () => {
+  const f = withEmailContact(fixture(), "mail1", {email: "not-an-address"});
+  await expectDenied(f, "failed-precondition", emailOnly());
+});
+
+test("a contact that isn't an emergency contact can't be emailed", async () => {
+  const f = withEmailContact(fixture(), "mail1", {emergencyContact: false});
+  await expectDenied(f, "failed-precondition", emailOnly());
+});
+
+test("an unverified sender can't send email alerts", async () => {
+  const f = withEmailContact(fixture());
+  await assert.rejects(() => f.send({...emailOnly(), auth: {uid: "sender"}}),
+    (error) => error.code === "failed-precondition" && error.details.reason === "email_unverified");
+  assert.equal(f.records.has(EVENT_PATH), false);
+});
+
+test("a retry of the same alert sends no second email", async () => {
+  const f = withEmailContact(fixture());
+  await f.send(emailOnly());
+  const before = JSON.stringify([...f.records]);
+  assert.equal((await f.send(emailOnly())).duplicate, true);
+  assert.equal(JSON.stringify([...f.records]), before);
+  assert.equal(mails(f).length, 1);
+});
+
+test("a retry can't add or drop email contacts", async () => {
+  const f = withEmailContact(withEmailContact(fixture()), "mail2", {email: "lee@example.com"});
+  await f.send(emailOnly());
+  await expectDenied(f, "failed-precondition", emailOnly({emailContactIds: ["mail1", "mail2"]}));
+});
+
+test("two contacts with the same address get one email", async () => {
+  const f = withEmailContact(withEmailContact(fixture()), "mail2", {email: "KIM@example.com"});
+  assert.equal((await f.send(emailOnly({emailContactIds: ["mail1", "mail2"]}))).emailCount, 1);
+});
+
+test("a duress alert is emailed like any other, with the duress lead first", async () => {
+  const f = withEmailContact(fixture());
+  await f.send(emailOnly({trigger: "duress_passcode"}));
+  const [[, mail]] = mails(f);
+  assert.match(mail.message.text, /^Sent with a duress code\. They may be with someone\./);
+  assert.match(mail.message.text, /TEST: Please check on me\.$/);
+  assert.doesNotMatch(mail.message.subject, /duress/i);
+});
+
+test("daily cap: an email-only alert past the limit is refused, so the app can text instead", async () => {
+  const f = withEmailContact(fixture());
+  f.records.set("emailLimits/sender", {day: new Date().toISOString().slice(0, 10), count: 20});
+  await assert.rejects(() => f.send(emailOnly()),
+    (error) => error.code === "resource-exhausted" && error.details.reason === "email_limit");
+  assert.equal(f.records.has(EVENT_PATH), false);
+});
+
+test("daily cap: an in-app alert still goes when the email limit is reached", async () => {
+  const f = withEmailContact(fixture());
+  f.records.set("emailLimits/sender", {day: new Date().toISOString().slice(0, 10), count: 20});
+  const result = await f.send({auth: VERIFIED, data: {requestId: REQUEST_ID, contactIds: ["contact1"], emailContactIds: ["mail1"]}});
+  assert.equal(result.inAppRecordCount, 1); assert.equal(result.emailCount, 0);
+  assert.equal(mails(f).length, 0);
+});
+
+test("daily cap: only the emails left today are sent, and yesterday's count doesn't matter", async () => {
+  const f = withEmailContact(withEmailContact(fixture()), "mail2", {email: "lee@example.com"});
+  f.records.set("emailLimits/sender", {day: new Date().toISOString().slice(0, 10), count: 19});
+  assert.equal((await f.send(emailOnly({emailContactIds: ["mail1", "mail2"]}))).emailCount, 1);
+  assert.equal(f.records.get("emailLimits/sender").count, 20);
+
+  const g = withEmailContact(fixture());
+  g.records.set("emailLimits/sender", {day: "2000-01-01", count: 20});
+  assert.equal((await g.send(emailOnly())).emailCount, 1);
+  assert.equal(g.records.get("emailLimits/sender").count, 1);
+});
+
+test("no email contacts: nothing about email changes", async () => {
+  const f = fixture(); const result = await f.send({auth: VERIFIED, data: {requestId: REQUEST_ID, contactIds: ["contact1"]}});
+  assert.equal("emailCount" in result, false);
+  assert.equal(Object.hasOwn(f.records.get(EVENT_PATH), "emailContactIds"), false);
+  assert.equal(mails(f).length, 0); assert.equal(f.records.has("emailLimits/sender"), false);
+});
+
+test("no contacts at all is still refused", async () => expectDenied(fixture(), "invalid-argument",
+  {auth: VERIFIED, data: {requestId: REQUEST_ID, contactIds: [], emailContactIds: []}}));

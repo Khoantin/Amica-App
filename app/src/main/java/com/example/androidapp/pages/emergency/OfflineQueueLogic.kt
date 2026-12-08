@@ -30,7 +30,7 @@ object OfflineQueueLogic {
     /** The saved request should be sent again now that there may be a way through. */
     fun shouldForward(request: EmergencyPendingRequest?, nowMillis: Long): Boolean =
         request != null && request.waitingForSignal && !request.completed &&
-                request.contactIds.isNotEmpty() && !request.cancellationPending && !tooOld(request, nowMillis)
+                request.callsServer && !request.cancellationPending && !tooOld(request, nowMillis)
 
     fun afterFailure(
         failure: SendFailure,

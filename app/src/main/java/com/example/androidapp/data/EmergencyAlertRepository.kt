@@ -14,6 +14,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.example.androidapp.pages.emergency.EmergencyAlertLogic
 
 data class EmergencyLocationSnapshot(
     val latitude: Double,
@@ -134,7 +135,8 @@ class EmergencyAlertRepository(
                     val count = (data["inAppRecordCount"] as? Number)?.toDouble() ?: error("Missing count.")
                     val repeated = data["alreadyCancelled"] as? Boolean ?: error("Missing retry status.")
                     check(returnedId == eventId && state == "cancelled")
-                    check(count.isFinite() && count in 1.0..10.0 && count == count.toInt().toDouble())
+                    // 0 for an email-only alert.
+                    check(count.isFinite() && count in 0.0..10.0 && count == count.toInt().toDouble())
                     EmergencyCancellationResult(returnedId, state, count.toInt(), repeated)
                 })
             }.addOnFailureListener { onResult(Result.failure(it)) }
@@ -147,6 +149,7 @@ class EmergencyAlertRepository(
         location: EmergencyLocationSnapshot? = null,
         message: String? = null,
         trigger: String = AlertTrigger.BUTTON,
+        emailContactIds: List<String> = emptyList(),
         onResult: (Result<EmergencyAlertResult>) -> Unit
     ) {
         if (uid.isBlank() || auth.currentUser?.uid != uid) {
@@ -155,7 +158,9 @@ class EmergencyAlertRepository(
         }
         val uuidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
         val ids = contactIds.distinct().sorted()
-        if (!uuidPattern.matches(requestId) || ids.size !in 1..10 || ids.any {
+        val emailIds = emailContactIds.distinct().sorted()
+        if (!uuidPattern.matches(requestId) || ids.size !in 0..10 || emailIds.size !in 0..10 ||
+            ids.isEmpty() && emailIds.isEmpty() || (ids + emailIds).any {
                 it.isBlank() || it.contains("/") || it == "." || it == ".." || it.toByteArray(Charsets.UTF_8).size > 1500
             } || (location != null && !location.isValid()) ||
             (message != null && message.trim().length !in 1..1000)) {
@@ -164,6 +169,8 @@ class EmergencyAlertRepository(
         }
         val normalizedId = requestId.lowercase()
         val payload = mutableMapOf<String, Any>("requestId" to normalizedId, "contactIds" to ids)
+        // Left out when empty, so an alert without email works with the function as it was before.
+        if (emailIds.isNotEmpty()) payload["emailContactIds"] = emailIds
         location?.let { payload["location"] = it.toMap() }
         // A one-off message; omitted means the saved preset. Retries must repeat it.
         message?.let { payload["message"] = it.trim() }
@@ -185,7 +192,9 @@ class EmergencyAlertRepository(
                     val duplicate = data["duplicate"] as? Boolean ?: error("Missing retry status.")
                     check(eventId == "${uid}_$normalizedId")
                     check(state == "active" || state == "cancelled")
-                    check(count.isFinite() && count >= 1 && count <= ids.size && count == count.toInt().toDouble())
+                    // In-app records only: an email-only alert has none.
+                    check(count.isFinite() && count >= (if (ids.isEmpty()) 0 else 1) && count <= ids.size &&
+                            count == count.toInt().toDouble())
                     EmergencyAlertResult(eventId, state, count.toInt(), duplicate)
                 })
             }.addOnFailureListener { onResult(Result.failure(it)) }
@@ -230,8 +239,12 @@ fun Throwable.toEmergencyAlertMessage(): String = when (this) {
     is FirebaseFunctionsException -> when (code) {
         FirebaseFunctionsException.Code.UNAUTHENTICATED -> "Please sign in again."
         FirebaseFunctionsException.Code.PERMISSION_DENIED -> "Your account cannot send this alert."
-        FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "Check the saved message, contact preferences, and whether this request was already used. Retry keeps the original alert."
-        FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "An alert was recently created. Wait briefly before retrying."
+        FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
+            if ((details as? Map<*, *>)?.get("reason") == "email_unverified") EmergencyAlertLogic.EMAIL_UNVERIFIED_MESSAGE
+            else "Check the saved message, contact preferences, and whether this request was already used. Retry keeps the original alert."
+        FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED ->
+            if ((details as? Map<*, *>)?.get("reason") == "email_limit") EmergencyAlertLogic.EMAIL_LIMIT_MESSAGE
+            else "An alert was recently created. Wait briefly before retrying."
         FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "The request or location is invalid. Check the device clock. Keep this request ID until its status is resolved."
         FirebaseFunctionsException.Code.NOT_FOUND -> "The alert service could not be found."
         else -> "Could not confirm the alert. Retry the same alert to avoid duplicates."

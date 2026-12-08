@@ -13,7 +13,7 @@ import kotlinx.coroutines.tasks.await
 data class TimerReply(val timer: ServerTimer, val serverNowMillis: Long)
 
 /** The timer's alert, as far as its owner's phone needs it. */
-data class TimerAlert(val status: String, val contactIds: List<String>)
+data class TimerAlert(val status: String, val contactIds: List<String>, val emailContactIds: List<String> = emptyList())
 
 /** The check-in timer on the server. Changed only through Cloud Functions. */
 class CheckInTimerRepository(
@@ -62,7 +62,8 @@ class CheckInTimerRepository(
         val snapshot = db.collection("emergencyEvents").document(eventId).get(Source.SERVER).await()
         return TimerAlert(
             status = checkNotNull(snapshot.getString("status")),
-            contactIds = (snapshot.get("selectedContactIds") as? List<*>).orEmpty().filterIsInstance<String>()
+            contactIds = (snapshot.get("selectedContactIds") as? List<*>).orEmpty().filterIsInstance<String>(),
+            emailContactIds = (snapshot.get("emailContactIds") as? List<*>).orEmpty().filterIsInstance<String>()
         )
     }
 

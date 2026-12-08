@@ -25,6 +25,8 @@ data class SentAlertSummary(
     val startedAtMillis: Long?,
     val recipientCount: Int,
     val message: String?,
+    /** Contacts emailed by the server (ids only; their addresses stay server-side). */
+    val emailCount: Int = 0,
     /** When its recipients were reminded, because nobody had acted on it. */
     val remindersSentAtMillis: List<Long> = emptyList(),
     /** When the server gave up waiting for someone to act. */
@@ -123,6 +125,7 @@ class EmergencyLiveRepository(
         startedAtMillis = millis(document, "startedAt"),
         recipientCount = (document.get("recipientIds") as? List<*>)?.size ?: 0,
         message = document.getString("message"),
+        emailCount = (document.get("emailContactIds") as? List<*>)?.size ?: 0,
         remindersSentAtMillis = (document.get("remindersSentAt") as? List<*>).orEmpty()
             .mapNotNull { (it as? Timestamp)?.toDate()?.time },
         unansweredAtMillis = millis(document, "unansweredAt")

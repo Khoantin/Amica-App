@@ -364,10 +364,15 @@ fun EmergencySendScreen(
             try {
                 request = shownRequest(uid, EmergencyPendingStore.load(context, uid), shownId = null)
             } catch (_: Exception) {
+                // Never blocks the screen: the record is kept aside, and the alert's real state comes from the server.
                 clearRequestState()
-                loading = false
-                error = "The saved alert request could not be read. Don't clear app data yet; check the existing alert before starting another."
-                return@AuthStateListener
+                val unreadableId = EmergencyPendingStore.setAsideUnreadable(context, uid)
+                if (unreadableId != null && !DuressSession.active) {
+                    viewing = SentAlertSummary("${uid}_${unreadableId.lowercase()}", status = null, triggerType = null,
+                        startedAtMillis = null, recipientCount = 0, message = null)
+                }
+                notice = "This phone couldn't fully read its last alert, so it's shown from the server. " +
+                        "It stays in Recent alerts. You can go back to send a new alert."
             }
 
             // This phone's SMS record for the current alert, if any (survives restarts).
@@ -470,7 +475,7 @@ fun EmergencySendScreen(
         countdown = null
         request = send.request
         EmergencyDispatcher.sendTexts(context, send)
-        if (send.request.contactIds.isEmpty()) completeSmsOnly(send.request) else sendRequest(send.request)
+        if (!send.request.callsServer) completeSmsOnly(send.request) else sendRequest(send.request)
     }
 
     DisposableEffect(Unit) {
@@ -511,7 +516,7 @@ fun EmergencySendScreen(
         val message = overrideMessage?.trim()
         val sent = EmergencyPendingRequest(
             uid = uid, requestId = id, contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
-            hadLocation = snapshot != null, location = snapshot, message = message,
+            emailContactIds = plan.emailContactIds, hadLocation = snapshot != null, location = snapshot, message = message,
             pressedAtMillis = System.currentTimeMillis()
         )
         // Saved before the countdown, so the alert survives the app closing.
@@ -544,7 +549,10 @@ fun EmergencySendScreen(
             notice = "Alert cancelled. Recipients see it as Cancelled."
             return
         }
-        val current = request?.takeIf { it.completed && it.eventId == eventId }
+        // Only a server alert takes the result: texts only have no server state to confirm.
+        val current = request?.takeIf {
+            it.completed && it.eventId == eventId && it.callsServer && it.state != EmergencyPendingRequest.STATE_SMS_ONLY
+        }
         // Save the intent for the current alert so reopening offers a safe retry.
         if (current != null) {
             val intent = current.copy(cancellationPending = true)
@@ -684,7 +692,7 @@ fun EmergencySendScreen(
                     onClick = { EmergencySmsSender.sendOkay(context, record.alertKey, record.alertStatuses) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) { Text(okayLabel) }
-                Text("Sends \"${EmergencySmsLogic.OKAY_TEXT}\" to the same contacts.",
+                Text("Sends \"${EmergencySmsLogic.OKAY_TEXT}\" to the contacts you texted.",
                     style = MaterialTheme.typography.bodySmall)
             }
             val okayFailed = EmergencySmsLogic.needsFallback(okayStatuses)
@@ -724,7 +732,7 @@ fun EmergencySendScreen(
                         // Asked first: an alert's texts can only be started once.
                         withSmsPermission(saved.smsContactIds) {
                             EmergencyDispatcher.sendTexts(context, PreparedAlert(saved, recipients, text))
-                            if (saved.contactIds.isEmpty()) completeSmsOnly(saved)
+                            if (!saved.callsServer) completeSmsOnly(saved)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -835,8 +843,14 @@ fun EmergencySendScreen(
             current != null && uid != null && current.completed -> {
                 val eventId = current.eventId
                 val status = liveStatus ?: current.state
+                val reached = AlertRecipientsLogic.of(current, currentSms?.alertStatuses.orEmpty(),
+                    { id -> contacts.firstOrNull { it.id == id }?.name.orEmpty() })
                 Text(
-                    if (status == "cancelled") "This alert is cancelled." else "Alert sent to ${current.count} contact${if (current.count == 1) "" else "s"} in the app.",
+                    when {
+                        status == "cancelled" -> "This alert is cancelled."
+                        reached?.headline != null -> "${reached.headline}."
+                        else -> "Alert sent to ${current.count} contact${if (current.count == 1) "" else "s"} in the app."
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -847,8 +861,11 @@ fun EmergencySendScreen(
                 )
                 SentAlertTimeline(eventId = eventId, nameFor = ::nameForRecipient, onSummary = { liveStatus = it?.status })
                 StartSavedTexts()
-                // After a confirmed cancel, offer to tell the texted contacts too.
-                SmsArea(offerOkay = status == "cancelled" && !current.cancellationPending, okayLabel = "Also text them that you're okay")
+                // After a confirmed cancel, offer to tell the texted contacts too. The headline says how the texts went.
+                SmsArea(offerOkay = status == "cancelled" && !current.cancellationPending,
+                    okayLabel = "Also text them that you're okay", heading = status == "cancelled")
+                EmailStatusSection(reached?.emails.orEmpty(), cancelled = status == "cancelled",
+                    time = { timeFormat.format(Date(it)) })
 
                 if (current.cancellationPending) {
                     Text("A cancellation is saved but not confirmed. Retry to confirm it.")
@@ -888,7 +905,7 @@ fun EmergencySendScreen(
                 // Texts go out first and don't need the server; show them while it's unconfirmed.
                 StartSavedTexts()
                 SmsArea(offerOkay = false, okayLabel = "")
-                if (current.contactIds.isNotEmpty()) {
+                if (current.callsServer) {
                     val quiet = OfflineAlertLogic.waitsQuietly(current.waitingForSignal, connectivity.internet)
                     Text(OfflineAlertLogic.unconfirmedText(current, connectivity.internet))
                     Text("Retry uses the same alert, so it can't be sent twice.")
@@ -958,6 +975,7 @@ fun EmergencySendScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (channels.inApp) EmergencyChip("In-app", ChipTone.GOOD, "Channel: in-app alert")
                                         if (channels.sms) EmergencyChip("SMS", ChipTone.GOOD, "Channel: text message")
+                                        if (channels.email) EmergencyChip("Email", ChipTone.GOOD, "Channel: email, needs internet")
                                     }
                                 } else {
                                     ReadinessChip(readiness)
@@ -971,6 +989,9 @@ fun EmergencySendScreen(
                             }
                         }
                     }
+                }
+                if (readyContacts.any { it.id in selectedIds && channelsOf(it).email }) {
+                    Text(EmergencySmsLogic.EMAIL_NOTE, style = MaterialTheme.typography.bodySmall)
                 }
                 if (selectedCount > EmergencyAlertLogic.MAX_RECIPIENTS) {
                     Text("Choose up to ${EmergencyAlertLogic.MAX_RECIPIENTS} contacts per alert.", color = MaterialTheme.colorScheme.error)
@@ -1129,7 +1150,10 @@ fun EmergencySendScreen(
             OutlinedButton(onClick = { recentOpen = !recentOpen }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (recentOpen) "Hide recent alerts" else "Recent alerts")
             }
-            if (recentOpen) RecentAlertsSection(uid = uid) { alert ->
+            // Texts never reach the server, so only the alert saved on this phone has a text count.
+            if (recentOpen) RecentAlertsSection(uid = uid, textsFor = { id ->
+                current?.takeIf { it.eventId == id && !DuressSession.hidesRequest(it) }?.smsContactIds?.size
+            }) { alert ->
                 viewingStatus = alert.status
                 viewing = alert
             }

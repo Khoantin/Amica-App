@@ -59,7 +59,7 @@ function reminderStepMillis(testReminders) {
  * second event with the same id impossible.
  */
 function createAlert(transaction, {eventId, uid, owner, recipientUids, contactIds, trigger,
-  message, customMessage, location, testReminders = false}) {
+  message, customMessage, location, testReminders = false, emailContactIds = []}) {
   const db = getFirestore();
   const eventRef = db.collection("emergencyEvents").doc(eventId);
   const timestamp = FieldValue.serverTimestamp();
@@ -72,6 +72,8 @@ function createAlert(transaction, {eventId, uid, owner, recipientUids, contactId
     startedAt: timestamp, updatedAt: timestamp, ...optionalLocation,
     nextReminderAt: Timestamp.fromMillis(Date.now() + reminderStepMillis(testReminders)),
     ...(testReminders ? {testReminders: true} : {}),
+    // Contact ids only; the addresses are kept server-only in emailAlerts.
+    ...(emailContactIds.length ? {emailContactIds} : {}),
   });
   for (const recipientUid of recipients) {
     const notificationRef = db.collection("users").doc(recipientUid)
@@ -90,4 +92,4 @@ function createAlert(transaction, {eventId, uid, owner, recipientUids, contactId
   return recipients;
 }
 
-module.exports = {validDocumentId, parseLocation, createAlert, reminderStepMillis, DURESS_LEAD, withLead};
+module.exports = {validDocumentId, parseLocation, createAlert, reminderStepMillis, DURESS_LEAD, withLead, senderNameFrom};
