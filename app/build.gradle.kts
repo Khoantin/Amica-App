@@ -192,6 +192,9 @@ dependencies {
         libs.junit
     )
 
+    // The real org.json: Android's is a stub in JVM tests, and saved alerts are JSON.
+    testImplementation(libs.org.json)
+
     androidTestImplementation(
         platform(libs.androidx.compose.bom)
     )

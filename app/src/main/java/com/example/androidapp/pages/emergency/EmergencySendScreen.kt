@@ -364,10 +364,15 @@ fun EmergencySendScreen(
             try {
                 request = shownRequest(uid, EmergencyPendingStore.load(context, uid), shownId = null)
             } catch (_: Exception) {
+                // Never blocks the screen: the record is kept aside, and the alert's real state comes from the server.
                 clearRequestState()
-                loading = false
-                error = "The saved alert request could not be read. Don't clear app data yet; check the existing alert before starting another."
-                return@AuthStateListener
+                val unreadableId = EmergencyPendingStore.setAsideUnreadable(context, uid)
+                if (unreadableId != null && !DuressSession.active) {
+                    viewing = SentAlertSummary("${uid}_${unreadableId.lowercase()}", status = null, triggerType = null,
+                        startedAtMillis = null, recipientCount = 0, message = null)
+                }
+                notice = "This phone couldn't fully read its last alert, so it's shown from the server. " +
+                        "It stays in Recent alerts. You can go back to send a new alert."
             }
 
             // This phone's SMS record for the current alert, if any (survives restarts).
@@ -544,7 +549,10 @@ fun EmergencySendScreen(
             notice = "Alert cancelled. Recipients see it as Cancelled."
             return
         }
-        val current = request?.takeIf { it.completed && it.eventId == eventId }
+        // Only a server alert takes the result: texts only have no server state to confirm.
+        val current = request?.takeIf {
+            it.completed && it.eventId == eventId && it.callsServer && it.state != EmergencyPendingRequest.STATE_SMS_ONLY
+        }
         // Save the intent for the current alert so reopening offers a safe retry.
         if (current != null) {
             val intent = current.copy(cancellationPending = true)

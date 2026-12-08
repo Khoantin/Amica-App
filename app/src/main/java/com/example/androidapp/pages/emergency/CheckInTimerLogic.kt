@@ -270,14 +270,17 @@ object CheckInTimerLogic {
 
     /** The fired alert for the Send screen: always finished, so it can't offer "Retry same alert". */
     fun sentRequest(
-        timer: LocalTimer, smsContactIds: List<String>, eventContactIds: List<String>?, eventStatus: String?
+        timer: LocalTimer, smsContactIds: List<String>, eventContactIds: List<String>?, eventStatus: String?,
+        eventEmailIds: List<String>? = null
     ): EmergencyPendingRequest? {
         val base = EmergencyPendingRequest(
             uid = timer.uid, requestId = timer.timerId, contactIds = eventContactIds.orEmpty(),
-            smsContactIds = smsContactIds, trigger = AlertTrigger.CHECK_IN, textsStarted = timer.textsStarted
+            smsContactIds = smsContactIds, trigger = AlertTrigger.CHECK_IN, textsStarted = timer.textsStarted,
+            emailContactIds = eventEmailIds.orEmpty()
         )
-        val request = if (eventContactIds.isNullOrEmpty() || eventStatus == null) base.asSmsOnly()
-        else base.confirmed(eventStatus, eventContactIds.distinct().size)
+        // A server event with emails but no in-app contacts is still a server alert, not texts only.
+        val request = if (eventStatus == null || (eventContactIds.isNullOrEmpty() && eventEmailIds.isNullOrEmpty())) base.asSmsOnly()
+        else base.confirmed(eventStatus, eventContactIds.orEmpty().distinct().size)
         return request.takeIf { it.isConsistent() }
     }
 

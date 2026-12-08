@@ -108,6 +108,29 @@ object EmergencyPendingStore {
     /** Null for one with no contacts. Throws when it can't be read. */
     private fun parse(uid: String, saved: String): EmergencyPendingRequest? {
         val data = JSONObject(saved)
+        val request = parseFields(uid, data, claimed = { claims.isClaimed(claimKey(uid, it)) }) ?: return null
+        val id = request.requestId
+        if (!request.keepsContent) return request
+        fun <T> content(needed: Boolean, read: () -> T): T? =
+            if (!needed) null
+            // A confirmed alert is still worth showing without them; a retry isn't possible.
+            else if (request.completed) runCatching(read).getOrNull() else read()
+        return request.copy(
+            location = content(request.hadLocation) {
+                EmergencyPendingLocationCipher.decrypt(uid, id, data.getString("encryptedLocation"))
+            },
+            message = content(data.optBoolean("hadMessage", false)) {
+                EmergencyPendingLocationCipher.decryptMessage(uid, id, data.getString("encryptedMessage"))
+            }
+        )
+    }
+
+    /**
+     * The clear fields every writer saves (see [save]); fields added later are optional, so
+     * requests saved by older versions still load. Null for one with no contacts; throws when
+     * it isn't a request this app could act on. [claimed] says whether its texts were claimed.
+     */
+    internal fun parseFields(uid: String, data: JSONObject, claimed: (String) -> Boolean = { false }): EmergencyPendingRequest? {
         val id = data.getString("requestId")
         check(UUID.fromString(id).version() == 4)
         fun idList(name: String): List<String> {
@@ -127,31 +150,34 @@ object EmergencyPendingStore {
             state = data.optString("state", ""),
             cancellationPending = data.optBoolean("cancellationPending", false),
             // Saved before this flag existed: assume they started, so they can't go twice.
-            textsStarted = data.optBoolean("textsStarted", true) || claims.isClaimed(claimKey(uid, id)),
+            textsStarted = data.optBoolean("textsStarted", true) || claimed(id),
             waitingForSignal = data.optBoolean("waitingForSignal", false),
             pressedAtMillis = data.optLong("pressedAtMillis", 0L),
             confirmedAtMillis = data.optLong("confirmedAtMillis", 0L).takeIf { it > 0L }
         )
         if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty() && request.emailContactIds.isEmpty()) return null
         check(request.isConsistent())
-        if (!request.keepsContent) return request
-        fun <T> content(needed: Boolean, read: () -> T): T? =
-            if (!needed) null
-            // A confirmed alert is still worth showing without them; a retry isn't possible.
-            else if (request.completed) runCatching(read).getOrNull() else read()
-        return request.copy(
-            location = content(request.hadLocation) {
-                EmergencyPendingLocationCipher.decrypt(uid, id, data.getString("encryptedLocation"))
-            },
-            message = content(data.optBoolean("hadMessage", false)) {
-                EmergencyPendingLocationCipher.decryptMessage(uid, id, data.getString("encryptedMessage"))
-            }
-        )
+        return request
     }
+
+    /**
+     * Moves a saved request this app can't read out of the way, unchanged, so it never blocks the
+     * Send screen and a new alert can't overwrite it. Returns its request id when that's readable.
+     */
+    @Synchronized
+    fun setAsideUnreadable(context: Context, uid: String): String? {
+        val raw = prefs(context).getString(uid, null) ?: return null
+        prefs(context).edit().putString("$UNREADABLE_PREFIX$uid", raw).remove(uid).commit().also { if (it) revision.value++ }
+        return runCatching { JSONObject(raw).getString("requestId").takeIf { UUID.fromString(it).version() == 4 } }.getOrNull()
+    }
+
+    private const val UNREADABLE_PREFIX = "unreadable:"
 
     /** False when it couldn't be stored; what was saved before is then unchanged. */
     @Synchronized
     fun save(context: Context, request: EmergencyPendingRequest): Boolean {
+        // Readers check the same, so never save what load() would refuse.
+        if (!request.isConsistent()) return false
         val current = request.copy(
             textsStarted = request.textsStarted || claims.isClaimed(claimKey(request.uid, request.requestId)))
         val json = try {
