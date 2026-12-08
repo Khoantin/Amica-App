@@ -136,6 +136,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         val request = EmergencyPendingRequest(
             uid = uid, requestId = UUID.randomUUID().toString(), trigger = trigger,
             contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
+            emailContactIds = plan.emailContactIds,
             pressedAtMillis = System.currentTimeMillis()
         )
         val alert = OpenAlert(TriggerWindow(SystemClock.elapsedRealtime()), request,
@@ -188,6 +189,7 @@ class HiddenTriggerViewModel(application: Application) : AndroidViewModel(applic
         val location = alert.fresh ?: alert.lastKnown
         val (plan, recipients) = EmergencyDispatcher.planFor(alert.contacts, uid)
         val request = alert.request.copy(contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
+            emailContactIds = plan.emailContactIds,
             location = location, hadLocation = location != null)
         if (!EmergencyPendingStore.save(app, request)) EmergencyPendingStore.remove(app, uid)
         val message = alert.message?.takeIf { it.isNotBlank() } ?: EmergencyAlertLogic.DEFAULT_MESSAGE

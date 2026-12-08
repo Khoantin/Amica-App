@@ -55,6 +55,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.data.UserRepository
+import com.example.androidapp.data.toFriendlyFirestoreMessage
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
 import com.example.androidapp.pages.emailverification.VerifyEmailCardContent
 import com.example.androidapp.pages.emergency.CheckInTimerLogic
@@ -80,6 +82,8 @@ import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.material.icons.outlined.MarkEmailRead
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -127,6 +131,9 @@ fun AccountSettingsPage(
     var showSituationDialog by remember { mutableStateOf(false) }
     val situationRepository = remember { SituationRepository(signOutContext) }
     var situation by remember { mutableStateOf(situationRepository.load()) }
+    // Off unless saved as true on users/{uid}; the server reads the same field (functions/mail.js).
+    var accountEmails by remember { mutableStateOf(false) }
+    var accountEmailsError by remember { mutableStateOf<String?>(null) }
 
     // The view model has no way to clear its error, so closing the banner
     // hides that message until a different one arrives.
@@ -137,6 +144,10 @@ fun AccountSettingsPage(
         viewModel.loadProfile()
         // Local read only, so the Security row can show the count and latest time.
         viewModel.refreshFailedAttempts()
+        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
+            FirebaseFirestore.getInstance().collection("users").document(uid).get()
+                .addOnSuccessListener { accountEmails = it.getBoolean("securityEmailOptIn") == true }
+        }
     }
 
     // ---------------------------------------------------------
@@ -179,6 +190,21 @@ fun AccountSettingsPage(
         onVoiceSafetyClick = onVoiceSafetyClick,
         onSupportPairingClick = { showPairingCodeDialog = true },
         situationSummary = situationSummary(situation),
+        accountEmails = accountEmails,
+        accountEmailsError = accountEmailsError,
+        onAccountEmailsChange = { enabled ->
+            val uid = FirebaseAuth.getInstance().currentUser?.uid
+            if (uid != null) {
+                accountEmails = enabled
+                accountEmailsError = null
+                UserRepository().updateFields(uid, mapOf("securityEmailOptIn" to enabled)) { result ->
+                    result.onFailure {
+                        accountEmails = !enabled
+                        accountEmailsError = it.toFriendlyFirestoreMessage()
+                    }
+                }
+            }
+        },
         onSituationClick = { showSituationDialog = true },
         onSignOutClick = {
             val warning = CheckInTimerLogic.signOutWarning(
@@ -321,6 +347,9 @@ internal fun AccountSettingsContent(
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier,
     situationSummary: String = situationSummary(emptySet()),
+    accountEmails: Boolean = false,
+    accountEmailsError: String? = null,
+    onAccountEmailsChange: (Boolean) -> Unit = {},
     onSituationClick: () -> Unit = {},
     // Shows only while the email is unverified (and never in previews).
     verifyEmailCard: @Composable () -> Unit = {
@@ -437,6 +466,15 @@ internal fun AccountSettingsContent(
                     ?: "No failed attempts",
                 count = attempts.size.takeIf { it > 0 },
                 onClick = onFailedAttemptsClick
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.MarkEmailRead,
+                title = "Account notices by email",
+                subtitle = accountEmailsError ?: ("A short \"Account notice\" to your verified sign-in email when someone " +
+                        "asks to connect, or your account is paused or reactivated. Off by default."),
+                checked = accountEmails,
+                onCheckedChange = onAccountEmailsChange
             )
         }
 

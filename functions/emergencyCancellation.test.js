@@ -47,8 +47,9 @@ function fixture({throwsPush = false} = {}) {
           return {exists: !!data, get: (key) => data?.[key]};
         },
         update(reference, data) { pending.push([reference.path, data]); },
+        create(reference, data) { pending.push([reference.path, data, "create"]); },
       });
-      for (const [p] of pending) assert.ok(records.has(p));
+      for (const [p, , kind] of pending) assert.equal(records.has(p), kind !== "create");
       for (const [p, data] of pending) { records.set(p, {...records.get(p), ...data}); writes++; }
       return result;
     },
@@ -56,10 +57,12 @@ function fixture({throwsPush = false} = {}) {
   function load(file) {
     const sandbox = {exports: {}, module: {}, Buffer, require(name) {
       if (name === "firebase-functions/v2/https") return {onCall: (_, handler) => handler, HttpsError};
-      if (name === "firebase-admin/firestore") return {getFirestore: () => db, FieldValue: {serverTimestamp: () => "cancel-time"}};
+      if (name === "firebase-admin/firestore") return {getFirestore: () => db, FieldValue: {serverTimestamp: () => "cancel-time"},
+        Timestamp: {fromMillis: (millis) => ({toMillis: () => millis})}};
       if (name === "firebase-admin/messaging") return {getMessaging: () => messaging};
       if (name === "firebase-functions/logger") return {error() {}, warn() {}};
       if (name === "./emergencyPush") return load("emergencyPush.js");
+      if (name === "./mail") return load("mail.js");
       throw new Error(name);
     }};
     sandbox.module.exports = sandbox.exports;
@@ -182,4 +185,59 @@ test("a denied cancellation sends no push", async () => {
   const f = fixture(); f.records.set("users/recipient/devices/d1", {token: "r1", platform: "android"});
   await assert.rejects(() => f.cancel({auth: {uid: "intruder"}}), (error) => error.code === "permission-denied");
   assert.equal(f.sent.length, 0);
+});
+
+// ---------------------------------------------------------------
+// "I'm okay now" emails
+// ---------------------------------------------------------------
+const okayMails = (f) => [...f.records.entries()].filter(([key]) => key.startsWith(`mail/${EVENT_ID}_okay_`));
+function withEmails(f, {emailOnly = false} = {}) {
+  f.records.set(`emailAlerts/${EVENT_ID}`, {ownerId: "sender", to: ["kim@example.com", "lee@example.com"], senderName: "Sam"});
+  if (emailOnly) {
+    f.records.set(EVENT, {...f.records.get(EVENT), recipientIds: []});
+    f.records.delete(NOTICE);
+  }
+  return f;
+}
+
+test("cancelling an emailed alert sends each address one okay email", async () => {
+  const f = withEmails(fixture());
+  const result = await f.cancel();
+  assert.equal(result.okayEmailCount, 2);
+  const sent = okayMails(f);
+  assert.deepEqual(sent.map(([, mail]) => mail.to), ["kim@example.com", "lee@example.com"]);
+  assert.equal(sent[0][1].message.subject, "Update from Sam");
+  assert.equal(sent[0][1].message.text, "Update: I'm okay now. You can ignore my last message.");
+});
+
+test("cancelling again sends no more okay emails", async () => {
+  const f = withEmails(fixture());
+  await f.cancel();
+  const result = await f.cancel();
+  assert.equal(result.alreadyCancelled, true); assert.equal(result.okayEmailCount, 0);
+  assert.equal(okayMails(f).length, 2);
+});
+
+test("an email-only alert (no in-app recipients) can be cancelled", async () => {
+  const f = withEmails(fixture(), {emailOnly: true});
+  const result = await f.cancel();
+  assert.equal(result.state, "cancelled"); assert.equal(result.inAppRecordCount, 0);
+  assert.equal(okayMails(f).length, 2);
+});
+
+test("without emails, an event with no recipients still can't be cancelled here", async () => {
+  const f = fixture();
+  f.records.set(EVENT, {...f.records.get(EVENT), recipientIds: []});
+  await denied(f, "failed-precondition");
+});
+
+test("another owner's emailAlerts record doesn't relax the recipient check", async () => {
+  const f = withEmails(fixture(), {emailOnly: true});
+  f.records.set(`emailAlerts/${EVENT_ID}`, {...f.records.get(`emailAlerts/${EVENT_ID}`), ownerId: "someoneElse"});
+  await denied(f, "failed-precondition");
+});
+
+test("cancelling an alert that sent no emails sends none", async () => {
+  const f = fixture(); assert.equal((await f.cancel()).okayEmailCount, 0);
+  assert.equal(okayMails(f).length, 0);
 });

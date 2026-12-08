@@ -2,7 +2,8 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {pushToRecipients} = require("./emergencyPush");
-const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead} = require("./emergencyEvents");
+const {validDocumentId, parseLocation, createAlert, DURESS_LEAD, withLead, senderNameFrom} = require("./emergencyEvents");
+const {validEmail, distinctAddresses, readEmailQuota, queueAlertEmails} = require("./mail");
 
 // How the sender started the alert. Absent means the Send screen's button.
 const TRIGGERS = new Set(["emergency_button", "cover_gesture", "voice_duress", "duress_passcode"]);
@@ -22,7 +23,8 @@ exports.sendEmergencyInAppAlert = onCall(
     const uid = request.auth.uid;
     const input = request.data;
     if (!input || typeof input !== "object" || Array.isArray(input) ||
-        Object.keys(input).some((key) => !["requestId", "contactIds", "location", "message", "trigger", "testReminders"].includes(key))) {
+        Object.keys(input).some((key) => !["requestId", "contactIds", "emailContactIds", "location", "message", "trigger",
+          "testReminders"].includes(key))) {
       throw new HttpsError("invalid-argument", "Invalid alert request.");
     }
     // Optional one-off message; the saved preset is used when absent.
@@ -45,11 +47,22 @@ exports.sendEmergencyInAppAlert = onCall(
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) {
       throw new HttpsError("invalid-argument", "Invalid request ID.");
     }
-    if (!Array.isArray(input.contactIds) || input.contactIds.length < 1 ||
-        input.contactIds.length > 10 || !input.contactIds.every(validDocumentId)) {
+    // contactIds get an in-app alert, emailContactIds an email. Either may be empty, not both.
+    const idList = (value) => value === undefined || value === null ? [] : value;
+    const inAppInput = idList(input.contactIds);
+    const emailInput = idList(input.emailContactIds);
+    if (!Array.isArray(inAppInput) || !Array.isArray(emailInput) ||
+        inAppInput.length > 10 || emailInput.length > 10 || inAppInput.length + emailInput.length < 1 ||
+        !inAppInput.every(validDocumentId) || !emailInput.every(validDocumentId)) {
       throw new HttpsError("invalid-argument", "Select between 1 and 10 contacts.");
     }
-    const contactIds = [...new Set(input.contactIds)].sort();
+    const contactIds = [...new Set(inAppInput)].sort();
+    const emailContactIds = [...new Set(emailInput)].sort();
+    // The sender's own address must be verified before the server emails anyone for them.
+    if (emailContactIds.length > 0 && request.auth.token?.email_verified !== true) {
+      throw new HttpsError("failed-precondition", "Verify your email address before sending alerts by email.",
+        {reason: "email_unverified"});
+    }
     const location = parseLocation(input.location);
     const db = getFirestore();
     const ownerRef = db.collection("users").doc(uid);
@@ -73,6 +86,7 @@ exports.sendEmergencyInAppAlert = onCall(
           const previousOverride = previous.customMessage === true ? previous.message : null;
           if (previous.ownerId !== uid || previous.triggerType !== trigger ||
               JSON.stringify(previous.selectedContactIds) !== JSON.stringify(contactIds) ||
+              JSON.stringify(previous.emailContactIds ?? []) !== JSON.stringify(emailContactIds) ||
               JSON.stringify(parseLocation(previous.location)) !== JSON.stringify(location) ||
               previousOverride !== messageOverride) {
             throw new HttpsError("failed-precondition", "This request ID was already used for a different alert.");
@@ -117,6 +131,24 @@ exports.sendEmergencyInAppAlert = onCall(
           }
           if (!contactFor.has(linkedUid)) contactFor.set(linkedUid, contactId);
         }
+        const addresses = [];
+        for (const contactId of emailContactIds) {
+          const contact = await transaction.get(ownerRef.collection("trustedContacts").doc(contactId));
+          if (!contact.exists || contact.get("emergencyContact") !== true) {
+            throw ineligible(contactId, "not_emergency_contact", "A selected contact isn't an emergency contact. No alert was created.");
+          }
+          if (contact.get("emergencyEmailOptIn") !== true || !validEmail(contact.get("email"))) {
+            throw ineligible(contactId, "email_off", "Email is off for a selected contact. No alert was created.");
+          }
+          addresses.push(contact.get("email"));
+        }
+        const to = distinctAddresses(addresses);
+        const quota = to.length > 0 ? await readEmailQuota(transaction, uid) : null;
+        // Never stop an in-app alert over the email limit; an email-only one has nothing else to send.
+        if (quota && quota.left === 0 && contactIds.length === 0) {
+          throw new HttpsError("resource-exhausted", "Today's email limit for alerts has been reached. Send a text instead.",
+            {reason: "email_limit"});
+        }
         for (const [recipientUid, contactId] of contactFor) {
           const recipientRef = db.collection("users").doc(recipientUid);
           const recipient = await transaction.get(recipientRef);
@@ -133,10 +165,13 @@ exports.sendEmergencyInAppAlert = onCall(
         const testReminders = input.testReminders === true &&
           (await transaction.get(db.collection("emergencyTestAccounts").doc(uid))).exists;
         const recipients = createAlert(transaction, {eventId, uid, owner, recipientUids: contactFor.keys(),
-          contactIds, trigger, message, customMessage: messageOverride !== null, location, testReminders});
+          contactIds, trigger, message, customMessage: messageOverride !== null, location, testReminders, emailContactIds});
+        const emailCount = quota ? queueAlertEmails(transaction, {eventId, uid,
+          senderName: senderNameFrom(owner.get("displayName")), addresses: to, message, location, quota}) : 0;
         transaction.set(limitRef, {lastCreatedAt: FieldValue.serverTimestamp()});
         return {recipients,
-          result: {eventId, state: "active", inAppRecordCount: recipients.length, duplicate: false}};
+          result: {eventId, state: "active", inAppRecordCount: recipients.length,
+            ...(emailContactIds.length ? {emailCount} : {}), duplicate: false}};
       });
     } catch (error) {
       if (error instanceof HttpsError) throw error;

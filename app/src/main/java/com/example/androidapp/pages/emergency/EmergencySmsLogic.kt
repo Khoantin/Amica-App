@@ -4,9 +4,9 @@ import com.example.androidapp.data.EmergencyLocationSnapshot
 import com.example.androidapp.data.SmsRecipient
 import java.util.Locale
 
-/** Which channels can reach a contact right now. */
-data class ContactChannels(val inApp: Boolean, val sms: Boolean) {
-    val selectable: Boolean get() = inApp || sms
+/** Which channels can reach a contact right now. [email] is sent by the server, so it needs internet. */
+data class ContactChannels(val inApp: Boolean, val sms: Boolean, val email: Boolean = false) {
+    val selectable: Boolean get() = inApp || sms || email
 }
 
 enum class SmsState { SENDING, SENT, DELIVERED, FAILED }
@@ -29,9 +29,13 @@ data class SmsContactStatus(
 )
 
 /** What happens when the countdown ends: who gets a text, and whether the server is called. */
-data class DispatchPlan(val inAppContactIds: List<String>, val smsContactIds: List<String>) {
-    /** No in-app contacts means no server call at all, so SMS-only alerts work offline. */
-    val callServer: Boolean get() = inAppContactIds.isNotEmpty()
+data class DispatchPlan(
+    val inAppContactIds: List<String>,
+    val smsContactIds: List<String>,
+    val emailContactIds: List<String> = emptyList()
+) {
+    /** The server sends in-app alerts and emails. Neither means no server call, so SMS-only alerts work offline. */
+    val callServer: Boolean get() = inAppContactIds.isNotEmpty() || emailContactIds.isNotEmpty()
 }
 
 /** Lets each key through once while the app runs, plus whatever was already saved as done. */
@@ -50,6 +54,12 @@ class OnceClaims {
 object EmergencySmsLogic {
     // Same pattern as firestore.rules requires for emergencySmsRecipient.
     private val E164 = Regex("^[+][1-9][0-9]{7,14}$")
+    // Same pattern as firestore.rules and functions/mail.js require for emergencyEmailOptIn.
+    private val EMAIL = Regex("^[^@ ]+@[^@ ]+[.][^@ .]+$")
+
+    /** Shown wherever email is offered: unlike texts, it goes through the internet. */
+    const val EMAIL_NOTE = "Emails are sent by our server, so they need an internet connection. " +
+            "They come from \"Account Notices\" with the subject \"Please check on\" and your name."
 
     const val OKAY_TEXT = "Update: I'm okay now. You can ignore my last message."
     const val SMS_PRIVACY_NOTE =
@@ -82,21 +92,29 @@ object EmergencySmsLogic {
 
     fun smsReady(smsRecipient: Boolean, phone: String?): Boolean = smsRecipient && isValidE164(phone)
 
+    fun isValidEmail(email: String?): Boolean = email != null && email.length <= 254 && EMAIL.matches(email)
+
+    fun emailReady(emailOptIn: Boolean, email: String?): Boolean = emailOptIn && isValidEmail(email)
+
     fun channels(
         linkedUserId: String?,
         inAppOptIn: Boolean,
         smsRecipient: Boolean,
         phone: String?,
-        ownUid: String?
+        ownUid: String?,
+        emailOptIn: Boolean = false,
+        email: String? = null
     ) = ContactChannels(
         inApp = EmergencyAlertLogic.readiness(linkedUserId, inAppOptIn, ownUid) == ContactReadiness.READY,
-        sms = smsReady(smsRecipient, phone)
+        sms = smsReady(smsRecipient, phone),
+        email = emailReady(emailOptIn, email)
     )
 
     /** Splits the ticked contacts by channel. A contact ready on both gets both. */
     fun plan(selected: List<Pair<String, ContactChannels>>): DispatchPlan = DispatchPlan(
         inAppContactIds = selected.filter { it.second.inApp }.map { it.first }.distinct().sorted(),
-        smsContactIds = selected.filter { it.second.sms }.map { it.first }.distinct().sorted()
+        smsContactIds = selected.filter { it.second.sms }.map { it.first }.distinct().sorted(),
+        emailContactIds = selected.filter { it.second.email }.map { it.first }.distinct().sorted()
     )
 
     /** One text per phone number: contacts sharing a number become one recipient with both names. */

@@ -35,15 +35,20 @@ data class EmergencyPendingRequest(
     /** When it was pressed, by this phone's clock. 0 for one saved before this existed. */
     val pressedAtMillis: Long = 0L,
     /** When the server confirmed the in-app part. */
-    val confirmedAtMillis: Long? = null
+    val confirmedAtMillis: Long? = null,
+    /** Emailed by the server; a retry must repeat them. Last, so positional calls keep working. */
+    val emailContactIds: List<String> = emptyList()
 ) {
     val eventId: String get() = "${uid}_${requestId.lowercase()}"
+
+    /** In-app alerts and emails go through the server; texts alone never do. */
+    val callsServer: Boolean get() = contactIds.isNotEmpty() || emailContactIds.isNotEmpty()
 
     /** The location and message are still needed for a retry, or for texts that haven't started. */
     val keepsContent: Boolean get() = !completed || (smsContactIds.isNotEmpty() && !textsStarted)
 
     /** Texts only: there's no server event. The SMS contacts stay on the request. */
-    fun asSmsOnly() = copy(contactIds = emptyList(), completed = true, count = 0,
+    fun asSmsOnly() = copy(contactIds = emptyList(), emailContactIds = emptyList(), completed = true, count = 0,
         state = STATE_SMS_ONLY, cancellationPending = false, waitingForSignal = false)
 
     /** The first confirmation time is kept: a later cancellation confirms again. */
@@ -53,7 +58,7 @@ data class EmergencyPendingRequest(
 
     /** What a later visit accepts. Anything else couldn't be acted on. */
     fun isConsistent(): Boolean {
-        val lists = listOf(contactIds, smsContactIds)
+        val lists = listOf(contactIds, smsContactIds, emailContactIds)
         return lists.any { it.isNotEmpty() } &&
                 lists.all { list ->
                     list.size <= EmergencyAlertLogic.MAX_RECIPIENTS &&
@@ -62,8 +67,10 @@ data class EmergencyPendingRequest(
                 (!cancellationPending || (completed && state != STATE_SMS_ONLY)) &&
                 when {
                     !completed -> true
-                    state == STATE_SMS_ONLY -> contactIds.isEmpty() && smsContactIds.isNotEmpty() && count == 0
-                    else -> (state == "active" || state == "cancelled") && count in 1..contactIds.distinct().size
+                    state == STATE_SMS_ONLY -> !callsServer && smsContactIds.isNotEmpty() && count == 0
+                    // count is in-app records only: an email-only alert has none.
+                    else -> (state == "active" || state == "cancelled") && callsServer &&
+                            count in (if (contactIds.isEmpty()) 0..0 else 1..contactIds.distinct().size)
                 }
     }
 
@@ -112,6 +119,7 @@ object EmergencyPendingStore {
             requestId = id,
             contactIds = idList("contactIds"),
             smsContactIds = idList("smsContactIds"),
+            emailContactIds = idList("emailContactIds"),
             trigger = data.optString("trigger", AlertTrigger.BUTTON),
             hadLocation = data.optBoolean("hadLocation", false),
             completed = data.getBoolean("completed"),
@@ -124,7 +132,7 @@ object EmergencyPendingStore {
             pressedAtMillis = data.optLong("pressedAtMillis", 0L),
             confirmedAtMillis = data.optLong("confirmedAtMillis", 0L).takeIf { it > 0L }
         )
-        if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty()) return null
+        if (request.contactIds.isEmpty() && request.smsContactIds.isEmpty() && request.emailContactIds.isEmpty()) return null
         check(request.isConsistent())
         if (!request.keepsContent) return request
         fun <T> content(needed: Boolean, read: () -> T): T? =
@@ -152,6 +160,7 @@ object EmergencyPendingStore {
                 put("contactIds", JSONArray(current.contactIds))
                 // Contact ids only; numbers and SMS status are kept by EmergencySmsStore.
                 put("smsContactIds", JSONArray(current.smsContactIds))
+                put("emailContactIds", JSONArray(current.emailContactIds))
                 put("trigger", current.trigger)
                 put("completed", current.completed)
                 put("count", current.count)

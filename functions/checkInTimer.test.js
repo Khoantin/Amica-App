@@ -740,3 +740,70 @@ test("a share failing in the sweep doesn't stop timers, and the log has no locat
   for (const secret of ["53.5461", "-113.4938", "sender", "recipient"]) assert.ok(!text.includes(secret), secret);
   f.hooks.failOn = null; await sweepAt(f, 33); assert.equal(f.records.has(SHARE), false);
 });
+
+// ---------------- email ----------------
+
+const VERIFIED = {uid: "sender", token: {email_verified: true}};
+function addEmailContact(f, id = "mail1", fields = {}) {
+  f.records.set(`users/sender/trustedContacts/${id}`, {name: "Kim", email: "kim@example.com",
+    emergencyContact: true, emergencyEmailOptIn: true, ...fields});
+}
+const emailDocs = (f) => [...f.records.entries()].filter(([key]) => key.startsWith("mail/"));
+
+test("a verified owner's timer remembers that email is allowed", async () => {
+  const f = fixture(); await f.start({}, VERIFIED);
+  assert.equal(f.timer().emailOk, true);
+  const g = fixture(); await g.start();
+  assert.equal("emailOk" in g.timer(), false);
+});
+test("an email contact alone is enough to start a timer", async () => {
+  const f = fixture(); f.records.delete("users/sender/trustedContacts/contact1"); addEmailContact(f);
+  assert.equal((await f.start({}, VERIFIED)).reachableContacts, 1);
+});
+test("without a verified address, an email contact alone isn't enough", async () => {
+  const f = fixture(); f.records.delete("users/sender/trustedContacts/contact1"); addEmailContact(f);
+  await denied(f, "failed-precondition", f.start(), "no_in_app_contact");
+});
+test("when the timer fires, opted-in contacts are emailed the check-in message and location", async () => {
+  const f = fixture(); addEmailContact(f); addEmailContact(f, "off", {email: "off@example.com", emergencyEmailOptIn: false});
+  await f.start({note: "walking home", location: location()}, VERIFIED);
+  await sweepAt(f, 32);
+  const sent = emailDocs(f);
+  assert.equal(sent.length, 1);
+  const [[id, mail]] = sent;
+  assert.equal(id, `mail/sender_${ID}_alert_0`);
+  assert.equal(mail.to, "kim@example.com");
+  assert.equal(mail.message.subject, "Please check on Sam");
+  assert.equal(mail.message.text, "I set a check-in timer and didn't check in as planned. Note: walking home\n" +
+    "Please check on me.\nLocation: https://maps.google.com/?q=53.546100,-113.493800 (accuracy ~25 m)");
+  assert.deepEqual(plain(f.records.get(EVENT).emailContactIds), ["mail1"]);
+});
+test("an email-only timer fires an alert with no in-app recipients", async () => {
+  const f = fixture(); f.records.delete("users/sender/trustedContacts/contact1"); addEmailContact(f);
+  await f.start({}, VERIFIED); await sweepAt(f, 32);
+  assert.equal(f.timer().state, "fired");
+  assert.deepEqual(plain(f.records.get(EVENT).recipientIds), []);
+  assert.equal(emailDocs(f).length, 1);
+});
+test("another sweep after firing sends no second email", async () => {
+  const f = fixture(); addEmailContact(f); await f.start({}, VERIFIED);
+  await sweepAt(f, 32); await sweepAt(f, 40); await sweepAt(f, 24 * 60);
+  assert.equal(emailDocs(f).length, 1);
+});
+test("a duress check-in emails at once, with the duress lead", async () => {
+  const f = fixture(); addEmailContact(f); await f.start({}, VERIFIED);
+  await f.checkIn({duress: true});
+  const [[, mail]] = emailDocs(f);
+  assert.match(mail.message.text, /^I checked in on my timer using my duress code\. Sent with a duress code\./);
+});
+test("a timer started without a verified address emails nobody", async () => {
+  const f = fixture(); addEmailContact(f); await f.start(); await sweepAt(f, 32);
+  assert.equal(emailDocs(f).length, 0); assert.equal(f.timer().state, "fired");
+});
+test("the daily email limit applies to check-in alerts too", async () => {
+  const f = fixture(); f.records.delete("users/sender/trustedContacts/contact1"); addEmailContact(f);
+  await f.start({}, VERIFIED);
+  f.records.set("emailLimits/sender", {day: new Date(f.clock.now + 32 * MINUTE).toISOString().slice(0, 10), count: 20});
+  await sweepAt(f, 32);
+  assert.equal(emailDocs(f).length, 0); assert.equal(f.timer().state, "fired_no_recipients");
+});

@@ -80,6 +80,11 @@ const seed = {
     supportId: SUPPORT, participantNames: {[SUPPORT]: "Support"}, lastMessage: "Hi",
     lastMessageAt: when, lastSenderId: OWNER, unreadCounts: {[SUPPORT]: 1}},
   [`conversations/${LINK}/messages/m1`]: {senderId: OWNER, text: "Hi", createdAt: when},
+  // Server-only email records: nobody but Cloud Functions reads them.
+  ["mail/m1"]: {to: "contact@example.com", message: {subject: "Please check on Owner", text: "I need help"},
+    expireAt: when},
+  [`emailLimits/${OWNER}`]: {day: "2026-06-01", count: 1},
+  [`emailAlerts/${OWNER}_req`]: {ownerId: OWNER, to: ["contact@example.com"], senderName: "Owner"},
 };
 
 before(async () => {
@@ -273,5 +278,15 @@ for (const target of targets) {
         throw new Error(`${uid} read of ${target.name} returned no data`);
       }
     }
+  });
+}
+
+// No client reads these at all, so there's no rightful reader to pair with.
+for (const [name, id] of [["mail", "m1"], ["emailLimits", OWNER], ["emailAlerts", `${OWNER}_req`]]) {
+  test(`active admin can't read ${name}`, async () => {
+    const db = dbFor(ADMIN);
+    await assertFails(getDoc(doc(db, name, id)));
+    await assertFails(getDocs(collection(db, name)));
+    await assertFails(getDocs(collectionGroup(db, name)));
   });
 }

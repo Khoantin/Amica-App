@@ -470,7 +470,7 @@ fun EmergencySendScreen(
         countdown = null
         request = send.request
         EmergencyDispatcher.sendTexts(context, send)
-        if (send.request.contactIds.isEmpty()) completeSmsOnly(send.request) else sendRequest(send.request)
+        if (!send.request.callsServer) completeSmsOnly(send.request) else sendRequest(send.request)
     }
 
     DisposableEffect(Unit) {
@@ -511,7 +511,7 @@ fun EmergencySendScreen(
         val message = overrideMessage?.trim()
         val sent = EmergencyPendingRequest(
             uid = uid, requestId = id, contactIds = plan.inAppContactIds, smsContactIds = plan.smsContactIds,
-            hadLocation = snapshot != null, location = snapshot, message = message,
+            emailContactIds = plan.emailContactIds, hadLocation = snapshot != null, location = snapshot, message = message,
             pressedAtMillis = System.currentTimeMillis()
         )
         // Saved before the countdown, so the alert survives the app closing.
@@ -724,7 +724,7 @@ fun EmergencySendScreen(
                         // Asked first: an alert's texts can only be started once.
                         withSmsPermission(saved.smsContactIds) {
                             EmergencyDispatcher.sendTexts(context, PreparedAlert(saved, recipients, text))
-                            if (saved.contactIds.isEmpty()) completeSmsOnly(saved)
+                            if (!saved.callsServer) completeSmsOnly(saved)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -836,7 +836,11 @@ fun EmergencySendScreen(
                 val eventId = current.eventId
                 val status = liveStatus ?: current.state
                 Text(
-                    if (status == "cancelled") "This alert is cancelled." else "Alert sent to ${current.count} contact${if (current.count == 1) "" else "s"} in the app.",
+                    when {
+                        status == "cancelled" -> "This alert is cancelled."
+                        current.contactIds.isEmpty() -> "Alert sent by email."
+                        else -> "Alert sent to ${current.count} contact${if (current.count == 1) "" else "s"} in the app."
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -888,7 +892,7 @@ fun EmergencySendScreen(
                 // Texts go out first and don't need the server; show them while it's unconfirmed.
                 StartSavedTexts()
                 SmsArea(offerOkay = false, okayLabel = "")
-                if (current.contactIds.isNotEmpty()) {
+                if (current.callsServer) {
                     val quiet = OfflineAlertLogic.waitsQuietly(current.waitingForSignal, connectivity.internet)
                     Text(OfflineAlertLogic.unconfirmedText(current, connectivity.internet))
                     Text("Retry uses the same alert, so it can't be sent twice.")
@@ -958,6 +962,7 @@ fun EmergencySendScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (channels.inApp) EmergencyChip("In-app", ChipTone.GOOD, "Channel: in-app alert")
                                         if (channels.sms) EmergencyChip("SMS", ChipTone.GOOD, "Channel: text message")
+                                        if (channels.email) EmergencyChip("Email", ChipTone.GOOD, "Channel: email, needs internet")
                                     }
                                 } else {
                                     ReadinessChip(readiness)
@@ -971,6 +976,9 @@ fun EmergencySendScreen(
                             }
                         }
                     }
+                }
+                if (readyContacts.any { it.id in selectedIds && channelsOf(it).email }) {
+                    Text(EmergencySmsLogic.EMAIL_NOTE, style = MaterialTheme.typography.bodySmall)
                 }
                 if (selectedCount > EmergencyAlertLogic.MAX_RECIPIENTS) {
                     Text("Choose up to ${EmergencyAlertLogic.MAX_RECIPIENTS} contacts per alert.", color = MaterialTheme.colorScheme.error)

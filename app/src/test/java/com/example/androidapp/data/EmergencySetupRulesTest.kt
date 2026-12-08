@@ -26,6 +26,19 @@ class EmergencySetupRulesTest {
     }
 
     @Test
+    fun emailNeedsAnEmergencyContactWithAValidAddress() {
+        assertNull(EmergencySetupRules.emailProblem(true, true, "kim@example.com", enabled = true))
+        assertEquals("Save this contact as an emergency contact first.",
+            EmergencySetupRules.emailProblem(true, false, "kim@example.com", enabled = true))
+        assertEquals("Add a valid email address for this contact in Contacts first.",
+            EmergencySetupRules.emailProblem(true, true, "kim", enabled = true))
+        assertEquals("This contact no longer exists. Reload your contacts.",
+            EmergencySetupRules.emailProblem(false, true, "kim@example.com", enabled = true))
+        // Turning it off always works for an existing contact.
+        assertNull(EmergencySetupRules.emailProblem(true, false, null, enabled = false))
+    }
+
+    @Test
     fun inAppNeedsAnEmergencyContactLinkedToSomeoneElse() {
         assertNull(EmergencySetupRules.inAppProblem(true, true, "them", "me", enabled = true))
         assertEquals("Save this contact as an emergency contact first.",

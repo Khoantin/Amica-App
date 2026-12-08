@@ -643,6 +643,7 @@ private fun StartForm(
     val ready = EmergencyDispatcher.readyContacts(contacts.orEmpty(), uid)
     val inApp = ready.filter { EmergencyDispatcher.channelsOf(it, uid).inApp }
     val sms = ready.filter { EmergencyDispatcher.channelsOf(it, uid).sms }
+    val email = ready.filter { EmergencyDispatcher.channelsOf(it, uid).email }
 
     Text("Start this before something risky. If you don't check in, your emergency contacts are alerted, even if this phone " +
             "is off, broken or taken. A flat battery counts as not checking in.")
@@ -706,9 +707,14 @@ private fun StartForm(
     AmicaSectionTitle("Who is alerted")
     when {
         contacts == null && problem == null -> AmicaLoading(text = "Loading emergency contacts…")
-        inApp.isEmpty() -> AmicaCard { AmicaErrorText(CheckInTimerLogic.refusalMessage("no_in_app_contact").orEmpty()) }
+        inApp.isEmpty() && email.isEmpty() ->
+            AmicaCard { AmicaErrorText(CheckInTimerLogic.refusalMessage("no_in_app_contact").orEmpty()) }
         else -> AmicaCard {
-            Text("In the app, from the server: ${inApp.joinToString { it.name.ifBlank { "A contact" } }}", style = AmicaText.Body)
+            Text(if (inApp.isEmpty()) "In the app: nobody"
+                else "In the app, from the server: ${inApp.joinToString { it.name.ifBlank { "A contact" } }}", style = AmicaText.Body)
+            if (email.isNotEmpty()) {
+                Text("By email, from the server: ${email.joinToString { it.name.ifBlank { "A contact" } }}", style = AmicaText.Body)
+            }
             Text(if (sms.isEmpty()) "By text: nobody" else "By text, from this phone: ${sms.joinToString { it.name.ifBlank { "A contact" } }}", style = AmicaText.Body)
             Text("Your Emergency setup at the moment it goes out is what counts.", style = AmicaText.CardBody)
         }
@@ -759,7 +765,7 @@ private fun StartForm(
     }
     AmicaPrimaryButton(
         text = "Start timer",
-        enabled = !busy && !locating && minutes != null && inApp.isNotEmpty(),
+        enabled = !busy && !locating && minutes != null && (inApp.isNotEmpty() || email.isNotEmpty()),
         onClick = {
             problem = null
             if (!includeLocation) start(null)

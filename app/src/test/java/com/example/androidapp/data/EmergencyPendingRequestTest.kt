@@ -47,4 +47,20 @@ class EmergencyPendingRequestTest {
         assertTrue(mixed.confirmed("active", 1).copy(cancellationPending = true).isConsistent())
         assertFalse(mixed.asSmsOnly().copy(cancellationPending = true).isConsistent())
     }
+
+    @Test
+    fun emailOnlyRequestsGoToTheServerWithNoInAppRecords() {
+        val emailOnly = EmergencyPendingRequest("uid", "REQ", emptyList(), emptyList(), emailContactIds = listOf("kim"))
+        assertTrue(emailOnly.callsServer)
+        assertTrue(emailOnly.isConsistent())
+        assertTrue(emailOnly.confirmed("active", 0).isConsistent())
+        assertFalse(emailOnly.confirmed("active", 1).isConsistent())
+        // Texts only never call the server, and a refused retry drops the email part too.
+        val smsOnly = mixed.copy(contactIds = emptyList())
+        assertFalse(smsOnly.callsServer)
+        val fallback = mixed.copy(emailContactIds = listOf("kim")).asSmsOnly()
+        assertFalse(fallback.callsServer)
+        assertTrue(fallback.isConsistent())
+        assertFalse(fallback.copy(emailContactIds = listOf("kim")).isConsistent())
+    }
 }

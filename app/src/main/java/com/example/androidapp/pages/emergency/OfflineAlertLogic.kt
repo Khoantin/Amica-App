@@ -49,18 +49,20 @@ object OfflineAlertLogic {
             }
         }
         // Texts only: there's no in-app part.
-        if (request.state != EmergencyPendingRequest.STATE_SMS_ONLY && request.contactIds.isNotEmpty()) {
+        if (request.state != EmergencyPendingRequest.STATE_SMS_ONLY && request.callsServer) {
+            // An email-only alert has no in-app part; the server sends its emails.
+            val what = if (request.contactIds.isEmpty()) "Email alert" else "In-app alert"
             when {
                 request.completed -> {
                     if (confirmedAt != null && waited(request.pressedAtMillis, confirmedAt)) {
-                        parts += "In-app alert waiting for signal…"
+                        parts += "$what waiting for signal…"
                         parts += "Sent ${at(confirmedAt)} ✓"
                     } else {
-                        parts += "In-app alert sent" + (confirmedAt?.let { " ${at(it)}" } ?: "") + " ✓"
+                        parts += "$what sent" + (confirmedAt?.let { " ${at(it)}" } ?: "") + " ✓"
                     }
                 }
-                sending -> parts += "Sending in-app alert…"
-                request.waitingForSignal -> parts += "In-app alert waiting for signal…"
+                sending -> parts += "Sending ${what.lowercase()}…"
+                request.waitingForSignal -> parts += "$what waiting for signal…"
                 // Not waiting: the Send screen's retry card says what to do.
             }
         }

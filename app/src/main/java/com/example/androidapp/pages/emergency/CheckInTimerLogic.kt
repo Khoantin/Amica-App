@@ -302,8 +302,9 @@ object CheckInTimerLogic {
 
     /** What the user is told about a refused start or extension ([reason] is the server's). */
     fun refusalMessage(reason: String?): String? = when (reason) {
-        "no_in_app_contact" -> "Nobody could be alerted. At least one emergency contact must be linked, with in-app alerts " +
-                "on for them in Emergency setup and receiving alerts on their own phone."
+        "no_in_app_contact" -> "Nobody could be alerted. At least one emergency contact needs in-app alerts (linked, and " +
+                "receiving alerts on their own phone) or email turned on in Emergency setup. Email also needs your own " +
+                "address verified."
         "already_active" -> "A timer is already running on your account."
         "busy" -> "Your last alert is still going out. Try again in a minute."
         "changed" -> "The timer was changed on another phone. Check its new time."

@@ -6,6 +6,7 @@ const {
 } = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
 const logger = require("firebase-functions/logger");
+const {sendAccountNotice} = require("./mail");
 
 const options = {
   region: "us-central1",
@@ -334,6 +335,13 @@ exports.setAccountStatus = onCall(options, async (request) => {
     });
 
     statusSaved = true;
+
+    // Neutral account email when access is paused or comes back, only if the user turned
+    // them on. Sent once: a retry of the same change has changed === false.
+    if (result.changed && (newStatus === "active" || result.fromStatus === "active")) {
+      await sendAccountNotice(targetUid, newStatus === "active" ? "reactivated" : "paused",
+        `status_${targetUid}_${Date.now()}`);
+    }
 
     if (newStatus !== "active") await removePushDevices(targetRef);
 

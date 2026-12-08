@@ -51,7 +51,8 @@ object EmergencyDispatcher {
     private val cancelRequested = mutableSetOf<String>()
 
     fun channelsOf(contact: TrustedContact, uid: String?) = EmergencySmsLogic.channels(
-        contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid)
+        contact.linkedUserId, contact.emergencyInAppOptIn, contact.emergencySmsRecipient, contact.phoneNumber, uid,
+        contact.emergencyEmailOptIn, contact.email)
 
     /** Everyone an alert nobody is watching goes to: the ready emergency contacts, the first ten by name. */
     fun readyContacts(contacts: List<TrustedContact>, uid: String): List<TrustedContact> =
@@ -89,6 +90,7 @@ object EmergencyDispatcher {
         val entry = inProgress.start(request, SystemClock.elapsedRealtime())
         repository.sendInAppAlert(
             uid = request.uid, requestId = request.requestId, contactIds = request.contactIds,
+            emailContactIds = request.emailContactIds,
             location = request.location, message = request.message, trigger = request.trigger
         ) { result ->
             inProgress.finish(entry)
@@ -118,7 +120,7 @@ object EmergencyDispatcher {
     fun sendUnattended(context: Context, alert: PreparedAlert, repository: EmergencyAlertRepository = EmergencyAlertRepository()) {
         val app = context.applicationContext
         sendTexts(app, alert)
-        if (alert.request.contactIds.isEmpty()) {
+        if (!alert.request.callsServer) {
             EmergencyPendingStore.save(app, alert.request.asSmsOnly())
             return
         }
