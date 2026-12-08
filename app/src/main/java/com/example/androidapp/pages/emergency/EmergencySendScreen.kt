@@ -684,7 +684,7 @@ fun EmergencySendScreen(
                     onClick = { EmergencySmsSender.sendOkay(context, record.alertKey, record.alertStatuses) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) { Text(okayLabel) }
-                Text("Sends \"${EmergencySmsLogic.OKAY_TEXT}\" to the same contacts.",
+                Text("Sends \"${EmergencySmsLogic.OKAY_TEXT}\" to the contacts you texted.",
                     style = MaterialTheme.typography.bodySmall)
             }
             val okayFailed = EmergencySmsLogic.needsFallback(okayStatuses)
@@ -835,10 +835,12 @@ fun EmergencySendScreen(
             current != null && uid != null && current.completed -> {
                 val eventId = current.eventId
                 val status = liveStatus ?: current.state
+                val reached = AlertRecipientsLogic.of(current, currentSms?.alertStatuses.orEmpty(),
+                    { id -> contacts.firstOrNull { it.id == id }?.name.orEmpty() })
                 Text(
                     when {
                         status == "cancelled" -> "This alert is cancelled."
-                        current.contactIds.isEmpty() -> "Alert sent by email."
+                        reached?.headline != null -> "${reached.headline}."
                         else -> "Alert sent to ${current.count} contact${if (current.count == 1) "" else "s"} in the app."
                     },
                     style = MaterialTheme.typography.titleLarge,
@@ -851,8 +853,11 @@ fun EmergencySendScreen(
                 )
                 SentAlertTimeline(eventId = eventId, nameFor = ::nameForRecipient, onSummary = { liveStatus = it?.status })
                 StartSavedTexts()
-                // After a confirmed cancel, offer to tell the texted contacts too.
-                SmsArea(offerOkay = status == "cancelled" && !current.cancellationPending, okayLabel = "Also text them that you're okay")
+                // After a confirmed cancel, offer to tell the texted contacts too. The headline says how the texts went.
+                SmsArea(offerOkay = status == "cancelled" && !current.cancellationPending,
+                    okayLabel = "Also text them that you're okay", heading = status == "cancelled")
+                EmailStatusSection(reached?.emails.orEmpty(), cancelled = status == "cancelled",
+                    time = { timeFormat.format(Date(it)) })
 
                 if (current.cancellationPending) {
                     Text("A cancellation is saved but not confirmed. Retry to confirm it.")
@@ -1137,7 +1142,10 @@ fun EmergencySendScreen(
             OutlinedButton(onClick = { recentOpen = !recentOpen }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (recentOpen) "Hide recent alerts" else "Recent alerts")
             }
-            if (recentOpen) RecentAlertsSection(uid = uid) { alert ->
+            // Texts never reach the server, so only the alert saved on this phone has a text count.
+            if (recentOpen) RecentAlertsSection(uid = uid, textsFor = { id ->
+                current?.takeIf { it.eventId == id && !DuressSession.hidesRequest(it) }?.smsContactIds?.size
+            }) { alert ->
                 viewingStatus = alert.status
                 viewing = alert
             }

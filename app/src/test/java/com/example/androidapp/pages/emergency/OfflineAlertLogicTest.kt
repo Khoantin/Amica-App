@@ -126,4 +126,14 @@ class OfflineAlertLogicTest {
         assertFalse(OfflineAlertLogic.timerFiredOrDue(fired = false, endsAtMillis = now + 5 * minute + 1, nowMillis = now))
         assertFalse(OfflineAlertLogic.timerFiredOrDue(fired = false, endsAtMillis = null, nowMillis = now))
     }
+
+    @Test
+    fun emailIsPartOfTheTimeline() {
+        val emailOnly = request.copy(contactIds = emptyList(), smsContactIds = emptyList(), emailContactIds = listOf("k"))
+        assertEquals("Email sent t+0 ✓", OfflineAlertLogic.timeline(emailOnly.confirmed("active", 0, pressed), null, false, time))
+        assertEquals("Sending email…", OfflineAlertLogic.timeline(emailOnly, null, true, time))
+        val all = request.copy(emailContactIds = listOf("k")).confirmed("active", 1, pressed)
+        assertEquals("Texts sent t+0 · In-app alert sent t+0 ✓ · Email sent ✓",
+            OfflineAlertLogic.timeline(all, texts(SmsState.SENT to null), false, time))
+    }
 }
