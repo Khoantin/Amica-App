@@ -153,6 +153,29 @@ fun EmergencySetupScreen(
         }
     }
 
+    fun setEmail(contactId: String, enabled: Boolean) {
+        val uid = activeUid
+        if (uid == null || auth.currentUser?.uid != uid) {
+            error = "Please sign in again."
+            return
+        }
+        val requestGeneration = generation
+        saving = true
+        error = null
+        notice = null
+        repository.setContactEmergencyEmail(uid, contactId, enabled) { result ->
+            if (generation != requestGeneration || auth.currentUser?.uid != uid) return@setContactEmergencyEmail
+            saving = false
+            result.onSuccess {
+                contacts = contacts.map { if (it.id == contactId) it.copy(emergencyEmailOptIn = enabled) else it }
+                notice = EmergencySetupRules.savedNotice("Contact email preference saved.", Connectivity.state.value.internet)
+            }.onFailure {
+                error = (it as? IllegalStateException)?.message
+                    ?: "Could not confirm the email preference. Reopen this screen to check before retrying."
+            }
+        }
+    }
+
     // The contact waiting for the SMS permission answer; turned on whatever the answer.
     var smsPermissionFor by remember { mutableStateOf<String?>(null) }
     var smsPermissionDenied by remember { mutableStateOf(false) }
@@ -657,6 +680,30 @@ fun EmergencySetupScreen(
                         if (!phoneValid) {
                             Text(EmergencySmsLogic.PHONE_HINT, style = MaterialTheme.typography.bodySmall)
                         }
+
+                        // Email: sent by the server, so unlike SMS it needs internet.
+                        val emailValid = EmergencySmsLogic.isValidEmail(contact.email)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Send by email",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Switch(
+                                checked = contact.emergencyEmailOptIn,
+                                enabled = !saving && !dirty && (contact.emergencyEmailOptIn ||
+                                        (contact.id in savedIds && emailValid)),
+                                onCheckedChange = { enabled -> setEmail(contact.id, enabled) }
+                            )
+                        }
+                        Text(
+                            if (emailValid) EmergencySmsLogic.EMAIL_NOTE
+                            else "Add an email address for this contact in Contacts to send by email.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }

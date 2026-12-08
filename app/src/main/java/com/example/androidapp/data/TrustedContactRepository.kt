@@ -419,6 +419,36 @@ class TrustedContactRepository(
             .addOnFailureListener { onResult(Result.failure(it)) }
     }
 
+    /** "Send by email" for one emergency contact. The server emails them when an alert or check-in fires. */
+    fun setContactEmergencyEmail(
+        uid: String,
+        contactId: String,
+        enabled: Boolean,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        if (uid.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid ||
+            contactId.isBlank() || contactId.contains("/")) {
+            onResult(Result.failure(IllegalArgumentException("A signed-in account and contact are required.")))
+            return
+        }
+        val contactRef = contactsCollection(uid).document(contactId)
+        fun problem(contact: DocumentSnapshot) = EmergencySetupRules.emailProblem(contact.exists(),
+            contact.getBoolean("emergencyContact"), contact.getString("email"), enabled)
+
+        if (EmergencySetupRules.queuesOffline(Connectivity.state.value.internet)) {
+            queueOffline(contactRef, problem = ::problem, onResult = onResult) { it.update("emergencyEmailOptIn", enabled) }
+            return
+        }
+        db.runTransaction { transaction ->
+            val contact = transaction.get(contactRef)
+            problem(contact)?.let { throw IllegalStateException(it) }
+            transaction.update(contactRef, "emergencyEmailOptIn", enabled)
+            Unit
+        }
+            .addOnSuccessListener { onResult(Result.success(Unit)) }
+            .addOnFailureListener { onResult(Result.failure(it)) }
+    }
+
     fun setReceiveEmergencyInApp(
         uid: String,
         enabled: Boolean,

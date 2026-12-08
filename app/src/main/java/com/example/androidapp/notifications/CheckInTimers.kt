@@ -323,7 +323,7 @@ object CheckInTimers {
         val own = current?.takeIf { it.requestId == timer.timerId }
         // An alert cancelled before this phone heard of it needs nothing more here.
         if (alert.status != "cancelled" || own != null) {
-            CheckInTimerLogic.sentRequest(timer, own?.smsContactIds.orEmpty(), alert.contactIds, alert.status)
+            CheckInTimerLogic.sentRequest(timer, own?.smsContactIds.orEmpty(), alert.contactIds, alert.status, alert.emailContactIds)
                 ?.let { EmergencyPendingStore.save(context, it.copy(hadLocation = own?.hadLocation ?: (timer.location != null))) }
         }
         CheckInTimerStore.update(context, timer.timerId) { it.copy(adopted = true) }

@@ -56,6 +56,7 @@ import com.example.androidapp.ui.components.AmicaIconBlock
 import com.example.androidapp.ui.components.AmicaLoading
 import com.example.androidapp.ui.components.AmicaPrimaryButton
 import com.example.androidapp.ui.components.AmicaScreen
+import com.example.androidapp.ui.components.AmicaSwitchRow
 import com.example.androidapp.ui.components.AmicaText
 import com.example.androidapp.ui.components.AmicaTextButton
 import com.example.androidapp.ui.components.AmicaTextField
@@ -502,6 +503,13 @@ private fun ResourceEditor(
         // AVAILABILITY
         AdminCard(padding = 12.dp, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardHeading("Availability")
+            AmicaSwitchRow(
+                title = "Open 24/7",
+                subtitle = "Shows a 24/7 badge and appears under the \"24/7 only\" filter.",
+                checked = draft.open24x7,
+                onCheckedChange = { onUpdateDraft(draft.copy(open24x7 = it)) },
+                enabled = enabled
+            )
             CountedField(
                 value = draft.hoursNote,
                 onChange = { onUpdateDraft(draft.copy(hoursNote = it)) },
@@ -673,7 +681,7 @@ private val previewResources = listOf(
         summary = "Emergency and short-term housing for people leaving unsafe homes, with staff on site around the clock.",
         exampleProcess = "Call ahead if you can. Staff will ask a few questions and find you a bed.",
         contactMethods = listOf("PHONE", "IN_PERSON"), websiteUrl = "https://example.org",
-        phoneNumber = "780-555-0100", hoursNote = "24 hours", lastReviewed = "Nov 2026"
+        phoneNumber = "780-555-0100", hoursNote = "24 hours", lastReviewed = "Nov 2026", open24x7 = true
     ),
     AdminRegionalResource(
         id = "r2", version = "1:0", isDemo = true, name = "Example Talk Line", need = "CONVERSATION",

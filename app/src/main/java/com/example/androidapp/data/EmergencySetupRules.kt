@@ -1,5 +1,7 @@
 package com.example.androidapp.data
 
+import com.example.androidapp.pages.emergency.EmergencySmsLogic
+
 /**
  * The checks emergency setup makes before writing, shared by the online
  * transactions and the offline path (which checks the cached copy and
@@ -37,6 +39,15 @@ object EmergencySetupRules {
         !enabled -> null
         emergencyContact != true -> "Save this contact as an emergency contact first."
         !E164.matches(phone ?: "") -> "Add a phone number with country code (e.g. +1…) first."
+        else -> null
+    }
+
+    /** Why email can't be turned on for a contact, or null when it can. Same checks as firestore.rules. */
+    fun emailProblem(exists: Boolean, emergencyContact: Boolean?, email: String?, enabled: Boolean): String? = when {
+        !exists -> "This contact no longer exists. Reload your contacts."
+        !enabled -> null
+        emergencyContact != true -> "Save this contact as an emergency contact first."
+        !EmergencySmsLogic.isValidEmail(email) -> "Add a valid email address for this contact in Contacts first."
         else -> null
     }
 

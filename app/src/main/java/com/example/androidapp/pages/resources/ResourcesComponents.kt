@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Language
@@ -37,6 +38,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -187,6 +190,53 @@ internal fun ResourceChip(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
+    }
+}
+
+/** An on/off filter, styled like the contact list's filter chips. */
+@Composable
+internal fun ToggleFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = AmicaShapes.Button,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+        } else {
+            null
+        },
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = AmicaTeal,
+            selectedBorderColor = AmicaTeal
+        ),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = AmicaSurface,
+            labelColor = AmicaTeal,
+            selectedContainerColor = AmicaTeal,
+            selectedLabelColor = Color.White,
+            selectedLeadingIconColor = Color.White
+        )
+    )
+}
+
+/** The "What would help most right now?" chips, used in setup and Settings. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SituationChips(selected: Set<SituationNeed>, onChange: (Set<SituationNeed>) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        SituationNeed.entries.forEach { chip ->
+            ToggleFilterChip(
+                label = chip.label,
+                selected = chip in selected,
+                onClick = { onChange(SituationLogic.toggle(selected, chip)) }
+            )
+        }
     }
 }
 

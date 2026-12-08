@@ -1,0 +1,7 @@
+# latitude,longitude,accuracyMeters|expected location line
+# Shared by functions/mail.test.js and the app's EmergencySmsLogicTest, so the
+# email and the SMS write the same line. Values avoid rounding ties.
+53.5461,-113.4938,25|Location: https://maps.google.com/?q=53.546100,-113.493800 (accuracy ~25 m)
+0,0,0|Location: https://maps.google.com/?q=0.000000,0.000000 (accuracy ~0 m)
+-33.8688197,151.2092951,12.9|Location: https://maps.google.com/?q=-33.868820,151.209295 (accuracy ~12 m)
+49.2827291,-123.1207372,1500.4|Location: https://maps.google.com/?q=49.282729,-123.120737 (accuracy ~1500 m)

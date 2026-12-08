@@ -76,10 +76,16 @@ object EmergencyAlertLogic {
             "not_linked" -> "$name isn't linked to an app account. Link them in Contacts."
             "recipient_inactive" -> "$name's account isn't active, so they can't get alerts."
             "recipient_not_receiving" -> "$name hasn't turned on receiving emergency alerts."
+            "email_off" -> "Email is off for $name, or their address isn't valid. Check Emergency setup."
             else -> return null
         }
         return "$why No alert was sent. Untick them or fix this, then try again."
     }
+
+    const val EMAIL_UNVERIFIED_MESSAGE =
+        "Verify your email address before sending alerts by email. No alert was sent. Untick email contacts or verify, then try again."
+    const val EMAIL_LIMIT_MESSAGE =
+        "Today's limit for alert emails has been reached. No alert was sent. Send a text or an in-app alert instead."
 
     fun senderResponseLabel(response: String?): String? = when (response) {
         "calling" -> "Calling you"

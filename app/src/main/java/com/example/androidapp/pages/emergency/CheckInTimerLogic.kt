@@ -270,14 +270,17 @@ object CheckInTimerLogic {
 
     /** The fired alert for the Send screen: always finished, so it can't offer "Retry same alert". */
     fun sentRequest(
-        timer: LocalTimer, smsContactIds: List<String>, eventContactIds: List<String>?, eventStatus: String?
+        timer: LocalTimer, smsContactIds: List<String>, eventContactIds: List<String>?, eventStatus: String?,
+        eventEmailIds: List<String>? = null
     ): EmergencyPendingRequest? {
         val base = EmergencyPendingRequest(
             uid = timer.uid, requestId = timer.timerId, contactIds = eventContactIds.orEmpty(),
-            smsContactIds = smsContactIds, trigger = AlertTrigger.CHECK_IN, textsStarted = timer.textsStarted
+            smsContactIds = smsContactIds, trigger = AlertTrigger.CHECK_IN, textsStarted = timer.textsStarted,
+            emailContactIds = eventEmailIds.orEmpty()
         )
-        val request = if (eventContactIds.isNullOrEmpty() || eventStatus == null) base.asSmsOnly()
-        else base.confirmed(eventStatus, eventContactIds.distinct().size)
+        // A server event with emails but no in-app contacts is still a server alert, not texts only.
+        val request = if (eventStatus == null || (eventContactIds.isNullOrEmpty() && eventEmailIds.isNullOrEmpty())) base.asSmsOnly()
+        else base.confirmed(eventStatus, eventContactIds.orEmpty().distinct().size)
         return request.takeIf { it.isConsistent() }
     }
 
@@ -302,8 +305,9 @@ object CheckInTimerLogic {
 
     /** What the user is told about a refused start or extension ([reason] is the server's). */
     fun refusalMessage(reason: String?): String? = when (reason) {
-        "no_in_app_contact" -> "Nobody could be alerted. At least one emergency contact must be linked, with in-app alerts " +
-                "on for them in Emergency setup and receiving alerts on their own phone."
+        "no_in_app_contact" -> "Nobody could be alerted. At least one emergency contact needs in-app alerts (linked, and " +
+                "receiving alerts on their own phone) or email turned on in Emergency setup. Email also needs your own " +
+                "address verified."
         "already_active" -> "A timer is already running on your account."
         "busy" -> "Your last alert is still going out. Try again in a minute."
         "changed" -> "The timer was changed on another phone. Check its new time."

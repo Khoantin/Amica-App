@@ -85,6 +85,63 @@ class EmergencySmsLogicTest {
         assertTrue(plan.smsContactIds.isEmpty())
     }
 
+    // ---------------- email ----------------
+
+    @Test
+    fun emailNeedsTheOptInAndAValidAddress() {
+        assertTrue(EmergencySmsLogic.emailReady(true, "kim@example.com"))
+        assertFalse(EmergencySmsLogic.emailReady(false, "kim@example.com"))
+        for (bad in listOf(null, "", "kim", "kim@example", "k im@example.com", "a@b@c.com")) {
+            assertFalse(bad.toString(), EmergencySmsLogic.emailReady(true, bad))
+        }
+        val channels = EmergencySmsLogic.channels(null, false, false, null, "me", emailOptIn = true, email = "kim@example.com")
+        assertTrue(channels.email && channels.selectable && !channels.inApp && !channels.sms)
+    }
+
+    @Test
+    fun emailOnlyPlanCallsTheServer() {
+        val plan = EmergencySmsLogic.plan(listOf("kim" to ContactChannels(inApp = false, sms = false, email = true)))
+        assertTrue(plan.callServer)
+        assertEquals(listOf("kim"), plan.emailContactIds)
+        assertTrue(plan.inAppContactIds.isEmpty() && plan.smsContactIds.isEmpty())
+    }
+
+    @Test
+    fun aContactCanGetEveryChannel() {
+        val plan = EmergencySmsLogic.plan(listOf(
+            "sam" to ContactChannels(inApp = true, sms = true, email = true),
+            "mum" to ContactChannels(inApp = false, sms = true, email = false)
+        ))
+        assertEquals(listOf("sam"), plan.inAppContactIds)
+        assertEquals(listOf("mum", "sam"), plan.smsContactIds)
+        assertEquals(listOf("sam"), plan.emailContactIds)
+    }
+
+    @Test
+    fun smsOnlyStaysServerFreeEvenWithEmailOffForEveryone() {
+        val plan = EmergencySmsLogic.plan(listOf(
+            "mum" to ContactChannels(inApp = false, sms = true, email = false),
+            "dad" to EmergencySmsLogic.channels(null, false, true, "+17805550100", "me", emailOptIn = false, email = "dad@example.com")
+        ))
+        assertFalse(plan.callServer)
+        assertTrue(plan.emailContactIds.isEmpty())
+    }
+
+    /** The email (functions/mail.js locationLine) and the SMS must write the same location line. */
+    @Test
+    fun locationLineMatchesTheServersEmail() {
+        val fixture = listOf("../functions/testdata/location-lines.txt", "functions/testdata/location-lines.txt")
+            .map { java.io.File(it) }.first { it.exists() }
+        val cases = fixture.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        assertTrue(cases.size >= 4)
+        for (case in cases) {
+            val (input, expected) = case.split("|")
+            val (lat, lng, acc) = input.split(",").map { it.toDouble() }
+            val text = EmergencySmsLogic.buildSmsText("Help", EmergencyLocationSnapshot(lat, lng, acc, 1L), null)
+            assertEquals(case, "Help\n$expected", text)
+        }
+    }
+
     // ---------------- SMS text ----------------
 
     @Test

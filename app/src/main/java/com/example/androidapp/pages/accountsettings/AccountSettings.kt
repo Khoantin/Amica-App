@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,12 +55,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidapp.data.CheckInTimerStore
+import com.example.androidapp.data.UserRepository
+import com.example.androidapp.data.toFriendlyFirestoreMessage
 import com.example.androidapp.pages.emailverification.VerifyEmailCard
 import com.example.androidapp.pages.emailverification.VerifyEmailCardContent
 import com.example.androidapp.pages.emergency.CheckInTimerLogic
 import com.example.androidapp.pages.quickexit.ExitButtonViewModel
 import com.example.androidapp.pages.weather.PASSCODE_LENGTH
 import com.example.androidapp.repository.AccountInformation
+import com.example.androidapp.repository.SituationRepository
+import com.example.androidapp.pages.resources.SITUATION_PRIVACY_NOTE
+import com.example.androidapp.pages.resources.SituationChips
+import com.example.androidapp.pages.resources.SituationNeed
 import com.example.androidapp.security.PrivacyDialogFocus
 import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.components.AmicaAlertDialog
@@ -75,6 +82,8 @@ import com.example.androidapp.ui.theme.AmicaMutedInk
 import com.example.androidapp.ui.theme.AmicaTeal
 import com.example.androidapp.ui.theme.AndroidAppTheme
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.material.icons.outlined.MarkEmailRead
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -119,6 +128,12 @@ fun AccountSettingsPage(
     var showCoverAppDialog by remember { mutableStateOf(false) }
     var showExtremePrivacyConfirm by remember { mutableStateOf(false) }
     var showDisguiseOffConfirm by remember { mutableStateOf(false) }
+    var showSituationDialog by remember { mutableStateOf(false) }
+    val situationRepository = remember { SituationRepository(signOutContext) }
+    var situation by remember { mutableStateOf(situationRepository.load()) }
+    // Off unless saved as true on users/{uid}; the server reads the same field (functions/mail.js).
+    var accountEmails by remember { mutableStateOf(false) }
+    var accountEmailsError by remember { mutableStateOf<String?>(null) }
 
     // The view model has no way to clear its error, so closing the banner
     // hides that message until a different one arrives.
@@ -129,6 +144,10 @@ fun AccountSettingsPage(
         viewModel.loadProfile()
         // Local read only, so the Security row can show the count and latest time.
         viewModel.refreshFailedAttempts()
+        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
+            FirebaseFirestore.getInstance().collection("users").document(uid).get()
+                .addOnSuccessListener { accountEmails = it.getBoolean("securityEmailOptIn") == true }
+        }
     }
 
     // ---------------------------------------------------------
@@ -170,6 +189,23 @@ fun AccountSettingsPage(
         },
         onVoiceSafetyClick = onVoiceSafetyClick,
         onSupportPairingClick = { showPairingCodeDialog = true },
+        situationSummary = situationSummary(situation),
+        accountEmails = accountEmails,
+        accountEmailsError = accountEmailsError,
+        onAccountEmailsChange = { enabled ->
+            val uid = FirebaseAuth.getInstance().currentUser?.uid
+            if (uid != null) {
+                accountEmails = enabled
+                accountEmailsError = null
+                UserRepository().updateFields(uid, mapOf("securityEmailOptIn" to enabled)) { result ->
+                    result.onFailure {
+                        accountEmails = !enabled
+                        accountEmailsError = it.toFriendlyFirestoreMessage()
+                    }
+                }
+            }
+        },
+        onSituationClick = { showSituationDialog = true },
         onSignOutClick = {
             val warning = CheckInTimerLogic.signOutWarning(
                 CheckInTimerStore.load(signOutContext),
@@ -266,6 +302,18 @@ fun AccountSettingsPage(
         )
     }
 
+    if (showSituationDialog) {
+        SituationDialog(
+            current = situation,
+            onSave = { chosen ->
+                runCatching { situationRepository.save(chosen) }
+                situation = situationRepository.load()
+                showSituationDialog = false
+            },
+            onDismiss = { showSituationDialog = false }
+        )
+    }
+
     if (showDisguiseOffConfirm) {
         DisguiseOffConfirmDialog(
             onTurnOff = {
@@ -298,6 +346,11 @@ internal fun AccountSettingsContent(
     onSupportPairingClick: () -> Unit,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier,
+    situationSummary: String = situationSummary(emptySet()),
+    accountEmails: Boolean = false,
+    accountEmailsError: String? = null,
+    onAccountEmailsChange: (Boolean) -> Unit = {},
+    onSituationClick: () -> Unit = {},
     // Shows only while the email is unverified (and never in previews).
     verifyEmailCard: @Composable () -> Unit = {
         VerifyEmailCard(modifier = Modifier.padding(bottom = AmicaDimens.SectionSpacing))
@@ -414,6 +467,15 @@ internal fun AccountSettingsContent(
                 count = attempts.size.takeIf { it > 0 },
                 onClick = onFailedAttemptsClick
             )
+            SettingsDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.MarkEmailRead,
+                title = "Account notices by email",
+                subtitle = accountEmailsError ?: ("A short \"Account notice\" to your verified sign-in email when someone " +
+                        "asks to connect, or your account is paused or reactivated. Off by default."),
+                checked = accountEmails,
+                onCheckedChange = onAccountEmailsChange
+            )
         }
 
         Spacer(Modifier.height(AmicaDimens.SectionSpacing))
@@ -426,6 +488,13 @@ internal fun AccountSettingsContent(
                 title = "Voice safety",
                 subtitle = "Set up and test your voice phrases",
                 onClick = onVoiceSafetyClick
+            )
+            SettingsDivider()
+            SettingsNavRow(
+                icon = Icons.Outlined.VolunteerActivism,
+                title = "What would help most",
+                subtitle = situationSummary,
+                onClick = onSituationClick
             )
         }
 
@@ -917,6 +986,42 @@ internal fun SupportPairingCodeDialogContent(
 // ---------------------------------------------------------
 // COVER APP DIALOG
 // ---------------------------------------------------------
+
+/** Settings row subtitle: the answers, or a hint when there are none. */
+internal fun situationSummary(chips: Set<SituationNeed>): String =
+    if (chips.isEmpty()) "Optional. Stays on this phone."
+    else SituationNeed.entries.filter { it in chips }.joinToString(", ") { it.label }
+
+@Composable
+internal fun SituationDialog(
+    current: Set<SituationNeed>,
+    onSave: (Set<SituationNeed>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selected by remember(current) { mutableStateOf(current) }
+
+    SettingsDialog(
+        title = "What would help most right now?",
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            AmicaTextButton(onClick = { onSave(selected) }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                AmicaTextButton(enabled = current.isNotEmpty(), onClick = { onSave(emptySet()) }) { Text("Clear") }
+                CancelButton(onDismiss)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(SITUATION_PRIVACY_NOTE, style = AmicaText.Subtitle)
+            SituationChips(selected = selected, onChange = { selected = it })
+        }
+    }
+}
 
 @Composable
 internal fun CoverAppDialog(

@@ -71,6 +71,10 @@ function createFakes({
       delete: async () => {
         store.delete(docPath);
       },
+      create: async (data) => {
+        if (store.has(docPath)) throw Object.assign(new Error("exists"), {code: 6});
+        store.set(docPath, plain(data));
+      },
     };
   }
 
@@ -200,6 +204,9 @@ function createFakes({
     revokeRefreshTokens: async (uid) => {
       log.authCalls.push(["revokeRefreshTokens", uid]);
     },
+    // For account notices: a verified address unless the profile says otherwise.
+    getUser: async (uid) => ({uid, email: `${uid}@example.com`,
+      emailVerified: store.get(`users/${uid}`)?.testEmailVerified !== false}),
   };
 
   return {db, auth, store, log};
@@ -208,9 +215,13 @@ function createFakes({
 function load(config) {
   const fakes = createFakes(config);
 
-  const sandbox = {
-    exports: {},
-    require: (name) => {
+  const requireFake = (name) => {
+      if (name === "./mail") {
+        const mail = {exports: {}, module: {}, Buffer, require: requireFake};
+        mail.module.exports = mail.exports;
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, "mail.js"), "utf8"), mail);
+        return mail.module.exports;
+      }
       if (name === "firebase-functions/v2/https") {
         return {
           onCall: (_options, handler) => handler,
@@ -222,6 +233,7 @@ function load(config) {
           getFirestore: () => fakes.db,
           FieldValue: {serverTimestamp: () => SERVER_TIMESTAMP},
           FieldPath: {documentId: () => DOCUMENT_ID},
+          Timestamp: {fromMillis: timestamp},
         };
       }
       if (name === "firebase-admin/auth") {
@@ -234,8 +246,8 @@ function load(config) {
         };
       }
       throw new Error(`Unexpected dependency: ${name}`);
-    },
   };
+  const sandbox = {exports: {}, require: requireFake};
 
   vm.runInNewContext(
     fs.readFileSync(path.join(__dirname, "adminAccounts.js"), "utf8"),
@@ -1159,4 +1171,53 @@ test("role: a suspended admin can be demoted without the last-admin check", asyn
 
   assert.equal(queried, false);
   assert.equal(store.get("users/admin-suspended").role, "user");
+});
+
+// -----------------------------------------------------------------
+// Account notices (opt-in emails)
+// -----------------------------------------------------------------
+
+const noticeMails = (store) => [...store.entries()].filter(([key]) => key.startsWith("mail/notice_status_"));
+
+function noticeUsers(extra = {}) {
+  return {...baseUsers(), "user-1": account("user", "active", {securityEmailOptIn: true, ...extra})};
+}
+
+test("notice: pausing an opted-in account sends one neutral email to its sign-in address", async () => {
+  const {handlers, store} = load({users: noticeUsers()});
+  await handlers.setAccountStatus(statusRequest());
+  const sent = noticeMails(store);
+  assert.equal(sent.length, 1);
+  const [, mail] = sent[0];
+  assert.equal(mail.to, "user-1@example.com");
+  assert.equal(mail.message.subject, "Account notice");
+  assert.equal(mail.message.text, "Your account has been paused. If you think this is a mistake, contact support.");
+  assert.doesNotMatch(mail.message.text, /reason|abusive|amica|emergency/i);
+});
+
+test("notice: reactivating sends 'active again'", async () => {
+  const {handlers, store} = load({users: noticeUsers({accountStatus: "suspended"})});
+  await handlers.setAccountStatus(statusRequest({newStatus: "active"}));
+  const [[, mail]] = noticeMails(store);
+  assert.equal(mail.message.text, "Your account is active again.");
+});
+
+test("notice: nothing for an account that didn't opt in", async () => {
+  const {handlers, store} = load({users: baseUsers()});
+  await handlers.setAccountStatus(statusRequest());
+  assert.equal(noticeMails(store).length, 0);
+});
+
+test("notice: nothing when the sign-in address isn't verified", async () => {
+  const {handlers, store} = load({users: noticeUsers({testEmailVerified: false})});
+  await handlers.setAccountStatus(statusRequest());
+  assert.equal(noticeMails(store).length, 0);
+});
+
+test("notice: repeating the same change, or suspended to disabled, sends nothing more", async () => {
+  const {handlers, store} = load({users: noticeUsers()});
+  await handlers.setAccountStatus(statusRequest());
+  await handlers.setAccountStatus(statusRequest());
+  await handlers.setAccountStatus(statusRequest({newStatus: "disabled"}));
+  assert.equal(noticeMails(store).length, 1);
 });

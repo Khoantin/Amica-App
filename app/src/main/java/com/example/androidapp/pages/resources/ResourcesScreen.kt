@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.androidapp.repository.SituationRepository
 import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.components.AmicaBackButton
 import com.example.androidapp.ui.components.AmicaDimens
@@ -86,7 +87,8 @@ private data class SupportResource(
     val websiteUrl: String?,
     val phoneNumber: String?,
     val hoursNote: String?,
-    val lastReviewed: String?
+    val lastReviewed: String?,
+    val open24x7: Boolean
 )
 
 // Optional contact fields are validated independently: a bad contact value
@@ -154,7 +156,8 @@ private fun parseResource(
         websiteUrl = validWebsite(text("websiteUrl")),
         phoneNumber = validPhone(text("phoneNumber")),
         hoursNote = text("hoursNote"),
-        lastReviewed = text("lastReviewed")
+        lastReviewed = text("lastReviewed"),
+        open24x7 = data["open24x7"] == true
     )
 }
 
@@ -231,6 +234,13 @@ private fun RegionResourcesContent(
 
     var selectedNeed by remember { mutableStateOf(ALL) }
     var selectedMethod by remember { mutableStateOf(ALL) }
+    var only24x7 by remember { mutableStateOf(false) }
+    // From the optional setup question; read only on this phone.
+    val situationContext = LocalContext.current
+    val suggestedNeeds = remember {
+        SituationLogic.resourceNeeds(SituationRepository(situationContext).load())
+    }
+    var suggestedOnly by remember { mutableStateOf(suggestedNeeds.isNotEmpty()) }
     var selectedId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(uid, regionId, retry) {
@@ -319,15 +329,20 @@ private fun RegionResourcesContent(
         it.id == selectedId
     }
 
-    val filteredResources = resources.filter { resource ->
-        (selectedNeed == ALL || resource.need == selectedNeed) &&
-                (selectedMethod == ALL ||
-                        selectedMethod in resource.contactMethods)
-    }
+    val filteredResources = SituationLogic.rank(
+        resources.filter { resource ->
+            ResourceFilters.matches(resource.need, resource.contactMethods, resource.open24x7,
+                selectedNeed, selectedMethod, only24x7, ALL,
+                if (suggestedOnly) suggestedNeeds else emptySet())
+        },
+        suggestedNeeds
+    ) { it.need }
 
     val resetFilters: () -> Unit = {
         selectedNeed = ALL
         selectedMethod = ALL
+        only24x7 = false
+        suggestedOnly = false
     }
 
     val handleBack: () -> Unit = {
@@ -460,6 +475,21 @@ private fun RegionResourcesContent(
                                     )
                                 }
 
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (suggestedNeeds.isNotEmpty()) {
+                                        ToggleFilterChip(
+                                            label = "Suggested for you",
+                                            selected = suggestedOnly,
+                                            onClick = { suggestedOnly = !suggestedOnly }
+                                        )
+                                    }
+                                    ToggleFilterChip(
+                                        label = "24/7 only",
+                                        selected = only24x7,
+                                        onClick = { only24x7 = !only24x7 }
+                                    )
+                                }
+
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -471,7 +501,7 @@ private fun RegionResourcesContent(
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    if (selectedNeed != ALL || selectedMethod != ALL) {
+                                    if (selectedNeed != ALL || selectedMethod != ALL || only24x7 || suggestedOnly) {
                                         AmicaTextButton(onClick = resetFilters) {
                                             Text("Reset")
                                         }
@@ -624,7 +654,7 @@ private fun ResourceResultCard(
             )
         }
 
-        ResourceChip(needs[resource.need].orEmpty())
+        ChipRow(listOfNotNull(needs[resource.need].orEmpty(), "24/7".takeIf { resource.open24x7 }))
 
         Text(
             text = resource.summary,
@@ -691,7 +721,7 @@ private fun ResourceDetails(
             )
         }
 
-        ChipRow(listOf(regionName, needs[resource.need].orEmpty()))
+        ChipRow(listOfNotNull(regionName, needs[resource.need].orEmpty(), "24/7".takeIf { resource.open24x7 }))
 
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -941,7 +971,8 @@ private val previewResource = SupportResource(
     websiteUrl = null,
     phoneNumber = null,
     hoursNote = null,
-    lastReviewed = null
+    lastReviewed = null,
+    open24x7 = true
 )
 
 @Preview(name = "Resource details", showBackground = true, widthDp = 412, heightDp = 1300)
