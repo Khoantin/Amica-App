@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.androidapp.repository.SituationRepository
 import com.example.androidapp.security.trackPrivacyInteraction
 import com.example.androidapp.ui.components.AmicaBackButton
 import com.example.androidapp.ui.components.AmicaDimens
@@ -234,6 +235,12 @@ private fun RegionResourcesContent(
     var selectedNeed by remember { mutableStateOf(ALL) }
     var selectedMethod by remember { mutableStateOf(ALL) }
     var only24x7 by remember { mutableStateOf(false) }
+    // From the optional setup question; read only on this phone.
+    val situationContext = LocalContext.current
+    val suggestedNeeds = remember {
+        SituationLogic.resourceNeeds(SituationRepository(situationContext).load())
+    }
+    var suggestedOnly by remember { mutableStateOf(suggestedNeeds.isNotEmpty()) }
     var selectedId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(uid, regionId, retry) {
@@ -322,15 +329,20 @@ private fun RegionResourcesContent(
         it.id == selectedId
     }
 
-    val filteredResources = resources.filter { resource ->
-        ResourceFilters.matches(resource.need, resource.contactMethods, resource.open24x7,
-            selectedNeed, selectedMethod, only24x7, ALL)
-    }
+    val filteredResources = SituationLogic.rank(
+        resources.filter { resource ->
+            ResourceFilters.matches(resource.need, resource.contactMethods, resource.open24x7,
+                selectedNeed, selectedMethod, only24x7, ALL,
+                if (suggestedOnly) suggestedNeeds else emptySet())
+        },
+        suggestedNeeds
+    ) { it.need }
 
     val resetFilters: () -> Unit = {
         selectedNeed = ALL
         selectedMethod = ALL
         only24x7 = false
+        suggestedOnly = false
     }
 
     val handleBack: () -> Unit = {
@@ -463,11 +475,20 @@ private fun RegionResourcesContent(
                                     )
                                 }
 
-                                ToggleFilterChip(
-                                    label = "24/7 only",
-                                    selected = only24x7,
-                                    onClick = { only24x7 = !only24x7 }
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (suggestedNeeds.isNotEmpty()) {
+                                        ToggleFilterChip(
+                                            label = "Suggested for you",
+                                            selected = suggestedOnly,
+                                            onClick = { suggestedOnly = !suggestedOnly }
+                                        )
+                                    }
+                                    ToggleFilterChip(
+                                        label = "24/7 only",
+                                        selected = only24x7,
+                                        onClick = { only24x7 = !only24x7 }
+                                    )
+                                }
 
                                 Row(
                                     modifier = Modifier
@@ -480,7 +501,7 @@ private fun RegionResourcesContent(
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    if (selectedNeed != ALL || selectedMethod != ALL || only24x7) {
+                                    if (selectedNeed != ALL || selectedMethod != ALL || only24x7 || suggestedOnly) {
                                         AmicaTextButton(onClick = resetFilters) {
                                             Text("Reset")
                                         }
