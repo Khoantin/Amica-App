@@ -22,32 +22,32 @@ Amica is an Android app for people experiencing violence. It gives discreet acce
 
 ## Main features
 
-### 🎭 Disguised app
+###  Disguised app
 - Opens as a working weather app, or an idle gem-mining game, with a matching icon and name
 - Hidden entry plus a 4-digit passcode, with failed attempts logged
 - Quick Exit on every private screen, auto-exit and blocked screenshots
 
-### 📍 Live location sharing
+###  Live location sharing
 Share with up to 10 linked contacts for 15 minutes, 1 hour, 4 hours or until you stop.
 
 <div align="center"><img src="docs/images/location.png" alt="Choosing contacts, live sharing and the contact's view" width="650"></div>
 
-### 💬 Live messaging
+###  Live messaging
 Chat in real time with a support worker, send photos and files, and archive or delete conversations from your own view.
 
 <div align="center"><img src="docs/images/messaging.png" alt="Contacts, conversation list and chat with a file" width="650"></div>
 
-### 🚨 Emergency tools
+###  Emergency tools
 - Alerts by app, text and email
 - Silent options: hidden gesture, duress code and voice phrase
 - Check-in timer that alerts contacts if you don't respond
 
-### 🗂️ Records and resources
+###  Records and resources
 Timestamped notes, safety plan templates, document storage and sharing, and support services in Alberta and British Columbia.
 
 > **In immediate danger, call 911.** Amica does not replace emergency services.
 
-📖 **For step-by-step instructions, [read the User Manual](docs/Amica-User-Manual_FINAL.pdf).**
+ **For step-by-step instructions, [read the User Manual](docs/Amica-User-Manual_FINAL.pdf).**
 
 ## Tech stack
 Kotlin · Jetpack Compose · Firebase (Authentication, Firestore, Storage, Cloud Functions) · Google Maps
