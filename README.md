@@ -1,7 +1,88 @@
-Test readme for project
-Test
+<div align="center">
 
-## Administrator features
+# Amica
+
+**A weather app on the outside. A safety app inside.**
+
+[📖 User Manual](docs/Amica-User-Manual_FINAL.pdf) · [Features](#main-features) · [Setup](#getting-started) · [Team](#team)
+
+<img src="docs/images/hero.png" alt="Amica's weather cover, home screen and emergency tools" width="650">
+
+</div>
+
+## Overview
+
+Amica is an Android app for people experiencing violence. It gives discreet access to emergency help, trusted people and private safety records, hidden behind an everyday cover app. Only the owner can unlock it; anyone else just sees the weather.
+
+| Who it's for | What they can do |
+|---|---|
+| **People seeking safety** | Keep private records, reach trusted people, find local help and send alerts |
+| **Support workers** | Pair with a person, chat, and see only the documents shared with them |
+| **Administrators** | Manage accounts, resources and guidance without access to private data |
+
+## Main features
+
+### 🎭 Disguised app
+- Opens as a working weather app, or an idle gem-mining game, with a matching icon and name
+- Hidden entry plus a 4-digit passcode, with failed attempts logged
+- Quick Exit on every private screen, auto-exit and blocked screenshots
+
+### 📍 Live location sharing
+Share with up to 10 linked contacts for 15 minutes, 1 hour, 4 hours or until you stop.
+
+<div align="center"><img src="docs/images/location.png" alt="Choosing contacts, live sharing and the contact's view" width="650"></div>
+
+### 💬 Live messaging
+Chat in real time with a support worker, send photos and files, and archive or delete conversations from your own view.
+
+<div align="center"><img src="docs/images/messaging.png" alt="Contacts, conversation list and chat with a file" width="650"></div>
+
+### 🚨 Emergency tools
+- Alerts by app, text and email
+- Silent options: hidden gesture, duress code and voice phrase
+- Check-in timer that alerts contacts if you don't respond
+
+### 🗂️ Records and resources
+Timestamped notes, safety plan templates, document storage and sharing, and support services in Alberta and British Columbia.
+
+> **In immediate danger, call 911.** Amica does not replace emergency services.
+
+📖 **For step-by-step instructions, [read the User Manual](docs/Amica-User-Manual_FINAL.pdf).**
+
+## Tech stack
+Kotlin · Jetpack Compose · Firebase (Authentication, Firestore, Storage, Cloud Functions) · Google Maps
+
+## Team
+
+**Cookie Scrums** (CMPT 395, Fall 2026, D.E.A.L.S.): Kade · Jassi · Rahil · Khoan · Aarchi
+
+### My contributions (Khoan Nguyen)
+- **Authentication:** Firebase repositories, account creation, login, logout, password reset and profile display
+- **Disguise:** linked the weather app to the main app with a local passcode
+- **Messaging:** real-time chat, message status, document uploads and anonymous messaging with support
+- **Messaging, with AI assistance:** restored Firebase after a UI change broke the build; added private archive and delete preferences, security rules and tests
+
+---
+
+## Getting started
+
+You need [Android Studio](https://developer.android.com/studio), Git, a Firebase project, and an Android phone or emulator.
+
+1. Clone the repo and open the folder in Android Studio.
+   ```
+   git clone https://github.com/Khoantin/Amica-App.git
+   ```
+2. In the Firebase console, enable Email/Password Authentication, Firestore and Storage.
+3. Register an Android app with package name `com.example.androidapp` and put its `google-services.json` in `app/`.
+4. Add your own Google Maps API key where the project's build files expect it.
+5. Let Gradle sync, choose a device and press **Run ▶**.
+
+To open the app from the weather cover, see page 3 of the [User Manual](docs/Amica-User-Manual_FINAL.pdf).
+
+## Technical details
+
+<details>
+<summary><b>Administrator features and privacy design</b></summary>
 
 Admins sign in like everyone else and land on the **Admin dashboard**. Every admin action goes through a callable Cloud Function that re-reads the caller's `users/{uid}` profile and requires `role: "admin"` and `accountStatus: "active"`.
 
@@ -23,7 +104,10 @@ Admins see **counts and published content only**. They can never read a user's l
 
 This is proven by `tests/firestore/admin-privacy.rules.test.cjs`. An active admin is denied every get, list and query of a user's profile, contacts, location settings and live location, emergency settings, notifications and events, documents and shares, support links, conversations and messages. The owner, or the contact they chose, can read the same data, so the test proves the rules deny the admin rather than the data being missing.
 
-### Administrator accounts
+</details>
+
+<details>
+<summary><b>Administrator accounts</b></summary>
 
 Nobody can choose the admin role when signing up. The sign-up flow and `firestore.rules` only allow `user` or `support`. The **first** admin on a new Firebase project has to be set up by hand in the Firebase console. After that, every admin change goes through the app.
 
@@ -55,7 +139,10 @@ Each change asks for a reason and is recorded in the `adminAuditLog` collection.
 
 **Don't edit `role` or `accountStatus` in the console after the first admin exists.** Console edits skip the audit log and every one of the safety rules above, and they don't update Firebase sign-in. Keep at least two active admins so one can always fix the other's account.
 
-### Running the tests
+</details>
+
+<details>
+<summary><b>Running the tests</b></summary>
 
 **Cloud Functions unit tests** use an in-memory Firestore fake, so they need no emulator:
 ```
@@ -85,9 +172,14 @@ firebase emulators:exec --project demo-deals-rules --config firebase.rules-test.
 ./gradlew assembleDebug testDebugUnitTest
 ```
 
-### Deployment
+</details>
+
+## Deployment
 
 The main `firebase.json` only configures Cloud Functions.
+
+<details>
+<summary><b>Deployment steps</b></summary>
 
 **Admin Cloud Functions** (region `us-central1`):
 ```
@@ -110,3 +202,5 @@ Until both show **Enabled**, the dashboard shows "Unable to load emergency activ
 firebase deploy --only firestore:rules --config firebase.rules-test.json
 ```
 To check that the published rules match the repo, open **Firestore → Rules** in the console and compare them with `firestore.rules`.
+
+</details>
